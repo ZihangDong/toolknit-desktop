@@ -6364,7 +6364,7 @@
       "title": "本地文字识别（OCR）",
       "hint": "截图提字、扫描 PDF 转 Word 共用。首次下载约 20.4 MB，之后离线使用。",
       "privacy": "图片和文档仅在本机识别，不上传。不需要 AI 密钥。截图翻译另外使用已安装的本地翻译模型。",
-      "license": "PP-OCRv5 mobile · Apache-2.0。七彩云主源或 hqyx.website 备用源，安装时校验完整性。",
+      "license": "PP-OCRv5 mobile · Apache-2.0。模型从七彩云下载，安装时校验完整性。",
       "manage": "管理模型",
       "ready": "模型已就绪",
       "missing": "尚未安装识别模型",
