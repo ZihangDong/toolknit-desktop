@@ -24,7 +24,8 @@
 
 ## 下载与使用
 
-- Windows x64 轻量安装包附 SHA-256 校验文件。FFmpeg、LibreOffice、本地翻译引擎和离线模型按需安装。[下载安装包](https://toolknit-downloads-u1ll6equ.cdn.7caiyun.com/release/v3.4.0/toolknit-desktop_3.4.0_x64-light-20261201-setup.exe) · [SHA-256](https://toolknit-downloads-u1ll6equ.cdn.7caiyun.com/release/v3.4.0/toolknit-desktop_3.4.0_x64-light-20261201-setup.exe.sha256)
+- Windows x64 轻量安装包附 SHA-256 校验文件。FFmpeg、LibreOffice、本地翻译引擎和离线模型按需安装。[下载安装包](https://toolknit-downloads-u1ll6equ.cdn.7caiyun.com/release/v3.4.0/toolknit-desktop_3.4.0_x64-light-20261201-83a4e45-setup.exe) · [SHA-256](https://toolknit-downloads-u1ll6equ.cdn.7caiyun.com/release/v3.4.0/toolknit-desktop_3.4.0_x64-light-20261201-83a4e45-setup.exe.sha256)
+- 此候选包构建自提交 `83a4e455091c05b84d796988d489d60122be179f`，大小 61605575 字节，公开下载已通过 SHA-256 校验。FFmpeg、LibreOffice、OCR、Whisper、抠图模型和本地翻译资源仅从七彩云下载，失败后可重试。
 - 适用于 Windows 10 1803（内部版本 17134）及以上 x64 系统，包括 Windows 11。缺少 WebView2 时需联网安装。安装包未进行 Authenticode 签名。
 - CLI / MCP 源码扩展至 78 项能力。npm CLI / MCP 3.3.0 已于 2026-11-15 发布，可独立安装。[npm 包](https://www.npmjs.com/package/@toolknit/cli/v/3.3.0)
 - 文件处理优先在本机完成。主动使用 AI 工具时，所选内容会发送到用户配置的模型服务。
