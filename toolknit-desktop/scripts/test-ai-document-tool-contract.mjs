@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import { createAiDocumentRequestSession } from '../src/features/ai-document/request-session.js';
 
-const [html, main, styles, specs, tool, editor, preview, exporter, prompts, sharedCss, featureCss, editorCss] = await Promise.all([
+const [html, main, styles, specs, tool, editor, preview, exporter, prompts, sharedCss, featureCss, appearanceCss, editorCss] = await Promise.all([
   readAppMarkup(import.meta.url),
   readFile(new URL('../src/main.js', import.meta.url), 'utf8'),
   readGlobalStyles(import.meta.url),
@@ -16,6 +16,7 @@ const [html, main, styles, specs, tool, editor, preview, exporter, prompts, shar
   readFile(new URL('../src/features/ai-document/prompts.js', import.meta.url), 'utf8'),
   readFile(new URL('../src/features/ai-workbench/ai-workbench-shared.css', import.meta.url), 'utf8'),
   readFile(new URL('../src/features/ai-document/ai-document.css', import.meta.url), 'utf8'),
+  readFile(new URL('../src/features/ai-document/ai-document-appearance.css', import.meta.url), 'utf8'),
   readFile(new URL('../src/features/ai-document/ai-document-editor.css', import.meta.url), 'utf8')
 ]);
 
@@ -50,10 +51,13 @@ assert.match(requestRuntime, /diagnostics: options\.diagnostics === true && \(is
 assert.match(tool, /diagnostics: true/);
 assert.match(tool, /\[AI Doc\] API diagnostics:/);
 assert.doesNotMatch(tool, /console\.(?:log|error)\([^\n]*(?:apiKey|messages|content)/);
-assert.match(tool, /import '\.\.\/ai-workbench\/ai-workbench-shared\.css'/);
-assert.match(tool, /import '\.\/ai-document\.css'/);
-assert.match(tool, /import '\.\/ai-document-editor\.css'/);
-assert.match(tool, /import '\.\/ai-document-editor\.css';\s*import '\.\.\/\.\.\/styles\/components\/ai-workbench-light\.css';\s*import '\.\/ai-document-light\.css'/);
+assert.deepEqual(Array.from(tool.matchAll(/^\s*import\s+['"]([^'"]+\.css)['"]/gm), match => match[1]), [
+  '../ai-workbench/ai-workbench-shared.css',
+  './ai-document.css',
+  './ai-document-appearance.css',
+  './ai-document-editor.css',
+  '../../styles/components/ai-workbench.css'
+], 'AI Document styles must load once in cascade order');
 assert.match(tool, /requests\.cancel\(\)/);
 assert.match(tool, /owner\.use\(\(\) => requests\.cancel\(request\.id\)\)/);
 assert.match(tool, /releaseRequest\(\)/);
@@ -83,11 +87,14 @@ assert.match(sharedCss, /\.ai-doc-chat-messages/);
 assert.match(sharedCss, /\.ai-doc-chat-input/);
 assert.match(sharedCss, /\.ai-doc-pill-btn/);
 assert.match(featureCss, /\.ai-doc-v2/);
+assert.match(appearanceCss, /html:root\[data-theme\]\s+:is\(\.ai-doc-v2,\s*\.ai-doc-edit-v2\)/);
 assert.doesNotMatch(featureCss, /\.ai-doc-edit-v2/);
 assert.doesNotMatch(featureCss, /\.ai-table-v2/);
-assert.match(editorCss, /\.ai-doc-edit-v2/);
+assert.doesNotMatch(appearanceCss, /\.ai-table-v2/);
+assert.match(editorCss, /\.ai-doc-edit-overlay\.ai-doc-edit-v2/);
 assert.doesNotMatch(editorCss, /\.ai-table-v2/);
 assert.ok(featureCss.split(/\r?\n/).length <= 1200, 'AI Document tool CSS must remain below the oversized-module limit');
+assert.ok(appearanceCss.split(/\r?\n/).length <= 1200, 'AI Document appearance CSS must remain below the oversized-module limit');
 assert.ok(editorCss.split(/\r?\n/).length <= 1200, 'AI Document editor CSS must remain below the oversized-module limit');
 assert.doesNotMatch(styles, /AI Document · Tool Page 2\.0|AI Table Tool/);
 

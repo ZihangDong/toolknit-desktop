@@ -1,4 +1,5 @@
-import { THEME_STORAGE_KEY } from './theme-runtime.js';
+
+import { normalizeColor } from './theme-palette.js';
 
 export const CUSTOM_BACKGROUND_STORAGE_KEY = 'toolknit.customBackground.v1';
 export const BACKGROUND_DEFAULT_INITIALIZED_KEY = 'toolknit.customBackground.defaultInitialized.v1';
@@ -9,16 +10,22 @@ export const DEFAULT_DARK_BACKGROUND = Object.freeze({
   name: 'default-dark-mountain.jpg'
 });
 
-/** Seed once, before any theme switch. Existing preferences and cleared
- * wallpapers must never be replaced by a newly introduced default. */
+export function normalizeBackgroundGradient({ startColor, endColor, angle }) {
+  const start = normalizeColor(startColor);
+  const end = normalizeColor(endColor);
+  if (!start || !end || !Number.isInteger(angle) || angle < 0 || angle > 360) return null;
+  return { type: 'gradient', startColor: start, endColor: end, angle };
+}
+
+export function backgroundGradientCss({ startColor, endColor, angle }) {
+  return `linear-gradient(${angle}deg, ${startColor}, ${endColor})`;
+}
+
+/** Preserve legacy initialization markers; new profiles start with a plain surface. */
 export function initializeDefaultBackground(windowRef = globalThis.window) {
   try {
     const storage = windowRef?.localStorage;
     if (!storage || storage.getItem(BACKGROUND_DEFAULT_INITIALIZED_KEY) !== null) return;
-    if (storage.getItem(CUSTOM_BACKGROUND_STORAGE_KEY) === null
-      && storage.getItem(THEME_STORAGE_KEY) === null) {
-      storage.setItem(CUSTOM_BACKGROUND_STORAGE_KEY, JSON.stringify(DEFAULT_DARK_BACKGROUND));
-    }
     storage.setItem(BACKGROUND_DEFAULT_INITIALIZED_KEY, '1');
   } catch {
     // Restricted storage keeps the existing plain-background fallback.

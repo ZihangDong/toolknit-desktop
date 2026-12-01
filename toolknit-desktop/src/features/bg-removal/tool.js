@@ -1,3 +1,4 @@
+import { matchesShortcut } from '../../app/shortcuts.js';
 import { createIcons, icons } from 'lucide';
 import { tauriCorePromise } from '../../platform/tauri-runtime.js';
 import { onLangChange, t } from '../../i18n.js';
@@ -1040,10 +1041,10 @@ export function initBgRemovalTool({
       return;
     }
     if (isEditableTarget(event.target)) return;
-    if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 'z') {
+    if (matchesShortcut(event, 'undo')) {
       event.preventDefault();
-      event.shiftKey ? redo() : undo();
-    } else if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 'y') {
+      undo();
+    } else if (matchesShortcut(event, 'redo')) {
       event.preventDefault();
       redo();
     }

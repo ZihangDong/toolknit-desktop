@@ -1,4 +1,27 @@
 export const LAZY_TOOL_SPECS = Object.freeze({
+  'pdf-redact': Object.freeze({
+    overlayId: 'pdfRedactOverlay',
+    markup: () => import('./document-capture/redaction-template.js'),
+    load: () => import('./document-capture/redaction-tool.js'),
+    init: 'initPdfRedactionTool'
+  }),
+  'table-scan': Object.freeze({
+    overlayId: 'tableScanOverlay',
+    markup: () => import('./document-capture/table-template.js'),
+    load: () => import('./document-capture/table-tool.js'),
+    init: 'initTableScanTool'
+  }),
+  'pdf-object-remove': Object.freeze({ overlayId: 'pdfRemoveOverlay', markup: () => import('./pdf-object-remove/template.js'), load: () => import('./pdf-object-remove/tool.js'), init: 'initPdfObjectRemoveTool' }),
+  'disk-space': Object.freeze({ overlayId: 'diskSpaceOverlay', markup: () => import('./disk-space/template.js'), load: () => import('./disk-space/tool.js'), init: 'initDiskSpaceTool' }),
+  'ocr-editor': Object.freeze({ overlayId: 'ocrEditOverlay', markup: () => import('./ocr-editor/template.js'), load: () => import('./ocr-editor/tool.js'), init: 'initOcrEditorTool' }),
+  'quick-launcher': Object.freeze({ overlayId: 'quickLauncherOverlay', load: () => import('./workbench/launcher.js'), init: 'initQuickLauncherTool' }),
+  'content-search': Object.freeze({ instanceKey: 'document-workbench', overlayId: 'documentWorkbenchOverlay', markup: () => import('./workbench/template.js'), load: () => import('./workbench/tool.js'), init: 'initDocumentWorkbenchTool' }),
+  'document-compare': Object.freeze({ instanceKey: 'document-workbench', overlayId: 'documentWorkbenchOverlay', markup: () => import('./workbench/template.js'), load: () => import('./workbench/tool.js'), init: 'initDocumentWorkbenchTool' }),
+  'subtitle-workbench': Object.freeze({ instanceKey: 'document-workbench', overlayId: 'documentWorkbenchOverlay', markup: () => import('./workbench/template.js'), load: () => import('./workbench/tool.js'), init: 'initDocumentWorkbenchTool' }),
+  'folder-automation': Object.freeze({ instanceKey: 'document-workbench', overlayId: 'documentWorkbenchOverlay', markup: () => import('./workbench/template.js'), load: () => import('./workbench/tool.js'), init: 'initDocumentWorkbenchTool' }),
+  'batch-rename': Object.freeze({ instanceKey: 'productivity', overlayId: 'productivityOverlay', markup: () => import('./productivity/template.js'), load: () => import('./productivity/tool.js'), init: 'initProductivityTool' }),
+  'task-center': Object.freeze({ instanceKey: 'productivity', overlayId: 'productivityOverlay', markup: () => import('./productivity/template.js'), load: () => import('./productivity/tool.js'), init: 'initProductivityTool' }),
+  'tool-workflows': Object.freeze({ instanceKey: 'productivity', overlayId: 'productivityOverlay', markup: () => import('./productivity/template.js'), load: () => import('./productivity/tool.js'), init: 'initProductivityTool' }),
   'file-search': Object.freeze({
     overlayId: 'fileSearchOverlay',
     markup: () => import('./file-search/template.js'),
@@ -13,6 +36,7 @@ export const LAZY_TOOL_SPECS = Object.freeze({
   }),
   'quick-screenshot': Object.freeze({
     overlayId: 'quickScreenshotOverlay',
+    animatePageTransition: false,
     markup: () => import('./quick-screenshot/template.js'),
     load: () => import('./quick-screenshot/tool.js'),
     init: 'initQuickScreenshotTool'
@@ -45,6 +69,12 @@ export const LAZY_TOOL_SPECS = Object.freeze({
     markup: () => import('./pdf-merge/template.html?raw'),
     load: () => import('./pdf-merge/tool.js'),
     init: 'initPdfMergeTool'
+  }),
+  'pdf-to-ppt': Object.freeze({
+    overlayId: 'pdfPptOverlay',
+    markup: () => import('./pdf-to-ppt/template.js'),
+    load: () => import('./pdf-to-ppt/tool.js'),
+    init: 'initPdfPptTool'
   }),
   'pdf-to-image': Object.freeze({
     overlayId: 'pdfToImageOverlay',
@@ -164,6 +194,12 @@ export const LAZY_TOOL_SPECS = Object.freeze({
     load: () => import('./teleprompter/tool.js'),
     init: 'initTeleprompterTool'
   }),
+  'meeting-notes': Object.freeze({
+    overlayId: 'meetingOverlay',
+    markup: () => import('./meeting/template.js'),
+    load: () => import('./meeting/tool.js'),
+    init: 'initMeetingTool'
+  }),
   transcription: Object.freeze({
     overlayId: 'transcriptionOverlay',
     markup: () => import('./transcription/template.html?raw'),
@@ -273,6 +309,13 @@ export const LAZY_TOOL_SPECS = Object.freeze({
     overlayId: 'iconGenOverlay',
     load: () => import('./icon-generator/tool.js'),
     init: 'initIconGeneratorTool'
+  }),
+  'taskbar-appearance': Object.freeze({
+    overlayId: 'systemSettingsOverlay',
+    animatePageTransition: false,
+    markup: () => import('./system-settings/template.js'),
+    load: () => import('./system-settings/tool.js'),
+    init: 'initSystemSettings'
   }),
   'hardware-overview': Object.freeze({
     overlayId: 'hardwareOverviewOverlay',
@@ -392,6 +435,12 @@ export const LAZY_TOOL_SPECS = Object.freeze({
     init: 'initAiTableTool'
   }),
   'json-tools': Object.freeze({
+    instanceKey: 'developer-toolbox',
+    overlayId: 'developerToolboxOverlay',
+    load: () => import('./developer-toolbox/tool.js'),
+    init: 'initDeveloperToolbox'
+  }),
+  'xml-tools': Object.freeze({
     instanceKey: 'developer-toolbox',
     overlayId: 'developerToolboxOverlay',
     load: () => import('./developer-toolbox/tool.js'),

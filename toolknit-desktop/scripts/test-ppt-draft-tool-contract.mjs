@@ -33,6 +33,7 @@ assert.match(controller, /AbortController/);
 assert.match(controller, /sessionRevision/);
 assert.match(controller, /isCurrentOperation/);
 assert.match(controller, /getAiApiKey/);
+assert.match(controller, /callDeepSeek\(messages, operationController\.signal, 8192, \{\s*timeoutMs: AI_PROVIDER_LIMITS\.maxTimeoutMs,/);
 assert.match(controller, /normalizePptOutlineResult/);
 assert.match(controller, /extractPptOutlineJson[\s\S]*normalizePptOutlineResult/);
 assert.match(controller, /displayFilesystemPath/);

@@ -103,9 +103,12 @@ export function createImagePdfController({ overlay, isTauri = false, getOutputDi
       const caption = node('span', '', label); caption.title = label; button.setAttribute('aria-label', tr('selectPage', { page: index + 1, name: label }));
       button.append(image, caption); row.append(grip, button); q('Pages').append(row);
       listScope.event(grip, 'keydown', event => {
-        if (operation || !['ArrowUp', 'ArrowDown'].includes(event.key)) return;
-        event.preventDefault(); const target = pages[index + (event.key === 'ArrowUp' ? -1 : 1)];
-        if (target) { pages = movePage(pages, entry.id, target.id, event.key === 'ArrowDown'); renderList(); refreshPreview();
+        if (operation) return;
+        const nextIndex = matchesShortcut(event, 'moveImagePageUp') ? index - 1
+          : matchesShortcut(event, 'moveImagePageDown') ? index + 1 : index;
+        if (nextIndex === index) return;
+        event.preventDefault(); const target = pages[nextIndex];
+        if (target) { pages = movePage(pages, entry.id, target.id, nextIndex > index); renderList(); refreshPreview();
           [...q('Pages').children].find(el => el.dataset.imagePage === entry.id)?.querySelector('.image-pdf-grip').focus(); }
       });
     }
@@ -309,3 +312,4 @@ export function createImagePdfController({ overlay, isTauri = false, getOutputDi
   translate();
   return { open, close, dispose() { if (disposed) return; close({ force: true }); disposed = true; scope.dispose(); listScope?.dispose(); observer?.disconnect(); } };
 }
+import { matchesShortcut } from '../../app/shortcuts.js';

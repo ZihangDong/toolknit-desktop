@@ -3,7 +3,8 @@ import { createRequire } from 'node:module';
 import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { preview } from 'vite';
-import { PDFDocument, degrees } from 'pdf-lib';
+import { PDFDocument, StandardFonts, degrees, rgb } from 'pdf-lib';
+import fontkit from '../src/pdf-lib-fontkit.js';
 import { getDocument } from 'pdfjs-dist/legacy/build/pdf.mjs';
 import { createCanvas } from '@napi-rs/canvas';
 
@@ -15,6 +16,77 @@ const server = await preview({ configFile: false, logLevel: 'error', build: { ou
 const url = server.resolvedUrls.local[0];
 const browser = await chromium.launch({ headless: true, executablePath: process.env.TOOLKNIT_TEST_BROWSER });
 const checks = [], errors = [];
+
+async function checkReplacementBaselines(page, ready, theme) {
+  const source = await PDFDocument.create();
+  source.registerFontkit(fontkit);
+  const paper = source.addPage([400, 320]);
+  const latin = await source.embedFont(StandardFonts.Helvetica);
+  const chinese = await source.embedFont(await readFile('public/assets/fonts/NotoSansSC-Regular.ttf'), { subset: true });
+  const rows = [
+    { font: latin, y: 230, size: 24, original: 'Hold', replacement: 'Hnew', reference: 'H' },
+    { font: chinese, y: 135, size: 30, original: '田原文', replacement: '田ABC', reference: '田' }
+  ];
+  for (const { font, y, size, original, reference } of rows) {
+    paper.drawText(original, { x: 50, y, size, font });
+    paper.drawText(reference, { x: 250, y, size, font, color: rgb(0.8, 0, 0) });
+  }
+  await page.locator('#pdfEditorFileInput').setInputFiles({
+    name: 'baseline-source.pdf', mimeType: 'application/pdf', buffer: Buffer.from(await source.save())
+  });
+  await ready();
+  for (const [index, row] of rows.entries()) {
+    const segment = page.locator('.pdf-editor-text-segment').filter({ hasText: row.original });
+    await segment.click();
+    await page.keyboard.press(index === 0 ? 'F2' : 'Enter');
+    await page.locator('#pdfEditorEditInput').fill(row.replacement);
+    await page.locator('#pdfEditorEditSave').click();
+  }
+  await page.evaluate(() => document.fonts.ready);
+  const paperView = page.locator('.pdf-editor-canvas-wrap');
+  await paperView.click({ position: { x: 20, y: 20 } });
+  assert.equal(await paperView.locator('.pdf-editor-text-segment.is-selected').count(), 0);
+  const preview = await paperView.screenshot({ path: path.join(output, `${theme}-replacement-baselines.png`) });
+  // Compare the first glyph with its untouched copy on the same source baseline.
+  const { data, info } = await sharp(preview).removeAlpha().raw().toBuffer({ resolveWithObject: true });
+  const scale = info.width / 400;
+  function lowestInk(x, y, glyphWidth, red) {
+    const baseline = info.height - y * scale;
+    for (let py = Math.ceil(baseline + 12 * scale); py >= Math.floor(baseline - 35 * scale); py--) {
+      for (let px = Math.ceil((x + 1) * scale); px < Math.floor((x + glyphWidth) * scale); px++) {
+        const offset = (py * info.width + px) * info.channels;
+        const [r, g, b] = data.subarray(offset, offset + 3);
+        if (red ? r > 140 && g < 70 && b < 70 : r < 85 && g < 85 && b < 85) return py;
+      }
+    }
+    assert.fail('Missing visible reference or replacement glyph');
+  }
+  for (const row of rows) {
+    const glyphWidth = row.font.widthOfTextAtSize(row.reference, row.size);
+    const delta = lowestInk(50, row.y, glyphWidth, false) - lowestInk(250, row.y, glyphWidth, true);
+    assert.ok(Math.abs(delta) <= 2, `${row.replacement} preview baseline differs by ${delta} px`);
+  }
+
+  const download = page.waitForEvent('download');
+  await page.locator('#pdfEditorExport').click();
+  const file = path.join(output, `${theme}-replacement-baselines.pdf`);
+  await (await download).saveAs(file);
+  const task = getDocument({
+    data: new Uint8Array(await readFile(file)),
+    standardFontDataUrl: path.resolve('node_modules/pdfjs-dist/standard_fonts') + '/'
+  });
+  try {
+    const exported = await (await (await task.promise).getPage(1)).getTextContent();
+    for (const { replacement, y } of rows) {
+      const item = exported.items.find(entry => entry.str === replacement);
+      assert.ok(item, `The export contains ${replacement}`);
+      assert.ok(Math.abs(item.transform[5] - y) < 0.01, `${replacement} retains its PDF baseline`);
+    }
+  } finally {
+    await task.destroy();
+  }
+}
+
 try {
   for (const [theme, lang] of [['light', 'zh'], ['dark', 'en']]) {
     const context = await browser.newContext({ viewport: { width: 1440, height: 900 }, acceptDownloads: true });
@@ -239,6 +311,10 @@ try {
     assert.deepEqual(selectedPdf.getPages().map(p => p.getWidth()), [241, 243], 'export follows document order, not checkbox click order');
     await page.locator('#pdfEditorSuccessOk').click();
     checks.push(`${theme}/${lang}: import selects all, navigation preserves selection, empty selection disables export, subset download preserves document order`);
+    await page.locator('#pdfEditorBack').click(); await settle();
+    await page.locator('.audio-list-item[data-tool="pdf-editor"]').evaluate(node => node.click()); await settle();
+    await checkReplacementBaselines(page, ready, theme);
+    checks.push(`${theme}/${lang}: mixed Chinese/Latin replacements preserve the preview and exported baselines`);
     await context.close();
   }
   assert.deepEqual(errors, []);

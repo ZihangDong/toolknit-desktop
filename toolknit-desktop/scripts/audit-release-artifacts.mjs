@@ -87,9 +87,20 @@ for (const file of publicFiles) {
 }
 const nativeResources = [];
 for (const file of config.bundle.resources) {
+  assert.ok(!file.includes('office-kernel'), 'The Office runtime must be downloaded separately');
   const info = await stat(path.resolve(root, 'src-tauri', file));
   assert.ok(info.isFile() && info.size > 0, `Missing bundle resource: ${file}`);
   nativeResources.push({ file, bytes: info.size });
+}
+const bundledTaskbarArchives = {
+  'x64.zip': '7c0007cc1a1a1f6a3124fee3551fc3653a301d3162aeba78ed9ecf4cdd16aea3',
+  'arm64.zip': '1d35f909fad8d6619e0a42a78e221f92f84e98299ad4c0840293ef0343b12f22',
+  'source.zip': '07ed1709e6ca5d4c858a307f56568346fed4837df3bbd8917372505fb3d79f36'
+};
+for (const [suffix, expected] of Object.entries(bundledTaskbarArchives)) {
+  const file = `src-tauri/resources/taskbar-appearance/TranslucentTB-2026.4-${suffix}`;
+  const bytes = await readFile(path.join(root, file));
+  assert.equal(createHash('sha256').update(bytes).digest('hex'), expected, `Unexpected taskbar archive: ${file}`);
 }
 const sourceFiles = listSourceFiles(path.dirname(root))
   .filter(file => /^toolknit-desktop\/(?:src|scripts|cli)\/.*\.(?:m?js|cjs|css|html)$/.test(file));

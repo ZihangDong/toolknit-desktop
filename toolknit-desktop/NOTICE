@@ -64,3 +64,16 @@ ToolKnit's MIT license does not replace them.
 The new imageproc geometry dependency and its newly linked dependencies retain
 their original MIT, Apache-2.0, BSD and Zlib notices in
 LICENSES/Local-OCR-Dependencies.txt, included with the desktop application.
+
+ToolKnit offers a patched LibreOffice runtime for Windows as an on-demand ZIP
+from 7Caiyun. LibreOffice and its third-party components retain
+their original licenses, including MPL-2.0; see runtime/LICENSE.html,
+runtime/license.txt and runtime/NOTICE in that directory. The pinned upstream
+revision and all ToolKnit modifications accompany source/kernel.lock.json,
+source/patches and source/SOURCE.md. ToolKnit's MIT license does not replace
+these licenses. Runtime file hashes are pinned in office-kernel/runtime.lock.json.
+
+The Windows Whisper engine includes unmodified Microsoft Visual C++ CRT and
+OpenMP runtime DLLs for app-local loading. Their Microsoft license terms remain
+separate from ToolKnit and whisper.cpp/ggml. See
+resources/whisper/RUNTIME-NOTICE.txt and msvc-runtime.json in the desktop bundle.

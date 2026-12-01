@@ -78,13 +78,6 @@ async function listUiSourceFiles(directory) {
   return files;
 }
 
-function splitExactlyOnce(text, marker, label) {
-  const index = text.indexOf(marker);
-  assert.notEqual(index, -1, `${label} marker must exist`);
-  assert.equal(text.indexOf(marker, index + marker.length), -1, `${label} marker must occur exactly once`);
-  return [text.slice(0, index), text.slice(index + marker.length)];
-}
-
 function sourceMentions(text, pattern, source) {
   const regex = new RegExp(pattern.source, pattern.flags.includes('g') ? pattern.flags : `${pattern.flags}g`);
   return [...text.matchAll(regex)].map(match => ({
@@ -106,7 +99,6 @@ const [
   mcpServer,
   mainSource,
   indexHtml,
-  legalSource,
   zhLocale,
   enLocale,
   zhHelpSource,
@@ -125,7 +117,6 @@ const [
   readText('cli/lib/mcp-server.mjs'),
   readText('src/main.js'),
   readStaticHtml(),
-  readText('src/legal-data.js'),
   readJson('src/locales/zh.json'),
   readJson('src/locales/en.json'),
   readText('src/help-data.js'),
@@ -288,13 +279,19 @@ assert.equal(
   `TOOL PAGE labels must all be ${seriesVersion}: ${staleToolPageMentions.map(({ source, line, version }) => `${source}:${line}=${version}`).join(', ')}`
 );
 
-const [, afterZhLegalMarker] = splitExactlyOnce(legalSource, 'const LEGAL_CONTENT_ZH = {', 'Chinese legal object');
-const [zhLegalSource, afterEnLegalMarker] = splitExactlyOnce(afterZhLegalMarker, 'const LEGAL_CONTENT_EN = {', 'English legal object');
-const [enLegalSource] = splitExactlyOnce(afterEnLegalMarker, 'export function getLegalContent()', 'Legal exports');
-const [, afterZhDeclarationMarker] = splitExactlyOnce(zhLegalSource, "'declaration': {", 'Chinese declaration');
-const [zhDeclarationSource, zhUsageSource] = splitExactlyOnce(afterZhDeclarationMarker, "'usage-policy': {", 'Chinese usage policy');
-const [, afterEnDeclarationMarker] = splitExactlyOnce(enLegalSource, "'declaration': {", 'English declaration');
-const [enDeclarationSource, enUsageSource] = splitExactlyOnce(afterEnDeclarationMarker, "'usage-policy': {", 'English usage policy');
+// Load the assembled help content so each section is checked with its shared footer.
+globalThis.localStorage = { getItem: () => null };
+globalThis.document = {
+  readyState: 'loading',
+  addEventListener: () => {},
+  body: { classList: { toggle: () => {} } },
+  documentElement: {}
+};
+const { LEGAL_CONTENT_ZH, LEGAL_CONTENT_EN } = await import('../src/legal-data.js');
+const zhDeclarationSource = LEGAL_CONTENT_ZH.declaration.html;
+const zhUsageSource = LEGAL_CONTENT_ZH['usage-policy'].html;
+const enDeclarationSource = LEGAL_CONTENT_EN.declaration.html;
+const enUsageSource = LEGAL_CONTENT_EN['usage-policy'].html;
 
 const legalVersions = new Map([
   ['Chinese declaration footer', captureExactlyOnce(zhDeclarationSource, /适用版本：ToolKnit Desktop (\d+\.\d+\.\d+)/, 'Chinese declaration footer')],
@@ -322,7 +319,7 @@ for (const [name, locale] of [['Chinese', zhLocale], ['English', enLocale]]) {
 assert.deepEqual(Object.keys(zhLocale.home.releaseNotice).sort(), Object.keys(enLocale.home.releaseNotice).sort(), 'First-run notice translations match');
 assert.match(zhLocale.home?.supportPage?.supporterBenefit ?? '', /灰度体验群/, 'Chinese support copy must explain preview-group access');
 assert.match(enLocale.home?.supportPage?.supporterBenefit ?? '', /preview group/i, 'English support copy must explain preview-group access');
-assert.match(zhLegalSource, /灰度体验群/, 'Chinese legal copy must define the preview-group boundary');
-assert.match(enLegalSource, /preview group/i, 'English legal copy must define the preview-group boundary');
+assert.match(zhDeclarationSource + zhUsageSource, /灰度体验群/, 'Chinese legal copy must define the preview-group boundary');
+assert.match(enDeclarationSource + enUsageSource, /preview group/i, 'English legal copy must define the preview-group boundary');
 
 console.log(`Release version contract passed for ${fullVersion}: ${manifestVersions.size} manifests, ${runtimeVersions.size} runtime constants, ${toolPageMentions.length} tool-page labels, and 4 legal notices.`);

@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
+import { matchesShortcut } from '../src/app/shortcuts.js';
 import {
   compactPdfEditorComponent,
   pdfEditorPageIdsInDocumentOrder,
@@ -282,7 +283,13 @@ assert.doesNotMatch(uiSource, /const xmlns = 'http:\/\/www\.w3\.org\/2000\/svg';
 assert.match(uiSource, /openEditModal\(object\.id, object, object, 'edit-inserted-text'\)/);
 assert.match(templateSource, /id="pdfEditorEditText"/);
 assert.match(componentRendererSource, /if \(editMode\) \{\s*openEditModal\(key, segmentData, segmentData\);/);
-assert.match(uiSource, /event\.key === 'Enter' \|\| event\.key === 'F2'/);
+assert.match(uiSource, /matchesShortcut\(event, 'editSelection'\)/);
+assert.equal(matchesShortcut({ key: 'Enter' }, 'editSelection', {}), true);
+assert.equal(matchesShortcut({ key: 'F2' }, 'editSelection', {}), true);
+assert.equal(matchesShortcut({ key: 'Enter', shiftKey: true }, 'editSelection', {}), false);
+const customEditBinding = { editSelection: 'F3' };
+assert.equal(matchesShortcut({ key: 'F3' }, 'editSelection', customEditBinding), true);
+assert.equal(matchesShortcut({ key: 'F2' }, 'editSelection', customEditBinding), false);
 assert.match(contentEditingSource, /modalMode === 'edit-inserted-text'/);
 assert.match(contentEditingSource, /setInsertedShapes\(insertedShapes\)/);
 assert.match(uiSource, /return pageOperations\?\.rotateSelected\(delta\)/);

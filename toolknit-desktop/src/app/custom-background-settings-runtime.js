@@ -1,5 +1,5 @@
 import { createLifecycleScope } from './tool-lifecycle.js';
-import { CUSTOM_BACKGROUND_STORAGE_KEY, DEFAULT_DARK_BACKGROUND_SRC, initializeDefaultBackground } from './custom-background-default.js';
+import { backgroundGradientCss, CUSTOM_BACKGROUND_STORAGE_KEY, DEFAULT_DARK_BACKGROUND_SRC, initializeDefaultBackground, normalizeBackgroundGradient } from './custom-background-default.js';
 
 const DEFAULT_BROWSER_MAX_BYTES = 8 * 1024 * 1024;
 const IMPORT_LABELS = Object.freeze({
@@ -55,6 +55,11 @@ export function createCustomBackgroundSettingsRuntime({
   const summary = root?.getElementById?.('settingsBackgroundSummary');
   const chooseImage = root?.getElementById?.('chooseBackgroundImage');
   const chooseVideo = root?.getElementById?.('chooseBackgroundVideo');
+  const chooseGradient = root?.getElementById?.('chooseBackgroundGradient');
+  const gradientForm = root?.getElementById?.('settingsBackgroundGradient');
+  const gradientStart = root?.getElementById?.('backgroundGradientStart');
+  const gradientEnd = root?.getElementById?.('backgroundGradientEnd');
+  const gradientAngle = root?.getElementById?.('backgroundGradientAngle');
   const clearButton = root?.getElementById?.('clearCustomBackground');
   const imageInput = root?.getElementById?.('customBackgroundImageInput');
   const videoInput = root?.getElementById?.('customBackgroundVideoInput');
@@ -66,6 +71,7 @@ export function createCustomBackgroundSettingsRuntime({
   let previewMedia = null;
   let previewMediaErrorRelease = null;
   let importBusy = false;
+  let clearing = false;
   let policyRevision = 0;
 
   function readMetadata() {
@@ -73,6 +79,7 @@ export function createCustomBackgroundSettingsRuntime({
       const raw = windowRef?.localStorage?.getItem(storageKey);
       if (!raw) return null;
       const parsed = JSON.parse(raw);
+      if ((parsed?.type || parsed?.media_type) === 'gradient') return normalizeBackgroundGradient(parsed);
       if (!parsed || !['image', 'video'].includes(String(parsed.type || parsed.media_type))) return null;
       return { ...parsed, type: mediaType(parsed.type || parsed.media_type) };
     } catch {
@@ -84,8 +91,10 @@ export function createCustomBackgroundSettingsRuntime({
     try {
       if (!metadata) windowRef?.localStorage?.removeItem(storageKey);
       else windowRef?.localStorage?.setItem(storageKey, JSON.stringify(metadata));
+      return true;
     } catch (error) {
       console.warn('Unable to persist custom background metadata:', error);
+      return false;
     }
   }
 
@@ -99,16 +108,18 @@ export function createCustomBackgroundSettingsRuntime({
 
   function syncControls() {
     const blocked = !allowCustomBackground();
-    const disabled = importBusy || blocked;
+    const disabled = importBusy || clearing || blocked;
     if (blocked && backgroundControls?.contains(root?.activeElement)) {
       root.activeElement?.blur?.();
-      if (settingsOverlay?.classList.contains('visible')) root.querySelector('[data-theme-choice="light"]')?.focus?.();
+      if (settingsOverlay?.classList.contains('visible')) root.getElementById('themeWallpaperToggle')?.focus?.();
     }
-    backgroundCard?.classList.toggle('is-theme-disabled', blocked);
-    backgroundCard?.setAttribute('aria-disabled', String(blocked));
+    backgroundCard?.classList.toggle('is-wallpaper-disabled', blocked);
+    backgroundControls?.setAttribute('aria-disabled', String(blocked));
     if (backgroundControls) backgroundControls.inert = blocked;
     if (chooseImage) chooseImage.disabled = disabled;
     if (chooseVideo) chooseVideo.disabled = disabled;
+    if (chooseGradient) chooseGradient.disabled = disabled;
+    for (const control of gradientForm?.elements || []) control.disabled = disabled;
     if (clearButton) clearButton.disabled = disabled || !hasMetadata();
     if (imageInput) imageInput.disabled = disabled;
     if (videoInput) videoInput.disabled = disabled;
@@ -145,6 +156,7 @@ export function createCustomBackgroundSettingsRuntime({
       media.remove();
     });
     previewMedia = null;
+    preview.style.removeProperty('background-image');
     preview.classList.remove('has-media');
     const copy = preview.querySelector('.settings-v2-background-preview-copy');
     if (copy) copy.hidden = false;
@@ -163,6 +175,10 @@ export function createCustomBackgroundSettingsRuntime({
     if (!summary) return;
     if (!metadata) {
       summary.textContent = translate('settings.customBackgroundEmptyHint');
+      return;
+    }
+    if (metadata.type === 'gradient') {
+      summary.textContent = `${translate('settings.backgroundGradient')} · ${metadata.angle}°`;
       return;
     }
     const kind = metadata.type === 'video'
@@ -184,11 +200,28 @@ export function createCustomBackgroundSettingsRuntime({
       dispatchChange(null);
       return;
     }
+    if (metadata.type === 'gradient') {
+      if (preview) {
+        preview.style.backgroundImage = backgroundGradientCss(metadata);
+        preview.classList.add('has-media');
+        const copy = preview.querySelector('.settings-v2-background-preview-copy');
+        if (copy) copy.hidden = true;
+      }
+      setSummary(metadata);
+      dispatchChange(metadata);
+      return;
+    }
     let src = metadata.src || '';
     try {
       if (!src && isTauri && metadata.path) {
         const { invoke } = await tauriCorePromise;
         src = await invoke('get_custom_background_media_url', { path: metadata.path });
+        if (scope.disposed || token !== renderToken || !allowCustomBackground()) return;
+        if (src === null) {
+          const saved = readMetadata();
+          if (saved?.path !== metadata.path || saved.src || saved.type !== metadata.type) return;
+          if (saveMetadata(null)) return render(null);
+        }
       }
       if (!src) throw new Error('Background source is unavailable');
       if (scope.disposed || token !== renderToken || !allowCustomBackground() || !preview) return;
@@ -236,7 +269,7 @@ export function createCustomBackgroundSettingsRuntime({
   }
 
   async function importBrowser(file, type) {
-    if (scope.disposed || !allowCustomBackground() || !file || importBusy) return;
+    if (scope.disposed || !allowCustomBackground() || !file || importBusy || clearing) return;
     const mime = String(file.type || '').toLowerCase();
     const extension = String(file.name || '').toLowerCase().split('.').pop();
     const allowed = type === 'video'
@@ -271,7 +304,7 @@ export function createCustomBackgroundSettingsRuntime({
   }
 
   async function chooseDesktop(type) {
-    if (scope.disposed || !allowCustomBackground() || importBusy) return;
+    if (scope.disposed || !allowCustomBackground() || importBusy || clearing) return;
     const revision = policyRevision;
     let unlistenProgress = null;
     try {
@@ -289,7 +322,7 @@ export function createCustomBackgroundSettingsRuntime({
       if (scope.disposed || revision !== policyRevision || !allowCustomBackground() || !selected || Array.isArray(selected)) return;
       const jobId = `background-${Date.now()}-${Math.random().toString(36).slice(2, 9)}`;
       const [{ invoke }, { listen }] = await Promise.all([tauriCorePromise, tauriEventPromise]);
-      if (scope.disposed || revision !== policyRevision || !allowCustomBackground()) return;
+      if (scope.disposed || revision !== policyRevision || !allowCustomBackground() || importBusy || clearing) return;
       setImportState(true, { percent: type === 'video' ? 6 : 10, phase: type === 'video' ? 'analyzing' : 'copying' });
       unlistenProgress = await listen('custom-background-import-progress', event => {
         const progress = event?.payload || {};
@@ -320,7 +353,9 @@ export function createCustomBackgroundSettingsRuntime({
   }
 
   async function clear() {
-    if (scope.disposed || !allowCustomBackground() || importBusy) return;
+    if (scope.disposed || !allowCustomBackground() || importBusy || clearing) return;
+    clearing = true;
+    syncControls();
     try {
       if (isTauri) {
         const { invoke } = await tauriCorePromise;
@@ -332,7 +367,39 @@ export function createCustomBackgroundSettingsRuntime({
     } catch (error) {
       console.error('Failed to clear custom background:', error);
       showToast(translate('settings.customBackgroundImportFailed'));
+    } finally {
+      clearing = false;
+      syncControls();
     }
+  }
+
+  function toggleGradientEditor() {
+    if (!gradientForm || !allowCustomBackground() || importBusy || clearing) return;
+    const opening = gradientForm.hidden;
+    if (opening) {
+      gradientForm.reset();
+      const saved = readMetadata();
+      if (saved?.type === 'gradient') {
+        gradientStart.value = saved.startColor;
+        gradientEnd.value = saved.endColor;
+        gradientAngle.value = saved.angle;
+      }
+    }
+    gradientForm.hidden = !opening;
+    chooseGradient.setAttribute('aria-expanded', String(opening));
+  }
+
+  function applyGradient(event) {
+    event.preventDefault();
+    if (!allowCustomBackground() || importBusy || clearing) return;
+    const metadata = normalizeBackgroundGradient({
+      startColor: gradientStart.value,
+      endColor: gradientEnd.value,
+      angle: gradientAngle.valueAsNumber
+    });
+    if (!metadata) return;
+    if (saveMetadata(metadata)) void render(metadata);
+    else showToast(translate('settings.backgroundGradientSaveFailed'));
   }
 
   function dispose() {
@@ -351,6 +418,10 @@ export function createCustomBackgroundSettingsRuntime({
     if (isTauri) void chooseDesktop('video');
     else videoInput?.click();
   });
+  if (chooseGradient && gradientForm && gradientStart && gradientEnd && gradientAngle) {
+    scope.event(chooseGradient, 'click', toggleGradientEditor);
+    scope.event(gradientForm, 'submit', applyGradient);
+  }
   if (imageInput) scope.event(imageInput, 'change', event => {
     void importBrowser(event.target.files?.[0], 'image');
     event.target.value = '';
@@ -366,7 +437,11 @@ export function createCustomBackgroundSettingsRuntime({
   }
   if (root) scope.event(root, 'visibilitychange', syncPreviewPlayback);
   scope.use(onLanguageChange(() => setSummary(readMetadata())));
+  let customAllowed = allowCustomBackground();
   scope.use(onThemeChange(() => {
+    const allowed = allowCustomBackground();
+    if (allowed === customAllowed) return;
+    customAllowed = allowed;
     policyRevision += 1;
     void render(readMetadata());
   }));

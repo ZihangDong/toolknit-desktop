@@ -59,7 +59,7 @@ export function composeScreenshot(source, crop, items, scratch=createPaintScratc
   }
   ctx.restore();return canvas;
 }
-export function renderEditor(canvas, state, source, scratch, scale) {
+export function renderEditor(canvas, state, source, scratch, scale, showResizeHandles) {
   const ctx=canvas.getContext('2d');ctx.clearRect(0,0,canvas.width,canvas.height);ctx.save();ctx.scale(scale.x,scale.y);
   const r=state.crop||state.candidate;
   if(r){ctx.fillStyle='rgba(0,0,0,.40)';ctx.beginPath();ctx.rect(0,0,state.width,state.height);ctx.rect(r.x,r.y,r.width,r.height);ctx.fill('evenodd');}
@@ -67,8 +67,14 @@ export function renderEditor(canvas, state, source, scratch, scale) {
   const cssScale=scale.x/(Math.min(globalThis.devicePixelRatio||1,2));
   if(r){ctx.strokeStyle='#22c55e';ctx.lineWidth=2/cssScale;ctx.strokeRect(r.x,r.y,r.width,r.height);}
   const selected=state.items.find(a=>a.id===state.selected&&!isPaintStroke(a));
-  const handles=selected||state.crop;
-  if(handles&&!state.original){ctx.fillStyle='#ffffff';ctx.strokeStyle=selected?'#60a5fa':'#22c55e';ctx.lineWidth=1.5/cssScale;if(selected)ctx.strokeRect(selected.x,selected.y,selected.width,selected.height);
-    for(const [x,y]of handlePoints(handles)){const w=7/cssScale;ctx.fillRect(x-w/2,y-w/2,w,w);ctx.strokeRect(x-w/2,y-w/2,w,w);}}
+  if(!state.original){
+    ctx.strokeStyle=selected?'#60a5fa':'#22c55e';ctx.lineWidth=1.5/cssScale;
+    if(selected)ctx.strokeRect(selected.x,selected.y,selected.width,selected.height);
+    const handles=selected||state.crop;
+    if(handles&&showResizeHandles){
+      ctx.fillStyle='#ffffff';
+      for(const [x,y]of handlePoints(handles)){const w=7/cssScale;ctx.fillRect(x-w/2,y-w/2,w,w);ctx.strokeRect(x-w/2,y-w/2,w,w);}
+    }
+  }
   ctx.restore();
 }

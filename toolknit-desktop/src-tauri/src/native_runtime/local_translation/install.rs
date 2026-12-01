@@ -59,10 +59,16 @@ async fn download(client: &reqwest::Client, url: &str, source: &str, path: &Path
 
 async fn download_candidates(client: &reqwest::Client, candidates: &[(&str, String)], path: &Path, size: u64, hash: &str, state: &TranslationState, received: &mut u64, report: &impl Fn(Progress)) -> Result<(), String> {
     let mut last_error = "translation:download".to_string();
-    for (source, url) in candidates {
+    for (index, (source, url)) in candidates.iter().enumerate() {
         check_cancel(&state.install_cancel)?;
         report(Progress{phase:"download".into(),received:*received,total:DOWNLOAD_BYTES,source:(*source).into()});
-        match download(client,url,source,path,size,hash,state,received,report).await {
+        let mut result = download(client,url,source,path,size,hash,state,received,report).await;
+        // A stale partial can first be detected after the download finishes.
+        // Its failed checksum deletes the partial; allow one clean final attempt.
+        if index + 1 == candidates.len() && result.as_ref().err().is_some_and(|error| error == "translation:checksum") {
+            result = download(client,url,source,path,size,hash,state,received,report).await;
+        }
+        match result {
             Ok(()) => return Ok(()),
             Err(error) if matches!(error.as_str(), "translation:download" | "translation:checksum") => last_error=error,
             Err(error) => return Err(error),
@@ -81,8 +87,8 @@ pub(super) async fn install(root: &Path,state: &TranslationState,source: Downloa
     std::fs::copy(cache.join(ENGINE_NAME),staging.join(ENGINE_NAME)).map_err(|_|"translation:storage")?;
     for record in records() {
         let source=cache.join(&record.attachment.filename);
-        let url=dependency_download::resource_url(&format!("translation/4.0.33/models/{}",record.attachment.filename));
-        download_candidates(&client,&[("7caiyun",url.clone()),("7caiyun",url)],&source,record.attachment.size,&record.attachment.hash,state,&mut received,&report).await?;
+        let candidates=dependency_download::resource_candidates(&format!("translation/4.0.33/models/{}",record.attachment.filename));
+        download_candidates(&client,&candidates,&source,record.attachment.size,&record.attachment.hash,state,&mut received,&report).await?;
         check_cancel(&state.install_cancel)?;
         report(Progress{phase:"verify".into(),received,total:DOWNLOAD_BYTES,source:"7caiyun".into()});
         let destination=model_path(&staging,&record);
@@ -208,10 +214,10 @@ mod tests {
         assert_eq!(received,22,"failed attempts do not inflate committed progress");
         state.install_cancel.store(true,Ordering::Relaxed);
         assert_eq!(download_candidates(&client,&candidates("good"),&path,4,&hash,&state,&mut received,&report).await.unwrap_err(),"translation:cancelled");
-        assert_eq!(hits.load(Ordering::SeqCst),5);
+        assert_eq!(hits.load(Ordering::SeqCst),6);
         state.install_cancel.store(false,Ordering::Relaxed);
         assert_eq!(download_candidates(&client,&candidates("good"),&root.join("missing/engine"),4,&hash,&state,&mut received,&report).await.unwrap_err(),"translation:storage");
-        assert_eq!(hits.load(Ordering::SeqCst),6,"storage errors never trigger a second network attempt");
+        assert_eq!(hits.load(Ordering::SeqCst),7,"storage errors never trigger a second network attempt");
         server.abort();let _=server.await;
         std::fs::remove_dir_all(&root).unwrap();
     }

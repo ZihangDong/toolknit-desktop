@@ -1,8 +1,6 @@
 use super::office::resolve_libreoffice_runtime;
 use super::*;
 use crate::platform::{dependency_download, runtime_discovery};
-#[path = "dependencies/libreoffice_extract.rs"]
-mod libreoffice_extract;
 #[path = "dependencies/libreoffice_install.rs"]
 mod libreoffice_install;
 
@@ -462,7 +460,9 @@ pub(super) fn ffmpeg_download_candidates(
 ) -> Result<Vec<(&'static str, &'static str)>, String> {
     Ok(match source {
         "auto" | "auto-china" | "auto-official" | "china" | "official" =>
-            vec![("7caiyun", dependency_download::FFMPEG_URL)],
+            vec![
+                ("7caiyun", dependency_download::FFMPEG_URL),
+            ],
         _ => return Err("Unknown FFmpeg download source".to_string()),
     })
 }
@@ -542,7 +542,6 @@ pub(super) async fn download_ffmpeg_runtime(
     app_handle: tauri::AppHandle,
     source: Option<String>,
 ) -> Result<FfmpegRuntimeStatus, String> {
-    use std::io::Write;
     let _guard = begin_ffmpeg_download()?;
     let directory = ffmpeg_runtime_dir()?;
     std::fs::create_dir_all(&directory)
@@ -556,14 +555,51 @@ pub(super) async fn download_ffmpeg_runtime(
         .to_ascii_lowercase();
     let candidates = ffmpeg_download_candidates(&requested)?;
     let client = reqwest::Client::builder()
-        .user_agent("ToolKnit/3.3.0 ffmpeg-runtime-manager")
+        .user_agent("ToolKnit/3.4.0 ffmpeg-runtime-manager")
         .https_only(true)
         .redirect(reqwest::redirect::Policy::none())
         .connect_timeout(std::time::Duration::from_secs(12))
         .build()
         .map_err(|error| format!("Cannot initialize FFmpeg download: {}", error))?;
+    let report = |progress| {
+        let _ = app_handle.emit("ffmpeg-runtime-download-progress", progress);
+    };
+    download_ffmpeg_archive(&client, &candidates, &archive, report).await?;
+    if CANCEL_FFMPEG_DOWNLOAD.load(Ordering::SeqCst) {
+        return Err("dependency-download:cancelled".into());
+    }
+    report(FfmpegDownloadProgress {
+        downloaded_bytes: FFMPEG_ARCHIVE_BYTES,
+        total_bytes: FFMPEG_ARCHIVE_BYTES,
+        phase: "installing".to_string(),
+    });
+    let archive_for_extract = archive.clone();
+    let executable = ffmpeg_runtime_path()?;
+    // Keep the verified archive if local installation fails.
+    tokio::task::spawn_blocking(move || extract_ffmpeg_executable(&archive_for_extract, &executable))
+        .await
+        .map_err(|error| format!("Cannot install FFmpeg runtime: {}", error))??;
+    let _ = std::fs::remove_file(&archive);
+    report(FfmpegDownloadProgress {
+        downloaded_bytes: FFMPEG_ARCHIVE_BYTES,
+        total_bytes: FFMPEG_ARCHIVE_BYTES,
+        phase: "complete".to_string(),
+    });
+    invalidate_ffmpeg_runtime_cache();
+    get_ffmpeg_runtime_status().await
+}
+
+async fn download_ffmpeg_archive(
+    client: &reqwest::Client,
+    candidates: &[(&str, &str)],
+    archive: &std::path::Path,
+    mut report: impl FnMut(FfmpegDownloadProgress),
+) -> Result<(), String> {
+    use std::io::Write;
     let mut last_error = None;
-    for (candidate, url) in candidates {
+    let mut candidates = candidates.iter();
+    let mut retry = None;
+    while let Some((candidate, url)) = retry.take().or_else(|| candidates.next().copied()) {
         if CANCEL_FFMPEG_DOWNLOAD.load(Ordering::SeqCst) {
             return Err("dependency-download:cancelled".to_string());
         }
@@ -575,8 +611,9 @@ pub(super) async fn download_ffmpeg_runtime(
             resume_from = 0;
         }
         let mut downloaded = resume_from;
+        let mut appended = false;
         if !dependency_download::verified_partial(
-            &archive,
+            archive,
             FFMPEG_ARCHIVE_BYTES,
             FFMPEG_ARCHIVE_SHA256,
         )
@@ -616,22 +653,19 @@ pub(super) async fn download_ffmpeg_runtime(
                     continue;
                 }
             };
-            let append = downloaded > 0;
+            appended = downloaded > 0;
             let mut file = std::fs::OpenOptions::new()
                 .create(true)
                 .write(true)
-                .append(append)
-                .truncate(!append)
-                .open(&archive)
+                .append(appended)
+                .truncate(!appended)
+                .open(archive)
                 .map_err(|_| "dependency-download:storage")?;
-            let _ = app_handle.emit(
-                "ffmpeg-runtime-download-progress",
-                FfmpegDownloadProgress {
-                    downloaded_bytes: downloaded,
-                    total_bytes: FFMPEG_ARCHIVE_BYTES,
-                    phase: "downloading".to_string(),
-                },
-            );
+            report(FfmpegDownloadProgress {
+                downloaded_bytes: downloaded,
+                total_bytes: FFMPEG_ARCHIVE_BYTES,
+                phase: "downloading".to_string(),
+            });
             let mut failed = None;
             let mut last_report = std::time::Instant::now();
             loop {
@@ -653,14 +687,11 @@ pub(super) async fn download_ffmpeg_runtime(
                             || downloaded == FFMPEG_ARCHIVE_BYTES
                         {
                             last_report = std::time::Instant::now();
-                            let _ = app_handle.emit(
-                                "ffmpeg-runtime-download-progress",
-                                FfmpegDownloadProgress {
-                                    downloaded_bytes: downloaded,
-                                    total_bytes: FFMPEG_ARCHIVE_BYTES,
-                                    phase: "downloading".to_string(),
-                                },
-                            );
+                            report(FfmpegDownloadProgress {
+                                downloaded_bytes: downloaded,
+                                total_bytes: FFMPEG_ARCHIVE_BYTES,
+                                phase: "downloading".to_string(),
+                            });
                         }
                     }
                     Ok(None) => break,
@@ -684,47 +715,20 @@ pub(super) async fn download_ffmpeg_runtime(
             last_error = Some("dependency-download:size".into());
             continue;
         }
-        let archive_for_hash = archive.clone();
+        let archive_for_hash = archive.to_owned();
         let actual_hash = tokio::task::spawn_blocking(move || sha256_file(&archive_for_hash))
             .await
             .map_err(|error| format!("Cannot verify FFmpeg package: {}", error))??;
         if actual_hash != FFMPEG_ARCHIVE_SHA256 {
-            let _ = std::fs::remove_file(&archive);
+            std::fs::remove_file(archive).map_err(|_| "dependency-download:storage")?;
             last_error = Some("dependency-download:verify".to_string());
+            if appended {
+                // A partial file from a prior attempt may contain an invalid prefix.
+                retry = Some((candidate, url));
+            }
             continue;
         }
-        if CANCEL_FFMPEG_DOWNLOAD.load(Ordering::SeqCst) {
-            return Err("dependency-download:cancelled".into());
-        }
-        let _ = app_handle.emit(
-            "ffmpeg-runtime-download-progress",
-            FfmpegDownloadProgress {
-                downloaded_bytes: downloaded,
-                total_bytes: FFMPEG_ARCHIVE_BYTES,
-                phase: "installing".to_string(),
-            },
-        );
-        let archive_for_extract = archive.clone();
-        let executable = ffmpeg_runtime_path()?;
-        let extraction = tokio::task::spawn_blocking(move || {
-            extract_ffmpeg_executable(&archive_for_extract, &executable)
-        })
-        .await
-        .map_err(|error| format!("Cannot install FFmpeg runtime: {}", error))?;
-        // A verified package cannot be repaired by downloading from another source.
-        // Keep it for retry if installation is blocked by local storage or permissions.
-        extraction?;
-        let _ = std::fs::remove_file(&archive);
-        let _ = app_handle.emit(
-            "ffmpeg-runtime-download-progress",
-            FfmpegDownloadProgress {
-                downloaded_bytes: downloaded,
-                total_bytes: FFMPEG_ARCHIVE_BYTES,
-                phase: "complete".to_string(),
-            },
-        );
-        invalidate_ffmpeg_runtime_cache();
-        return get_ffmpeg_runtime_status().await;
+        return Ok(());
     }
     Err(format!(
         "Cannot download FFmpeg: {}",
@@ -748,21 +752,32 @@ pub(super) fn delete_ffmpeg_runtime() -> Result<(), String> {
 //
 // LibreOffice remains an optional component. The desktop installer stays small;
 // users download and extract it to ToolKnit's private AppData location only when
-// PPT to PDF/image rendering is needed.
+// a document conversion needs it.
 pub(super) const LIBREOFFICE_RUNTIME_DIRECTORY: &str = "libreoffice";
 pub(super) const LIBREOFFICE_RUNTIME_VERSION: &str = "26.2.5";
-pub(super) const LIBREOFFICE_ARCHIVE_BYTES: u64 = 372_948_992;
+pub(super) const LIBREOFFICE_KERNEL_ID: &str = "toolknit-lo-26.2.5.2-cjk.7-dev";
+pub(super) const LIBREOFFICE_ARCHIVE_BYTES: u64 = 216_575_264;
 pub(super) const LIBREOFFICE_ARCHIVE_SHA256: &str =
-    "f15ba07bfcb0186986cf3171063506f5d207c11f8cc051ba0d135209e9e915f9";
+    "70596f4652e56bda049ee0c8e295da33a30f4fa7fa6fc531e26b4daca56ba2cb";
 
 pub(super) fn libreoffice_runtime_dir() -> Result<std::path::PathBuf, String> {
+    Ok(toolknit_app_data_dir()?
+        .join(LIBREOFFICE_RUNTIME_DIRECTORY)
+        .join(LIBREOFFICE_KERNEL_ID))
+}
+
+pub(super) fn legacy_libreoffice_runtime_dir() -> Result<std::path::PathBuf, String> {
     Ok(toolknit_app_data_dir()?
         .join(LIBREOFFICE_RUNTIME_DIRECTORY)
         .join(LIBREOFFICE_RUNTIME_VERSION))
 }
 
 pub(super) fn libreoffice_runtime_path() -> Result<std::path::PathBuf, String> {
-    Ok(libreoffice_runtime_dir()?
+    Ok(libreoffice_runtime_dir()?.join("runtime/program/soffice.com"))
+}
+
+pub(super) fn legacy_libreoffice_runtime_path() -> Result<std::path::PathBuf, String> {
+    Ok(legacy_libreoffice_runtime_dir()?
         .join("program")
         .join(if cfg!(target_os = "windows") {
             "soffice.com"
@@ -796,6 +811,7 @@ pub(super) struct LibreOfficeRuntimeCache {
 pub(super) static LIBREOFFICE_RUNTIME_CACHE: std::sync::OnceLock<
     std::sync::Mutex<LibreOfficeRuntimeCache>,
 > = std::sync::OnceLock::new();
+pub(super) static LIBREOFFICE_DISCOVERY: std::sync::Mutex<()> = std::sync::Mutex::new(());
 pub(super) static LIBREOFFICE_CACHE_GENERATION: AtomicU64 = AtomicU64::new(0);
 
 pub(super) fn libreoffice_runtime_cache() -> &'static std::sync::Mutex<LibreOfficeRuntimeCache> {
@@ -804,6 +820,7 @@ pub(super) fn libreoffice_runtime_cache() -> &'static std::sync::Mutex<LibreOffi
 }
 
 pub(super) fn invalidate_libreoffice_runtime_cache() {
+    let _guard = LIBREOFFICE_DISCOVERY.lock().unwrap_or_else(|e| e.into_inner());
     LIBREOFFICE_CACHE_GENERATION.fetch_add(1, Ordering::SeqCst);
     if let Ok(mut cache) = libreoffice_runtime_cache().lock() {
         *cache = LibreOfficeRuntimeCache::default();
@@ -832,7 +849,7 @@ pub(super) struct LibreOfficeDownloadProgress {
 struct LibreOfficeInstallProgress {
     #[serde(flatten)]
     download: LibreOfficeDownloadProgress,
-    extraction: libreoffice_extract::ExtractionProgress,
+    extraction: libreoffice_install::ExtractionProgress,
 }
 
 pub(super) struct LibreOfficeDownloadGuard;
@@ -942,10 +959,10 @@ fn libreoffice_runtime_status() -> Result<LibreOfficeRuntimeStatus, String> {
     // Detailed size metadata is filled asynchronously and appears on the next
     // refresh/open of the manager.
     let runtime = resolve_libreoffice_runtime();
-    let bytes = if runtime.source.as_deref() == Some("managed") {
-        cached_or_schedule_libreoffice_size(&libreoffice_runtime_dir()?)
-    } else {
-        0
+    let bytes = match runtime.source.as_deref() {
+        Some("managed") => cached_or_schedule_libreoffice_size(&libreoffice_runtime_dir()?),
+        Some("managed-legacy") => cached_or_schedule_libreoffice_size(&legacy_libreoffice_runtime_dir()?),
+        _ => 0,
     };
     Ok(LibreOfficeRuntimeStatus {
         installed: runtime.available,
@@ -960,28 +977,11 @@ pub(super) fn libreoffice_download_candidates(
     source: &str,
 ) -> Result<Vec<(&'static str, &'static str)>, String> {
     Ok(match source {
-        "auto" | "auto-china" | "auto-official" | "china" | "official" =>
-            vec![("7caiyun", dependency_download::LIBREOFFICE_URL)],
+        "auto" | "auto-china" | "auto-official" | "china" | "official" => vec![
+            ("7caiyun", dependency_download::LIBREOFFICE_URL),
+        ],
         _ => return Err("Unknown PPT runtime download source".to_string()),
     })
-}
-
-#[cfg(target_os = "windows")]
-fn extract_libreoffice_msi(
-    archive: &std::path::Path,
-    destination: &std::path::Path,
-    report: impl FnMut(&str, libreoffice_extract::ExtractionProgress),
-) -> Result<(), String> {
-    libreoffice_install::extract_and_validate(archive, destination, report)
-}
-
-#[cfg(not(target_os = "windows"))]
-fn extract_libreoffice_msi(
-    _: &std::path::Path,
-    _: &std::path::Path,
-    _: impl FnMut(&str, libreoffice_extract::ExtractionProgress),
-) -> Result<(), String> {
-    Err("Managed LibreOffice download is currently available on Windows only".to_string())
 }
 
 #[tauri::command]
@@ -992,6 +992,9 @@ pub(super) async fn download_libreoffice_runtime(
     use std::io::Write;
     let _guard = begin_libreoffice_download()?;
     invalidate_libreoffice_runtime_cache();
+    if !cfg!(target_os = "windows") || !cfg!(target_arch = "x86_64") {
+        return Err("Managed LibreOffice download is currently available on Windows x64 only".into());
+    }
     let destination = libreoffice_runtime_dir()?;
     let parent = destination
         .parent()
@@ -999,10 +1002,7 @@ pub(super) async fn download_libreoffice_runtime(
         .to_path_buf();
     std::fs::create_dir_all(&parent)
         .map_err(|error| format!("Cannot create PPT runtime directory: {}", error))?;
-    let archive = parent.join(format!(
-        "LibreOffice_{}_Win_x86-64.msi.part",
-        LIBREOFFICE_RUNTIME_VERSION
-    ));
+    let archive = parent.join(format!("{LIBREOFFICE_KERNEL_ID}.zip.part"));
     let requested = source
         .as_deref()
         .unwrap_or("auto")
@@ -1010,14 +1010,17 @@ pub(super) async fn download_libreoffice_runtime(
         .to_ascii_lowercase();
     let candidates = libreoffice_download_candidates(&requested)?;
     let client = reqwest::Client::builder()
-        .user_agent("ToolKnit/3.3.0 libreoffice-runtime-manager")
+        .user_agent("ToolKnit/3.4.0 libreoffice-runtime-manager")
         .https_only(true)
         .redirect(reqwest::redirect::Policy::none())
         .connect_timeout(std::time::Duration::from_secs(15))
         .build()
         .map_err(|error| format!("Cannot initialize PPT runtime download: {}", error))?;
     let mut last_error = None;
-    for (candidate, url) in candidates {
+    let mut candidates = candidates.into_iter();
+    let mut retry = None;
+    let mut checksum_retries = std::collections::HashSet::new();
+    while let Some((candidate, url)) = retry.take().or_else(|| candidates.next()) {
         if CANCEL_LIBREOFFICE_DOWNLOAD.load(Ordering::SeqCst) {
             return Err("dependency-download:cancelled".to_string());
         }
@@ -1151,6 +1154,7 @@ pub(super) async fn download_libreoffice_runtime(
         if actual_hash != LIBREOFFICE_ARCHIVE_SHA256 {
             let _ = std::fs::remove_file(&archive);
             last_error = Some("dependency-download:verify".to_string());
+            if checksum_retries.insert(candidate) { retry = Some((candidate, url)); }
             continue;
         }
         if CANCEL_LIBREOFFICE_DOWNLOAD.load(Ordering::SeqCst) {
@@ -1168,7 +1172,7 @@ pub(super) async fn download_libreoffice_runtime(
         let destination_for_extract = destination.clone();
         let extraction_app = app_handle.clone();
         let extraction = tokio::task::spawn_blocking(move || {
-            extract_libreoffice_msi(
+            libreoffice_install::extract_and_validate(
                 &archive_for_extract,
                 &destination_for_extract,
                 |phase, progress| {
@@ -1188,9 +1192,10 @@ pub(super) async fn download_libreoffice_runtime(
         })
         .await
         .map_err(|error| format!("Cannot install PPT runtime: {}", error))?;
-        // Extraction includes app-local CRT deployment and startup validation.
+        // Extraction verifies the pinned kernel and checks that it can start.
         // Keep the verified archive on failure so retry does not download again.
         extraction?;
+        invalidate_libreoffice_runtime_cache();
         let _ = std::fs::remove_file(&archive);
         let _ = app_handle.emit(
             "libreoffice-runtime-download-progress",
@@ -1214,7 +1219,12 @@ pub(super) async fn download_libreoffice_runtime(
 #[tauri::command]
 pub(super) fn delete_libreoffice_runtime() -> Result<(), String> {
     let _guard = begin_libreoffice_download()?;
-    let directory = libreoffice_runtime_dir()?;
+    let runtime = resolve_libreoffice_runtime();
+    let directory = match runtime.source.as_deref() {
+        Some("managed") => libreoffice_runtime_dir()?,
+        Some("managed-legacy") => legacy_libreoffice_runtime_dir()?,
+        _ => return Ok(()),
+    };
     if directory.exists() {
         std::fs::remove_dir_all(&directory)
             .map_err(|error| format!("Cannot delete PPT runtime: {}", error))?;
@@ -1238,11 +1248,64 @@ mod dependency_probe_tests {
     #[test]
     fn legacy_dependency_sources_use_only_7caiyun() {
         for source in ["auto", "auto-china", "auto-official", "official", "china"] {
-            assert_eq!(ffmpeg_download_candidates(source).unwrap(), vec![("7caiyun", dependency_download::FFMPEG_URL)]);
-            assert_eq!(libreoffice_download_candidates(source).unwrap(), vec![("7caiyun", dependency_download::LIBREOFFICE_URL)]);
+            assert_eq!(ffmpeg_download_candidates(source).unwrap(), vec![
+                ("7caiyun", dependency_download::FFMPEG_URL),
+            ]);
+            assert_eq!(libreoffice_download_candidates(source).unwrap(), vec![
+                ("7caiyun", dependency_download::LIBREOFFICE_URL),
+            ]);
         }
         assert!(ffmpeg_download_candidates("https://example.invalid").is_err());
         assert!(libreoffice_download_candidates("https://example.invalid").is_err());
+    }
+
+    #[tokio::test]
+    async fn ffmpeg_source_outage_stops_at_7caiyun() {
+        use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
+
+        let _guard = begin_ffmpeg_download().unwrap();
+        let proxy = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let client = reqwest::Client::builder()
+            .proxy(reqwest::Proxy::https(format!("http://{}", proxy.local_addr().unwrap())).unwrap())
+            .https_only(true)
+            .redirect(reqwest::redirect::Policy::none())
+            .build()
+            .unwrap();
+        let candidates = ffmpeg_download_candidates("auto").unwrap();
+        let root = std::env::temp_dir().join(format!("toolknit-ffmpeg-outage-{}", std::process::id()));
+        std::fs::create_dir(&root).unwrap();
+        let archive = root.join("ffmpeg.gz.part");
+        let (host_tx, mut hosts) = tokio::sync::mpsc::unbounded_channel();
+        let proxy_task = tokio::spawn(async move {
+            while let Ok((stream, _)) = proxy.accept().await {
+                let mut stream = BufReader::new(stream);
+                let mut line = String::new();
+                stream.read_line(&mut line).await.unwrap();
+                host_tx.send(line.trim().to_owned()).unwrap();
+                loop {
+                    line.clear();
+                    stream.read_line(&mut line).await.unwrap();
+                    if line == "\r\n" || line.is_empty() {
+                        break;
+                    }
+                }
+                stream.get_mut().write_all(
+                    b"HTTP/1.1 503 Service Unavailable\r\nContent-Length: 0\r\nConnection: close\r\n\r\n",
+                ).await.unwrap();
+            }
+        });
+        let result = tokio::time::timeout(
+            std::time::Duration::from_secs(10),
+            download_ffmpeg_archive(&client, &candidates, &archive, |_| {}),
+        ).await;
+        proxy_task.abort();
+        let _ = proxy_task.await;
+        let hosts: Vec<_> = std::iter::from_fn(|| hosts.try_recv().ok()).collect();
+        assert!(result.unwrap().unwrap_err().contains("dependency-download:network"));
+        assert!(!hosts.is_empty());
+        assert!(hosts.iter().all(|line| line == "CONNECT toolknit-downloads-u1ll6equ.cdn.7caiyun.com:443 HTTP/1.1"), "{hosts:?}");
+        assert!(!archive.exists());
+        std::fs::remove_dir(root).unwrap();
     }
 
     #[test]

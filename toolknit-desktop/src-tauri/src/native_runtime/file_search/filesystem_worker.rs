@@ -257,6 +257,14 @@ async fn run_command(
     }
     let bytes = serde_json::to_vec(&request).map_err(|_| "file-search:protocol")?;
     let thumbnail = matches!(&request, Request::Thumbnail { .. });
+    // Remote metadata calls can pause longer than eight seconds even on an
+    // online share. Scans already run outside the index/UI thread and remain
+    // cancellable; keep interactive normalize/reveal/thumbnail deadlines short.
+    let frame_timeout = if matches!(&request, Request::Scan { .. }) {
+        Duration::from_secs(30)
+    } else {
+        Duration::from_secs(8)
+    };
     if bytes.len() > protocol::MAX_FRAME {
         return Err("file-search:scope".into());
     }
@@ -297,7 +305,7 @@ async fn run_command(
                 serde_json::from_slice::<Response>(&bytes)
                     .map_err(|_| "file-search:protocol".to_owned())
             };
-            let response = tokio::time::timeout(Duration::from_secs(8), frame)
+            let response = tokio::time::timeout(frame_timeout, frame)
                 .await
                 .map_err(|_| "file-search:scope-timeout")??;
             match response {
@@ -518,6 +526,20 @@ mod tests {
             serde_json::from_str::<Request>(r#"{"action":"execute","command":"anything"}"#)
                 .is_err()
         );
+    }
+    #[test]
+    fn slow_scan_frame_survives_the_previous_eight_second_deadline() {
+        tokio::runtime::Builder::new_current_thread().enable_all().build().unwrap().block_on(async {
+            let mut command = tokio::process::Command::new("powershell.exe");
+            // A real child sends a complete frame after a metadata-style stall.
+            // The old eight-second per-frame limit killed this valid response.
+            command.args(["-NoProfile", "-NonInteractive", "-Command",
+                "Start-Sleep -Seconds 9; $b=[Text.Encoding]::UTF8.GetBytes('{\"kind\":\"done\",\"skipped\":0}'); $o=[Console]::OpenStandardOutput(); $n=[BitConverter]::GetBytes([int]$b.Length); $o.Write($n,0,4); $o.Write($b,0,$b.Length); $o.Flush()"]);
+            let result = run_command(&mut command, Request::Scan {
+                path: storage::encode(Path::new(r"C:\")), policy: None,
+            }, &AtomicBool::new(false), Duration::from_secs(20), |_| Ok(())).await;
+            assert_eq!(result, Ok(0));
+        });
     }
     #[test]
     fn stalled_filesystem_process_times_out_and_cancels() {

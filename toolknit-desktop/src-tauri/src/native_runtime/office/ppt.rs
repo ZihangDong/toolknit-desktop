@@ -561,8 +561,14 @@ pub(crate) fn libreoffice_candidates() -> Vec<(std::path::PathBuf, &'static str)
                 .map(|path| (path, "env:TOOLKNIT_LIBREOFFICE_PATH")),
         );
     }
+    #[cfg(all(target_os = "windows", target_arch = "x86_64"))]
     if let Ok(managed) = libreoffice_runtime_path() {
         candidates.push((managed, "managed"));
+    }
+    #[cfg(all(debug_assertions, target_os = "windows"))]
+    candidates.push((super::bundled::development_candidate(), "bundled"));
+    if let Ok(legacy) = legacy_libreoffice_runtime_path() {
+        candidates.push((legacy, "managed-legacy"));
     }
     #[cfg(target_os = "windows")]
     {
@@ -680,8 +686,7 @@ pub(crate) fn probe_libreoffice(
 }
 
 pub(crate) fn resolve_libreoffice_runtime() -> LibreOfficeRuntimeInfo {
-    static DISCOVERY: std::sync::Mutex<()> = std::sync::Mutex::new(());
-    let _guard = DISCOVERY.lock().unwrap_or_else(|e| e.into_inner());
+    let _guard = LIBREOFFICE_DISCOVERY.lock().unwrap_or_else(|e| e.into_inner());
     if let Some(runtime) = resolve_libreoffice_runtime_quick() {
         return runtime;
     }
@@ -689,7 +694,10 @@ pub(crate) fn resolve_libreoffice_runtime() -> LibreOfficeRuntimeInfo {
         if !candidate.is_file() {
             continue;
         }
-        if source == "managed"
+        if matches!(source, "managed" | "bundled") && super::bundled::validate(&candidate).is_err() {
+            continue;
+        }
+        if source == "managed-legacy"
             && candidate
                 .parent()
                 .and_then(|p| p.parent())

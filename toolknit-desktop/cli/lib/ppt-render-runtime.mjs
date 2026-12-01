@@ -5,12 +5,14 @@ import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { PDFDocument } from 'pdf-lib';
 import { ToolKnitError, throwIfAborted } from './errors.mjs';
+import { validateBundledOffice } from './bundled-office-runtime.mjs';
 
 const CLI_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const PROJECT_ROOT = path.resolve(CLI_ROOT, '..');
 const STAGED_CORE_ROOT = path.join(CLI_ROOT, 'lib', 'core');
 const DEFAULT_CONVERT_TIMEOUT_MS = 180_000;
 const PROBE_TIMEOUT_MS = 10_000;
+const OFFICE_KERNEL_ID = 'toolknit-lo-26.2.5.2-cjk.7-dev';
 // LibreOffice takes a noticeable amount of time to start even for
 // `--version` (especially when it is the managed runtime).  MCP keeps this
 // module alive across calls, so retain a successful probe and coalesce probes
@@ -235,15 +237,25 @@ function libreOfficeCandidates() {
   const envPath = process.env.TOOLKNIT_LIBREOFFICE_PATH;
   if (envPath) candidates.push(normalizeCandidate(envPath, 'env:TOOLKNIT_LIBREOFFICE_PATH'));
   if (process.platform === 'win32') {
+    const appData = [...new Set([process.env.APPDATA, process.env.LOCALAPPDATA].filter(Boolean))];
+    for (const root of appData) {
+      const office = path.join(root, 'ToolKnit', 'libreoffice', OFFICE_KERNEL_ID);
+      candidates.push(normalizeCandidate(path.join(office, 'runtime', 'program', 'soffice.com'), 'managed-kernel'));
+    }
+    for (const root of [
+      path.join(PROJECT_ROOT, 'src-tauri', 'resources', 'office-kernel'),
+      ...[process.env.LOCALAPPDATA, process.env.ProgramFiles].filter(Boolean)
+        .map(base => path.join(base, 'toolknit-desktop', 'resources', 'office-kernel')),
+    ]) candidates.push(normalizeCandidate(path.join(root, 'runtime', 'program', 'soffice.com'), 'bundled'));
     const programFiles = [process.env.ProgramFiles, process.env['ProgramFiles(x86)']].filter(Boolean);
     for (const root of programFiles) {
       candidates.push(normalizeCandidate(path.join(root, 'LibreOffice', 'program', 'soffice.com'), 'windows-install'));
       candidates.push(normalizeCandidate(path.join(root, 'LibreOffice', 'program', 'soffice.exe'), 'windows-install'));
     }
-    const localAppData = process.env.LOCALAPPDATA || (process.env.APPDATA ? path.dirname(process.env.APPDATA) : null);
-    if (localAppData) {
-      candidates.push(normalizeCandidate(path.join(localAppData, 'ToolKnit', 'libreoffice', '26.2.5', 'program', 'soffice.com'), 'managed-runtime'));
-      candidates.push(normalizeCandidate(path.join(localAppData, 'ToolKnit', 'libreoffice', '26.2.5', 'program', 'soffice.exe'), 'managed-runtime'));
+    for (const root of appData) {
+      const program = path.join(root, 'ToolKnit', 'libreoffice', '26.2.5', 'program');
+      candidates.push(normalizeCandidate(path.join(program, 'soffice.com'), 'managed-runtime'));
+      candidates.push(normalizeCandidate(path.join(program, 'soffice.exe'), 'managed-runtime'));
     }
     candidates.push(normalizeCandidate(path.resolve(PROJECT_ROOT, '..', '_research', 'runtime-cache', 'libreoffice-26.2.5', 'program', 'soffice.com'), 'dev-runtime-cache'));
     candidates.push(normalizeCandidate('soffice.com', 'PATH'));
@@ -328,6 +340,16 @@ async function probeLibreOffice(candidate) {
       return null;
     }
   }
+  if (candidate.source === 'managed-kernel' || candidate.source === 'bundled') {
+    try {
+      const pin = JSON.parse(await readFile(path.join(CLI_ROOT, 'resources/office/runtime.lock.json'), 'utf8'));
+      await validateBundledOffice(path.resolve(path.dirname(candidate.command), '../..'), pin);
+    } catch {
+      if (candidate.source === 'managed-kernel') return null;
+      return { available: false, command: null, source: 'bundled', version: null,
+        message: 'libreoffice-runtime:bundled-integrity' };
+    }
+  }
   let profileDirectory = null;
   try {
     // Isolate every probe into its own profile.  LibreOffice can block on the
@@ -344,7 +366,7 @@ async function probeLibreOffice(candidate) {
     return {
       available: true,
       command: candidate.command,
-      source: candidate.source,
+      source: candidate.source === 'managed-kernel' ? 'managed-runtime' : candidate.source,
       version: versionText.split(/\r?\n/)[0].trim() || 'LibreOffice'
     };
   } catch {

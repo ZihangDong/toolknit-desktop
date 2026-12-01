@@ -22,7 +22,7 @@ assert.match(runtime, /prefers-reduced-motion/);
 assert.match(styles, /\.tk-page-transition-veil\.is-active/);
 assert.match(styles, /\.tk-page-transition-veil\.is-revealing/);
 assert.match(styles, /pointer-events:\s*auto/);
-assert.match(styles, /background:\s*#000/);
+assert.match(styles, /background:\s*var\(--tk-page-bg\)/);
 assert.match(styles, /\.tk-page-transition-veil\.is-active[\s\S]*?opacity:\s*1/);
 assert.match(styles, /transition:\s*opacity\s+250ms\s+ease/);
 assert.match(styles, /transition-duration:\s*350ms/);
@@ -145,6 +145,19 @@ function harness() {
   assert.equal(h.veil().style.visibility, 'hidden');
   await assert.rejects(h.runtime.run(() => { throw new Error('test failure'); }), /test failure/);
   assert.equal(h.veil().style.opacity, '0', 'failed navigation must also remove the curtain');
+  h.runtime.dispose();
+}
+{
+  const h = harness();
+  assert.equal(await h.runtime.run(() => 'instant', { animate: false }), 'instant');
+  assert.equal(h.doc.body.children.length, 0, 'instant navigation never creates the veil');
+  const superseded = h.runtime.run(() => assert.fail('superseded page activated'));
+  await Promise.resolve();
+  assert.equal(h.veil().classList.contains('is-active'), true);
+  const immediate = h.runtime.run(() => {
+    assert.equal(h.veil().style.visibility, 'hidden', 'a superseded cover is cleared before activation');
+  }, { animate: false });
+  await Promise.all([superseded, immediate]);
   h.runtime.dispose();
 }
 {

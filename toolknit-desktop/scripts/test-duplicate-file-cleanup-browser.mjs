@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { themeEngine } from '../src/app/theme-palette.js';
 import { mkdir } from 'node:fs/promises';
 import { createRequire } from 'node:module';
 import path from 'node:path';
@@ -28,6 +29,7 @@ try {
     const { setLangWithoutFade } = await import('/src/i18n.js');
     const { createIcons, icons } = await import('/node_modules/lucide/dist/esm/lucide.js');
     const { createToastManager } = await import('/src/app/toast-manager.js');
+    const { themeEngine } = await import('/src/app/theme-palette.js');
     const { prepareToolPageChrome } = await import('/src/shared/tool-page-chrome.js');
     await import('/src/styles/components/toasts.css');
     document.body.innerHTML = TOOL_MARKUP + '<div id="toastContainer" class="toast-container"></div>';
@@ -35,6 +37,7 @@ try {
     const toasts = createToastManager();
     const groups = Array.from({ length: 12 }, (_, n) => ({ id: `group-${n}`, files: Array.from({ length: n === 0 ? 41 : 2 }, (_, i) => ({ name: `sample-${n}-${i}.pdf`, path: `D:/fixtures/${n}/sample-${i}.pdf`, size_bytes: 1024 * (n + 1), modified_at: 1700000000 + i })) }));
     const fixture = window.fixture = { groups, calls: [], scanMode: 'good', recycleMode: 'good', setLang: setLangWithoutFade, progress: { stage: 'hashing', scanned_files: 250, checked_files: 20, candidate_files: 80, read_bytes: 123456 } };
+    fixture.setTheme = mode => themeEngine.applyTheme(document.documentElement, { mode });
     const invoke = async (command, args) => {
       fixture.calls.push({ command, args });
       if (command === 'scan_duplicate_files') {
@@ -63,11 +66,12 @@ try {
   await page.locator('#duplicateResults').getByText('还没有扫描结果').waitFor();
   await page.locator('#duplicateAllDrives').click();
   for (const theme of ['light', 'dark']) {
-    await page.evaluate(theme => { document.documentElement.dataset.theme = theme; }, theme);
+    await page.evaluate(theme => window.fixture.setTheme(theme), theme);
     await page.locator('#duplicateScan').hover();
     await page.waitForTimeout(220);
     const colors = await page.locator('#duplicateScan').evaluate(button => { const css = getComputedStyle(button); return [css.backgroundColor, css.color]; });
-    assert.deepEqual(colors, theme === 'light' ? ['rgb(32, 36, 40)', 'rgb(255, 255, 255)'] : ['rgb(242, 243, 244)', 'rgb(21, 22, 23)'], 'enabled scan hover stays legible');
+    const [background, foreground] = colors.map(color => '#' + color.match(/\d+/g).map(channel => Number(channel).toString(16).padStart(2, '0')).join(''));
+    assert.ok(themeEngine.contrast(background, foreground) >= 4.5, 'enabled scan hover stays legible');
     const toast = await page.locator('.app-toast').first().evaluate(node => { const css = getComputedStyle(node); return [css.backgroundColor, css.color]; });
     assert.notEqual(toast[0], toast[1], 'shared Toast contrasts in either theme');
   }
@@ -105,7 +109,7 @@ try {
     return { nonblank, colored, url: canvas.toDataURL() };
   });
   for (const theme of ['light', 'dark']) {
-    await page.evaluate(theme => { document.documentElement.dataset.theme = theme; }, theme);
+    await page.evaluate(theme => window.fixture.setTheme(theme), theme);
     await page.waitForTimeout(100);
     const before = await canvasContent(); assert.ok(before.nonblank > 1000, 'supplied curve renders');
     await page.waitForTimeout(180);
@@ -126,13 +130,13 @@ try {
   assert.equal(await page.locator('.duplicate-file').count(), 30, 'only the first accordion renders bounded members');
   assert.equal(await page.locator('#duplicateResults input[type="checkbox"]').count(), 0);
   for (const theme of ['light', 'dark']) {
-    await page.evaluate(theme => { document.documentElement.dataset.theme = theme; }, theme);
+    await page.evaluate(theme => window.fixture.setTheme(theme), theme);
     await page.locator('.duplicate-file-actions [data-keep]').first().evaluate(async node => { await Promise.all(node.getAnimations().map(animation => animation.finished.catch(() => {}))); });
     const styles = await page.locator('.duplicate-file-actions [data-keep]').first().evaluate(button => {
       const css = getComputedStyle(button), panel = getComputedStyle(button.closest('.duplicate-members'));
-      return { background: css.backgroundColor, foreground: css.color, panel: panel.backgroundColor, height: button.getBoundingClientRect().height };
+      return { background: css.backgroundColor, foreground: css.color, panel: panel.backgroundColor, panelInk: panel.color, height: button.getBoundingClientRect().height };
     });
-    assert.equal(styles.background, theme === 'dark' ? 'rgb(23, 25, 27)' : 'rgb(255, 255, 255)', 'buttons invert with the expanded panel');
+    assert.equal(styles.background, styles.panelInk, 'buttons invert with the expanded panel');
     assert.equal(styles.foreground, styles.panel);
     assert.ok(styles.height >= 44);
   }
@@ -186,7 +190,7 @@ try {
   });
   assert.ok(keepersNotSelected, 'no cleanup before confirmation');
   for (const theme of ['light', 'dark']) {
-    await page.evaluate(theme => { document.documentElement.dataset.theme = theme; }, theme);
+    await page.evaluate(theme => window.fixture.setTheme(theme), theme);
     await page.locator('#duplicateCleanupDialog').evaluate(async root => { await Promise.all(root.getAnimations({ subtree: true }).map(animation => animation.finished.catch(() => {}))); });
     await page.screenshot({ path: path.join(output, `dialog-${theme}.png`) });
     const colors = await page.locator('#duplicateCleanupDialog .audio-convert-success-dialog').evaluate(node => { const css = getComputedStyle(node); return [css.backgroundColor, css.color]; });
@@ -210,7 +214,7 @@ try {
   await page.evaluate(() => { Object.assign(window.fixture.progress, { cleanup_stage: 'recycling', cleanup_verified: 32, cleanup_completed: 10, cleanup_succeeded: 9, cleanup_failed: 1 }); });
   await page.waitForFunction(() => document.getElementById('duplicateCleanupPercent').textContent === '19%');
   for (const lang of ['zh', 'en']) for (const theme of ['light', 'dark']) {
-    await page.evaluate(({ lang, theme }) => { window.fixture.setLang(lang); document.documentElement.dataset.theme = theme; }, { lang, theme });
+    await page.evaluate(({ lang, theme }) => { window.fixture.setLang(lang); window.fixture.setTheme(theme); }, { lang, theme });
     await page.locator('#duplicateFileCleanupOverlay [data-tool-website]').hover();
     await page.waitForTimeout(200);
     const navHover = await page.locator('#duplicateFileCleanupOverlay [data-tool-website]').evaluate(node => { const css = getComputedStyle(node); return { transform: css.transform, background: css.backgroundColor, radius: css.borderRadius }; });
@@ -218,7 +222,9 @@ try {
     assert.equal(navHover.radius, '999px');
     assert.notEqual(navHover.background, 'rgba(0, 0, 0, 0)');
     const coverColors = await page.locator('#duplicateCleanupLayer').evaluate(node => { const css = getComputedStyle(node); return [css.backgroundColor, css.color]; });
-    assert.deepEqual(coverColors, theme === 'light' ? ['rgb(255, 255, 255)', 'rgb(0, 0, 0)'] : ['rgb(0, 0, 0)', 'rgb(255, 255, 255)']);
+    const palette = themeEngine.palette({ mode: theme });
+    const rgb = hex => 'rgb(' + hex.slice(1).match(/../g).map(value => parseInt(value, 16)).join(', ') + ')';
+    assert.deepEqual(coverColors, [rgb(palette['--tk-page-bg']), rgb(palette['--tk-ink'])]);
     assert.equal(await page.locator('#duplicateCleanupQuote').evaluate(node => /[\u4e00-\u9fff]/.test(node.textContent)), lang === 'zh', 'active quote follows language changes');
     const before = await canvasContent(); await page.waitForTimeout(160);
     assert.ok(before.nonblank > 1000); assert.notEqual((await canvasContent()).url, before.url, 'cleanup reuses moving curve');
@@ -264,7 +270,7 @@ try {
     if (outcome === 'stopped') assert.equal(await page.locator('#duplicateCleanupUnprocessed').textContent(), '50');
     if (outcome === 'error') assert.equal(await page.locator('#duplicateCleanupUnprocessed').textContent(), '待确认');
     for (const theme of ['light', 'dark']) {
-      await page.evaluate(theme => { document.documentElement.dataset.theme = theme; }, theme);
+      await page.evaluate(theme => window.fixture.setTheme(theme), theme);
       await page.waitForTimeout(650);
       await page.screenshot({ path: path.join(output, `settlement-${outcome}-${theme}.png`) });
     }
@@ -278,7 +284,7 @@ try {
   assert.equal(await page.locator('#duplicateCleanupLayer').isVisible(), false, 'late cleanup result cannot overlay a reopened session');
   await page.locator('#duplicateChoose').click(); await page.locator('#duplicateScan').click();
   for (const lang of ['zh', 'en']) for (const theme of ['light', 'dark']) {
-    await page.evaluate(({ lang, theme }) => { window.fixture.setLang(lang); document.documentElement.dataset.theme = theme; }, { lang, theme });
+    await page.evaluate(({ lang, theme }) => { window.fixture.setLang(lang); window.fixture.setTheme(theme); }, { lang, theme });
     for (const [width, height] of [[1440, 900], [1000, 700], [780, 560], [390, 844]]) {
       await page.setViewportSize({ width, height });
       const overflow = await page.locator('#duplicateFileCleanupOverlay :is(button, input, .cleanup-v2-path)').evaluateAll(nodes => nodes.filter(node => node.getBoundingClientRect().width && node.scrollWidth > node.clientWidth + 3).map(node => node.id || node.className));

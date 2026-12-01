@@ -216,7 +216,7 @@ fn ensure(app: &tauri::AppHandle) -> Result<(), String> {
             .path()
             .app_config_dir()
             .map_err(|_| "file-search:window")?
-            .join(format!("{label}-webview"));
+            .join("file-search-webview");
         let built = WebviewWindowBuilder::new(
             app,
             label,
@@ -274,7 +274,9 @@ fn ensure(app: &tauri::AppHandle) -> Result<(), String> {
                 lock(&events.state::<FileSearchState>().inner)
                     .ready
                     .remove(events.label());
-                if [BAR, RESULTS].contains(&events.label()) {
+                if [BAR, RESULTS].contains(&events.label())
+                    && lock(&events.state::<FileSearchState>().inner).preferences.enabled
+                {
                     pair_unavailable(events.app_handle());
                 }
             }
@@ -345,7 +347,13 @@ fn apply(app: &tauri::AppHandle, generation: u64, focus: bool) -> Result<(), Str
 pub(super) async fn ready(app: &tauri::AppHandle, label: &str) -> Result<(), String> {
     let state = app.state::<FileSearchState>();
     let _transition = state.transition.lock().await;
-    lock(&state.inner).ready.insert(label.to_owned());
+    {
+        let mut inner = lock(&state.inner);
+        if !inner.preferences.enabled {
+            return Ok(());
+        }
+        inner.ready.insert(label.to_owned());
+    }
     let generation = state.generation.load(Ordering::Acquire);
     on_main(app, move |host| {
         notify(&host);
@@ -533,24 +541,39 @@ async fn transition_expanded(
 pub(super) async fn hide(app: &tauri::AppHandle, until_restart: bool) -> Result<(), String> {
     let state = app.state::<FileSearchState>();
     let _transition = state.transition.lock().await;
-    state.generation.fetch_add(1, Ordering::AcqRel);
-    let _=service::invalidate(app,1);
-    {
+    let disabled = {
         let mut s = lock(&state.inner);
+        if !until_restart && s.preferences.enabled {
+            return Ok(());
+        }
         if until_restart {
             s.hidden = true;
         }
         s.expanded = false;
         s.menu_token = None;
-    }
+        if !s.preferences.enabled {
+            s.ready.clear();
+        }
+        !s.preferences.enabled
+    };
+    state.generation.fetch_add(1, Ordering::AcqRel);
+    let _=service::invalidate(app,1);
     on_main(app, move |host| {
+        let mut result = Ok(());
         for label in [MENU, RESULTS, BAR] {
             if let Some(w) = host.get_webview_window(label) {
-                hide_one(&w)?;
+                let outcome = if disabled {
+                    w.destroy().map_err(|_| "file-search:window".into())
+                } else {
+                    hide_one(&w)
+                };
+                if outcome.is_err() {
+                    result = outcome;
+                }
             }
         }
         notify(&host);
-        Ok(())
+        result
     })
     .await
 }

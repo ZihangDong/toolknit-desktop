@@ -1,6 +1,6 @@
 use super::*;
 #[path = "cleanup_guard.rs"]
-mod cleanup_guard;
+pub(super) mod cleanup_guard;
 #[path = "duplicate_files.rs"]
 pub(super) mod duplicate_files;
 
@@ -1867,19 +1867,23 @@ impl RecycleBinBatch {
         use windows::Win32::System::Com::{CoCreateInstance, CLSCTX_INPROC_SERVER};
         use windows::Win32::UI::Shell::{
             FileOperation, IFileOperation, IShellItem, SHCreateItemFromParsingName,
-            FOFX_ADDUNDORECORD, FOFX_EARLYFAILURE, FOFX_RECYCLEONDELETE, FOF_NOERRORUI, FOF_SILENT,
+            FOFX_ADDUNDORECORD, FOFX_EARLYFAILURE, FOFX_RECYCLEONDELETE, FOF_NOCONFIRMATION,
+            FOF_NOERRORUI, FOF_SILENT, FOF_WANTNUKEWARNING,
         };
         let mut results = vec![Err("File was not queued".into()); paths.len()];
         let mut queued = Vec::new();
         let run = || -> windows::core::Result<()> {
             let operation: IFileOperation =
                 unsafe { CoCreateInstance(&FileOperation, None, CLSCTX_INPROC_SERVER)? };
-            // Explicit recycling only; no permanent-delete fallback.
+            // ToolKnit has already confirmed recycling. Keep the Shell warning if
+            // Windows cannot recycle an item and proposes permanent deletion.
             unsafe {
                 operation.SetOperationFlags(
                     FOFX_RECYCLEONDELETE
                         | FOFX_EARLYFAILURE
                         | FOFX_ADDUNDORECORD
+                        | FOF_NOCONFIRMATION
+                        | FOF_WANTNUKEWARNING
                         | FOF_NOERRORUI
                         | FOF_SILENT,
                 )?;

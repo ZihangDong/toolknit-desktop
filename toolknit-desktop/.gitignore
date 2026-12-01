@@ -7,6 +7,10 @@
 /cli/.stage-cli-resources.lock
 /cli/*.tgz
 /src-tauri/resources/ffmpeg/
+/src-tauri/resources/office-kernel/
+!/src-tauri/resources/taskbar-appearance/TranslucentTB-2026.4-x64.zip
+!/src-tauri/resources/taskbar-appearance/TranslucentTB-2026.4-arm64.zip
+!/src-tauri/resources/taskbar-appearance/TranslucentTB-2026.4-source.zip
 /src-tauri/resources/whisper/Release/*.exe
 !/src-tauri/resources/whisper/Release/whisper-cli.exe
 /src-tauri/resources/whisper/Release/SDL2.dll

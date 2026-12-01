@@ -1,3 +1,4 @@
+import { matchesShortcut } from '../../app/shortcuts.js';
 import { createLifecycleScope } from '../../app/tool-lifecycle.js';
 import { createPreviewViewport } from '../../shared/preview-viewport.js';
 import { renderPdfPreviewCanvas } from '../../shared/pdf-preview-canvas.js';
@@ -683,16 +684,16 @@ export function createPdfCropWorkspace({
   function handleShortcut(event) {
     const tag = event.target?.tagName?.toLowerCase();
     if (['input', 'select', 'textarea'].includes(tag)) return;
-    if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 'z') {
+    if (matchesShortcut(event, 'undo')) {
       event.preventDefault();
-      event.shiftKey ? redo() : undo();
-    } else if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 'y') {
+      undo();
+    } else if (matchesShortcut(event, 'redo')) {
       event.preventDefault();
       redo();
-    } else if (event.key === 'ArrowLeft') {
+    } else if (matchesShortcut(event, 'previousItem')) {
       event.preventDefault();
       selectPage(currentIndex - 1);
-    } else if (event.key === 'ArrowRight') {
+    } else if (matchesShortcut(event, 'nextItem')) {
       event.preventDefault();
       selectPage(currentIndex + 1);
     }

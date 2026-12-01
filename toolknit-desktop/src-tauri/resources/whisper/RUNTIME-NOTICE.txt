@@ -1,0 +1,17 @@
+Microsoft Visual C++ runtime for the Windows x64 Whisper engine
+
+Copyright Microsoft Corporation. All rights reserved.
+
+The unmodified msvcp140.dll, vcruntime140.dll, vcruntime140_1.dll and
+vcomp140.dll are included beside whisper-cli.exe for app-local loading.
+These Microsoft components retain their own license terms; ToolKnit's MIT
+license and the whisper.cpp/ggml MIT license do not replace those terms.
+
+Files originate from the Microsoft Visual Studio 2022 Build Tools
+VC/Redist/MSVC/14.44.35112/x64 Microsoft.VC143.CRT and
+Microsoft.VC143.OpenMP directories. Exact versions, sizes and SHA-256
+values are recorded in msvc-runtime.json.
+
+Microsoft's distributable list and applicable Visual Studio license terms:
+https://learn.microsoft.com/visualstudio/releases/2022/redistribution
+https://visualstudio.microsoft.com/license-terms/

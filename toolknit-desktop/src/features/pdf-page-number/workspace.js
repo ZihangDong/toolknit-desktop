@@ -1,3 +1,4 @@
+import { matchesShortcut } from '../../app/shortcuts.js';
 import { createLifecycleScope } from '../../app/tool-lifecycle.js';
 import { createPreviewViewport } from '../../shared/preview-viewport.js';
 import { renderPdfPreviewCanvas } from '../../shared/pdf-preview-canvas.js';
@@ -671,22 +672,22 @@ export function createPdfPageNumberWorkspace({
   function handleShortcut(event) {
     const tag = event.target?.tagName?.toLowerCase();
     if (['input', 'select', 'textarea'].includes(tag)) return false;
-    if (event.key === 'ArrowLeft') {
+    if (matchesShortcut(event, 'previousItem')) {
       event.preventDefault();
       selectAdjacent(-1);
       return true;
     }
-    if (event.key === 'ArrowRight') {
+    if (matchesShortcut(event, 'nextItem')) {
       event.preventDefault();
       selectAdjacent(1);
       return true;
     }
-    if (event.key === 'Delete' && model.selectedIds.size) {
+    if (model.selectedIds.size && matchesShortcut(event, 'remove')) {
       event.preventDefault();
       deletePages(model.selectedIds);
       return true;
     }
-    if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 'a') {
+    if (matchesShortcut(event, 'selectAllPages')) {
       event.preventDefault();
       model.selectedIds = new Set(model.pages.map(page => page.id));
       updatePageItems();

@@ -1,3 +1,5 @@
+import { matchesShortcut } from '../../app/shortcuts.js';
+import { AI_PROVIDER_LIMITS } from '../../ai-provider-core.js';
 import { getLang, onLangChange, t } from '../../i18n.js';
 import { createLifecycleScope } from '../../app/tool-lifecycle.js';
 import { createModalSession } from '../../app/modal-runtime.js';
@@ -1192,9 +1194,12 @@ async function generatePptDraftFromUi() {
       const messages = buildPptOutlineMessages({
         ...request,
         style: [request.style, `PPTX 草稿风格：${pptDraftThemeLabel(request.theme)}`].filter(Boolean).join('\n')
-      });
+      }, { compact: request.slide_count >= 12 });
       setPptDraftProgress(34, pptDraftText('generating'));
-      const content = await callDeepSeek(messages, operationController.signal, 8192);
+      const content = await callDeepSeek(messages, operationController.signal, 8192, {
+        timeoutMs: AI_PROVIDER_LIMITS.maxTimeoutMs,
+        reasoningEffort: 'low'
+      });
       if (!isCurrentOperation(operationRevision, operationController)) return;
       const parsed = extractPptOutlineJson(content);
       if (!parsed) throw new Error('AI provider did not return valid PPT outline JSON.');
@@ -1325,25 +1330,25 @@ bind(document, 'keydown', (event) => {
   const targetTag = String(event.target?.tagName || '').toLowerCase();
   const editingField = event.target?.isContentEditable || targetTag === 'input' || targetTag === 'textarea' || targetTag === 'select';
   if (!editingField) {
-    if (event.key === 'ArrowLeft' || event.key === 'PageUp') {
+    if (matchesShortcut(event, 'previousItem')) {
       event.preventDefault();
       event.stopPropagation();
       selectPptDraftEditorSlide(pptDraftEditorSelectedIndex - 1);
       return;
     }
-    if (event.key === 'ArrowRight' || event.key === 'PageDown') {
+    if (matchesShortcut(event, 'nextItem')) {
       event.preventDefault();
       event.stopPropagation();
       selectPptDraftEditorSlide(pptDraftEditorSelectedIndex + 1);
       return;
     }
-    if (event.key === 'Home') {
+    if (matchesShortcut(event, 'firstSlide')) {
       event.preventDefault();
       event.stopPropagation();
       selectPptDraftEditorSlide(0);
       return;
     }
-    if (event.key === 'End') {
+    if (matchesShortcut(event, 'lastSlide')) {
       event.preventDefault();
       event.stopPropagation();
       selectPptDraftEditorSlide(pptDraftEditorSlides().length - 1);

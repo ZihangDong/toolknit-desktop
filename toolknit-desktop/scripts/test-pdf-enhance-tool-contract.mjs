@@ -59,6 +59,7 @@ assert.match(tool, /showSuccess\(\{\s*path: result\.path,[\s\S]*?pageCount: resu
 assert.match(engine, /export function enhanceRgbaImage/);
 assert.match(featureCss, /\.pdf-enhance-v2/);
 assert.match(featureCss, /\.pdf-enhance-strength-hint/);
+assert.match(featureCss, /html:root\[data-theme\] \.pdf-enhance-v2 \.pdf-enhance-strength-hint\s*\{\s*color: var\(--tk-muted\);/);
 assert.match(featureCss, /@media \(max-height: 420px\)[\s\S]*?#pdfEnhanceSuccessOverlay/);
 assert.match(featureCss, /max-height: calc\(100vh - 24px\)/);
 

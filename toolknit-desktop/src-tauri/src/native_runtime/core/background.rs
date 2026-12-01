@@ -31,7 +31,6 @@ pub(crate) fn import_custom_background_blocking(
     source_path: String,
     job_id: Option<String>,
 ) -> Result<CustomBackgroundAsset, String> {
-    const MAX_BACKGROUND_BYTES: u64 = 250 * 1024 * 1024;
     let job_id = normalize_custom_background_job_id(job_id);
     let import_lock = CUSTOM_BACKGROUND_IMPORT_LOCK
         .get_or_init(|| std::sync::Mutex::new(()))
@@ -46,8 +45,8 @@ pub(crate) fn import_custom_background_blocking(
         .map_err(|error| format!("Cannot access background file: {}", error))?;
     let metadata = std::fs::metadata(&source)
         .map_err(|error| format!("Cannot read background file: {}", error))?;
-    if !metadata.is_file() || metadata.len() > MAX_BACKGROUND_BYTES {
-        return Err("Background must be a file no larger than 250MB".to_string());
+    if !metadata.is_file() {
+        return Err("Background must be a file".to_string());
     }
     let extension = source
         .extension()
@@ -56,6 +55,13 @@ pub(crate) fn import_custom_background_blocking(
         .to_ascii_lowercase();
     let media_type =
         custom_background_media_type(&extension).ok_or("Unsupported background format")?;
+    let max_background_mb = if media_type == "video" { 500_u64 } else { 250_u64 };
+    let max_background_bytes = max_background_mb * 1024 * 1024;
+    if metadata.len() > max_background_bytes {
+        return Err(format!(
+            "Background {media_type} must be no larger than {max_background_mb}MB"
+        ));
+    }
 
     emit_custom_background_import_progress(
         app,
@@ -131,12 +137,12 @@ pub(crate) fn import_custom_background_blocking(
         .map_err(|error| format!("Cannot read imported background: {}", error))?;
     if !target_metadata.is_file()
         || target_metadata.len() == 0
-        || target_metadata.len() > MAX_BACKGROUND_BYTES
+        || target_metadata.len() > max_background_bytes
     {
         let _ = std::fs::remove_file(&temporary);
-        return Err(
-            "Converted background must be a non-empty file no larger than 250MB".to_string(),
-        );
+        return Err(format!(
+            "Imported background {media_type} must be a non-empty file no larger than {max_background_mb}MB"
+        ));
     }
 
     if let Err(error) = std::fs::rename(&temporary, &target) {
@@ -651,15 +657,30 @@ pub(crate) fn custom_background_server_port(root: std::path::PathBuf) -> Result<
     Ok(*CUSTOM_BACKGROUND_SERVER_PORT.get().unwrap_or(&port))
 }
 
+fn canonicalize_background_path(
+    path: &std::path::Path,
+    description: &str,
+) -> Result<Option<std::path::PathBuf>, String> {
+    match path.canonicalize() {
+        Ok(path) => Ok(Some(path)),
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(None),
+        Err(error) => Err(format!("Cannot access {description}: {error}")),
+    }
+}
+
 #[tauri::command]
-pub(crate) fn get_custom_background_media_url(app: tauri::AppHandle, path: String) -> Result<String, String> {
-    let root = custom_background_dir(&app)?;
-    let root = root
-        .canonicalize()
-        .map_err(|error| format!("Cannot access background folder: {error}"))?;
-    let file = std::path::PathBuf::from(path)
-        .canonicalize()
-        .map_err(|error| format!("Cannot access imported background: {error}"))?;
+pub(crate) fn get_custom_background_media_url(
+    app: tauri::AppHandle,
+    path: String,
+) -> Result<Option<String>, String> {
+    let Some(root) = canonicalize_background_path(&custom_background_dir(&app)?, "background folder")?
+    else {
+        return Ok(None);
+    };
+    let Some(file) = canonicalize_background_path(std::path::Path::new(&path), "imported background")?
+    else {
+        return Ok(None);
+    };
     if !file.starts_with(&root) || !file.is_file() {
         return Err("Custom background path is not permitted".to_string());
     }
@@ -670,15 +691,44 @@ pub(crate) fn get_custom_background_media_url(app: tauri::AppHandle, path: Strin
         .ok_or("Invalid imported background file")?;
     let port = custom_background_server_port(root)?;
     let access_token = custom_background_server_token()?;
-    Ok(format!(
+    Ok(Some(format!(
         "http://127.0.0.1:{port}/custom-background/{access_token}/{filename}"
-    ))
+    )))
 }
 
 #[cfg(test)]
 mod custom_background_media_tests {
     use super::*;
     use std::io::{Read, Write};
+
+    #[test]
+    fn reports_when_the_stored_background_or_its_folder_is_missing() {
+        let root = std::env::temp_dir().join(format!(
+            "toolknit-missing-background-test-{}",
+            std::process::id()
+        ));
+        let folder = root.join("custom-background");
+        let file = folder.join("background-42.jpg");
+        assert_eq!(
+            canonicalize_background_path(&folder, "background folder").unwrap(),
+            None
+        );
+
+        std::fs::create_dir_all(&folder).unwrap();
+        assert_eq!(
+            canonicalize_background_path(&file, "imported background").unwrap(),
+            None
+        );
+        std::fs::write(&file, b"test").unwrap();
+        assert_eq!(
+            canonicalize_background_path(&file, "imported background").unwrap(),
+            Some(file.canonicalize().unwrap())
+        );
+
+        std::fs::remove_file(file).unwrap();
+        std::fs::remove_dir(folder).unwrap();
+        std::fs::remove_dir(root).unwrap();
+    }
 
     #[test]
     fn background_temp_path_keeps_the_real_media_extension() {

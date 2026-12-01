@@ -1,4 +1,4 @@
-import { AiProviderError, normalizeAiProviderConfig } from '../ai-provider-core.js';
+import { AiProviderError, listAiProviderModels, normalizeAiProviderUrl } from '../ai-provider-core.js';
 import { createLifecycleScope } from './tool-lifecycle.js';
 import { moveFocusOutOfHiddenRegion } from '../shared/tool-page-shell.js';
 
@@ -11,9 +11,16 @@ const AI_PLATFORMS = Object.freeze({
 });
 
 const AI_PLATFORM_KEY = 'ai_platform';
+const AI_PLATFORM_MODEL_KEY = 'ai_platform_model';
+const AI_MODELS_KEY = 'ai_models';
 const AI_CUSTOM_URL_KEY = 'ai_custom_url';
 const AI_CUSTOM_MODEL_KEY = 'ai_custom_model';
 const AI_PRIVATE_HTTP_KEY = 'ai_custom_allow_private_http';
+
+function validModelName(value) {
+  return typeof value === 'string' && value.length > 0 && [...value].length <= 256
+    && !/[\u0000-\u001f\u007f-\u009f]/.test(value);
+}
 
 /** Owns the AI provider form, protected key gate and provider configuration. */
 export function createAiSettingsRuntime({
@@ -22,6 +29,7 @@ export function createAiSettingsRuntime({
   windowRef = globalThis.window,
   aiKeyStore,
   aiApiKeyReady = Promise.resolve(),
+  nativeModelRequest,
   translate = key => key,
   onOpenSettings = () => {},
   onCloseSettings = () => {},
@@ -38,7 +46,6 @@ export function createAiSettingsRuntime({
   const apiKeyOverlay = byId('apiKeyOverlay');
   const apiKeyBack = byId('apiKeyBack');
   const apiKeyInput = byId('apiKeyInput');
-  const apiKeyToggle = byId('apiKeyToggle');
   const apiKeySave = byId('apiKeySave');
   const apiKeyClear = byId('apiKeyClear');
   const apiKeyStatus = byId('apiKeyStatus');
@@ -49,12 +56,25 @@ export function createAiSettingsRuntime({
   const apiKeyCustomWrap = byId('apiKeyCustomWrap');
   const apiKeyCustomUrl = byId('apiKeyCustomUrl');
   const apiKeyCustomModel = byId('apiKeyCustomModel');
+  const apiKeyFetchModels = byId('apiKeyFetchModels');
+  const apiKeyModelList = byId('apiKeyModelList');
+  const apiKeyModelColumns = byId('apiKeyModelColumns');
+  const apiKeyModelEmpty = byId('apiKeyModelEmpty');
+  const apiKeyAddModel = byId('apiKeyAddModel');
+  const apiKeyManualToggle = byId('apiKeyManualToggle');
+  const apiKeyManualModelWrap = byId('apiKeyManualModelWrap');
   const apiKeyPrivateHttpSwitch = byId('apiKeyPrivateHttpSwitch');
   const aiKeyRequiredOverlay = byId('aiKeyRequiredOverlay');
   const aiKeyRequiredCancel = byId('aiKeyRequiredCancel');
   const aiKeyRequiredGoSettings = byId('aiKeyRequiredGoSettings');
   let apiKeyPlatformValue = 'deepseek';
   let openRevision = 0;
+  let modelRequest = null;
+  let modelContext = null;
+  let modelIds = [];
+  let selectedModel = '';
+  let manualMode = false;
+  let writing = false;
 
   const read = (key, fallback = '') => {
     try { return storage?.getItem(key) ?? fallback; } catch { return fallback; }
@@ -76,13 +96,19 @@ export function createAiSettingsRuntime({
         allowPrivateHttp: read(AI_PRIVATE_HTTP_KEY) === 'true'
       };
     }
-    return { url: base.url, model: base.model, allowPrivateHttp: false };
+    return { url: base.url, model: read(AI_PLATFORM_MODEL_KEY) || base.model, allowPrivateHttp: false };
   };
 
   const hasAiApiKey = () => Boolean(aiKeyStore?.hasKey?.());
 
   const setApiKeyPlatform = value => {
-    apiKeyPlatformValue = AI_PLATFORMS[value] ? value : 'deepseek';
+    const platform = Object.hasOwn(AI_PLATFORMS, value) ? value : 'deepseek';
+    if (platform !== apiKeyPlatformValue) {
+      apiKeyPlatformValue = platform;
+      resetModelDiscovery();
+      setManualMode(false);
+      if (apiKeyCustomModel) apiKeyCustomModel.value = '';
+    }
     apiKeyDropdownMenu?.querySelectorAll('.api-key-dropdown-item').forEach(item => {
       const active = item.dataset.value === apiKeyPlatformValue;
       item.classList.toggle('active', active);
@@ -95,6 +121,73 @@ export function createAiSettingsRuntime({
     if (!apiKeyPrivateHttpSwitch) return;
     apiKeyPrivateHttpSwitch.classList.toggle('active', Boolean(enabled));
     apiKeyPrivateHttpSwitch.setAttribute('aria-checked', enabled ? 'true' : 'false');
+  };
+
+  const getProviderDraft = () => {
+    const platform = apiKeyPlatformValue;
+    const isCustom = platform === 'custom';
+    return {
+      platform,
+      key: apiKeyInput?.value.trim() || '',
+      url: isCustom ? apiKeyCustomUrl?.value.trim() || '' : AI_PLATFORMS[platform].url,
+      allowPrivateHttp: isCustom && apiKeyPrivateHttpSwitch?.getAttribute('aria-checked') === 'true'
+    };
+  };
+
+  const matchesDraft = (context, draft) => context && ['platform', 'key', 'url', 'allowPrivateHttp']
+    .every(field => context[field] === draft[field]);
+
+  const setModels = (ids, preferred = '') => {
+    modelIds = ids;
+    selectedModel = ids.includes(preferred) ? preferred : ids[0] || '';
+    if (!apiKeyModelList) return;
+    apiKeyModelList.hidden = !ids.length;
+    apiKeyModelColumns.hidden = !ids.length;
+    apiKeyModelEmpty.hidden = Boolean(ids.length);
+    const rows = root.createDocumentFragment();
+    for (const id of ids) {
+      const row = root.createElement('li');
+      row.className = 'api-key-model-row';
+      const name = root.createElement('span');
+      name.textContent = id;
+      const choice = root.createElement('input');
+      choice.type = 'radio';
+      choice.name = 'ai-default-model';
+      choice.value = id;
+      choice.checked = id === selectedModel;
+      choice.setAttribute('aria-label', `${translate('apiKey.useModel')} ${id}`);
+      const removeModel = root.createElement('button');
+      removeModel.type = 'button';
+      removeModel.className = 'api-key-model-remove';
+      removeModel.dataset.removeModel = id;
+      removeModel.dataset.i18n = 'apiKey.removeModel';
+      removeModel.textContent = translate('apiKey.removeModel');
+      removeModel.setAttribute('aria-label', `${removeModel.textContent} ${id}`);
+      row.append(name, choice, removeModel);
+      rows.append(row);
+    }
+    apiKeyModelList.replaceChildren(rows);
+  };
+
+  const setManualMode = enabled => {
+    manualMode = enabled;
+    if (apiKeyManualModelWrap) apiKeyManualModelWrap.hidden = !enabled;
+    apiKeyManualToggle?.setAttribute('aria-expanded', String(enabled));
+  };
+
+  const stopModelRequest = () => {
+    modelRequest?.abort();
+    modelRequest = null;
+    if (apiKeyFetchModels) apiKeyFetchModels.disabled = false;
+  };
+
+  const clearStatus = () => apiKeyStatus?.classList.remove('show', 'success', 'error', 'pending');
+
+  const resetModelDiscovery = () => {
+    stopModelRequest();
+    modelContext = null;
+    setModels([]);
+    clearStatus();
   };
 
   const openApiKeySettings = async event => {
@@ -112,9 +205,20 @@ export function createAiSettingsRuntime({
       setApiKeyPlatform(savedPlatform);
       if (apiKeyInput) apiKeyInput.value = savedKey;
       if (apiKeyCustomUrl) apiKeyCustomUrl.value = read(AI_CUSTOM_URL_KEY);
-      if (apiKeyCustomModel) apiKeyCustomModel.value = read(AI_CUSTOM_MODEL_KEY);
       setPrivateHttpPermission(read(AI_PRIVATE_HTTP_KEY) === 'true');
-      apiKeyStatus?.classList.remove('show', 'success', 'error');
+      setManualMode(false);
+      resetModelDiscovery();
+      const savedModel = savedKey ? getAiPlatformConfig().model : '';
+      if (savedModel) {
+        modelContext = getProviderDraft();
+        let savedModels = [];
+        try {
+          const parsed = JSON.parse(read(AI_MODELS_KEY, '[]'));
+          if (Array.isArray(parsed)) savedModels = parsed.filter(validModelName);
+        } catch { /* The saved default can restore earlier installations. */ }
+        setModels([...new Set([...savedModels, savedModel])], savedModel);
+      }
+      if (apiKeyCustomModel) apiKeyCustomModel.value = '';
       apiKeyOverlay.classList.add('visible');
       apiKeyOverlay.inert = false;
       apiKeyOverlay.setAttribute('aria-hidden', 'false');
@@ -139,11 +243,12 @@ export function createAiSettingsRuntime({
 
   const closeApiKeySettings = () => {
     ++openRevision;
+    resetModelDiscovery();
     moveFocusOutOfHiddenRegion(apiKeyOverlay);
     if (apiKeyOverlay) apiKeyOverlay.inert = true;
     apiKeyOverlay?.classList.remove('visible');
     apiKeyOverlay?.setAttribute('aria-hidden', 'true');
-    if (apiKeyInput) { apiKeyInput.value = ''; apiKeyInput.type = 'password'; }
+    if (apiKeyInput) apiKeyInput.value = '';
     apiKeyDropdown?.classList.remove('open');
     void onOpenSettings();
   };
@@ -160,8 +265,107 @@ export function createAiSettingsRuntime({
     apiKeyStatus.className = `api-key-status show ${kind}`;
   };
 
+  const validateDraft = draft => {
+    if (!draft.key) { setStatus(translate('apiKey.errEmpty'), 'error'); return null; }
+    try {
+      return normalizeAiProviderUrl(draft.url, draft.allowPrivateHttp);
+    } catch (error) {
+      const message = {
+        private_http_requires_opt_in: 'apiKey.errPrivateHttp',
+        insecure_http_not_allowed: 'apiKey.errInsecureHttp'
+      }[error.code] || 'apiKey.errInvalidUrl';
+      setStatus(translate(message), 'error');
+      return null;
+    }
+  };
+
+  const addManualModel = (draft = getProviderDraft(), validatedUrl) => {
+    const url = validatedUrl || validateDraft(draft);
+    if (!url) return false;
+    const id = apiKeyCustomModel?.value.trim();
+    if (!validModelName(id) || id === draft.key) {
+      setStatus(translate('apiKey.errModel'), 'error');
+      return false;
+    }
+    const currentModels = matchesDraft(modelContext, draft) ? modelIds : [];
+    setModels(currentModels.includes(id) ? currentModels : [...currentModels, id], id);
+    modelContext = draft;
+    apiKeyCustomModel.value = '';
+    setManualMode(false);
+    clearStatus();
+    return true;
+  };
+
+  bindEvent(apiKeyAddModel, 'click', () => {
+    if (addManualModel()) apiKeyManualToggle?.focus();
+  });
+  bindEvent(apiKeyCustomModel, 'keydown', event => {
+    if (event.key !== 'Enter' || event.isComposing) return;
+    event.preventDefault();
+    apiKeyAddModel?.click();
+  });
+  bindEvent(apiKeyModelList, 'change', event => {
+    if (event.target.name === 'ai-default-model') selectedModel = event.target.value;
+  });
+  bindEvent(apiKeyModelList, 'click', event => {
+    const button = event.target.closest('button[data-remove-model]');
+    if (!button) return;
+    const removedIndex = modelIds.indexOf(button.dataset.removeModel);
+    setModels(modelIds.filter(id => id !== button.dataset.removeModel), selectedModel);
+    const nextButton = apiKeyModelList.children[Math.min(removedIndex, modelIds.length - 1)]
+      ?.querySelector('button');
+    (nextButton || apiKeyManualToggle)?.focus();
+    clearStatus();
+  });
+
+  bindEvent(apiKeyInput, 'input', resetModelDiscovery);
+  bindEvent(apiKeyCustomUrl, 'input', resetModelDiscovery);
   bindEvent(apiKeyPrivateHttpSwitch, 'click', () => {
     setPrivateHttpPermission(apiKeyPrivateHttpSwitch.getAttribute('aria-checked') !== 'true');
+    resetModelDiscovery();
+  });
+  bindEvent(apiKeyManualToggle, 'click', () => {
+    stopModelRequest();
+    setManualMode(!manualMode);
+    clearStatus();
+    if (manualMode) apiKeyCustomModel?.focus();
+  });
+  bindEvent(apiKeyFetchModels, 'click', async () => {
+    if (writing || modelRequest) return;
+    const draft = getProviderDraft();
+    const url = validateDraft(draft);
+    if (!url) return;
+    const controller = new AbortController();
+    modelRequest = controller;
+    apiKeyFetchModels.disabled = true;
+    setStatus(translate('apiKey.fetchingModels'), 'pending');
+    try {
+      const models = await listAiProviderModels({
+        url, apiKey: draft.key, allowPrivateHttp: draft.allowPrivateHttp,
+        signal: controller.signal, nativeRequestImpl: nativeModelRequest
+      });
+      if (modelRequest !== controller || scope.disposed || !matchesDraft(draft, getProviderDraft())) return;
+      const hasCurrent = matchesDraft(modelContext, draft);
+      const current = hasCurrent ? selectedModel : '';
+      const preferred = models.includes(current) ? current : AI_PLATFORMS[draft.platform].model;
+      if (models.length) {
+        const ids = [...new Set([...(hasCurrent ? modelIds : []), ...models])];
+        setModels(ids, current || (ids.includes(preferred) ? preferred : models[0]));
+        modelContext = draft;
+      }
+      setStatus(translate(models.length ? 'apiKey.modelsFetched' : 'apiKey.errNoModels'),
+        models.length ? 'success' : 'error');
+    } catch (error) {
+      if (modelRequest !== controller || scope.disposed || !matchesDraft(draft, getProviderDraft())) return;
+      const code = error instanceof AiProviderError ? error.code : '';
+      const message = code === 'timeout' ? 'apiKey.errModelTimeout' : ({
+        401: 'apiKey.errModelAuth', 403: 'apiKey.errModelAuth',
+        404: 'apiKey.errModelEndpoint', 405: 'apiKey.errModelEndpoint', 501: 'apiKey.errModelEndpoint'
+      }[error.status] || 'apiKey.errModelFetch');
+      setStatus(translate(message), 'error');
+    } finally {
+      if (modelRequest === controller) stopModelRequest();
+    }
   });
   bindEvent(apiKeyDropdownTrigger, 'click', event => {
     event.stopPropagation();
@@ -178,48 +382,33 @@ export function createAiSettingsRuntime({
   });
   bindEvent(btnApiKey, 'click', openApiKeySettings);
   bindEvent(apiKeyBack, 'click', closeApiKeySettings);
-  bindEvent(apiKeyToggle, 'click', () => {
-    if (apiKeyInput) apiKeyInput.type = apiKeyInput.type === 'password' ? 'text' : 'password';
-  });
   bindEvent(apiKeySave, 'click', async () => {
+    if (writing || modelRequest) return;
     const revision = openRevision;
-    const key = apiKeyInput?.value.trim() || '';
-    if (!key) { setStatus(translate('apiKey.errEmpty'), 'error'); return; }
-    const platform = apiKeyPlatformValue;
-    let customUrl = '';
-    let customModel = '';
-    if (platform === 'custom') {
-      customUrl = apiKeyCustomUrl?.value.trim() || '';
-      customModel = apiKeyCustomModel?.value.trim() || '';
-      if (!customUrl || !customModel) { setStatus(translate('apiKey.errCustom'), 'error'); return; }
-      try {
-        const normalized = normalizeAiProviderConfig({
-          url: customUrl,
-          model: customModel,
-          allowPrivateHttp: apiKeyPrivateHttpSwitch?.getAttribute('aria-checked') === 'true'
-        });
-        customUrl = normalized.url;
-        customModel = normalized.model;
-      } catch (error) {
-        const errorKey = error instanceof AiProviderError && error.code === 'private_http_requires_opt_in'
-          ? 'apiKey.errPrivateHttp'
-          : error instanceof AiProviderError && error.code === 'insecure_http_not_allowed'
-            ? 'apiKey.errInsecureHttp'
-            : 'apiKey.errInvalidUrl';
-        setStatus(translate(errorKey), 'error');
-        return;
-      }
+    const draft = getProviderDraft();
+    const url = validateDraft(draft);
+    if (!url) return;
+    const { platform, key, allowPrivateHttp } = draft;
+    if (manualMode && apiKeyCustomModel?.value.trim() && !addManualModel(draft, url)) return;
+    if (!matchesDraft(modelContext, draft) || !selectedModel) {
+      setStatus(translate('apiKey.fetchFirst'), 'error');
+      return;
     }
-    if (!apiKeySave) return;
+    const model = selectedModel;
+    const savedModels = JSON.stringify(modelIds);
+    writing = true;
     apiKeySave.disabled = true;
     try {
       await aiKeyStore?.set?.(key);
       write(AI_PLATFORM_KEY, platform);
       if (platform === 'custom') {
-        write(AI_CUSTOM_URL_KEY, customUrl);
-        write(AI_CUSTOM_MODEL_KEY, customModel);
-        write(AI_PRIVATE_HTTP_KEY, apiKeyPrivateHttpSwitch?.getAttribute('aria-checked') === 'true' ? 'true' : 'false');
+        write(AI_CUSTOM_URL_KEY, url);
+        write(AI_CUSTOM_MODEL_KEY, model);
+        write(AI_PRIVATE_HTTP_KEY, String(allowPrivateHttp));
+      } else {
+        write(AI_PLATFORM_MODEL_KEY, model);
       }
+      write(AI_MODELS_KEY, savedModels);
       root?.dispatchEvent?.(new Event('toolknit:ai-key-change'));
       if (revision === openRevision && !scope.disposed) {
         setStatus(translate('apiKey.saved'), 'success');
@@ -229,17 +418,21 @@ export function createAiSettingsRuntime({
       onError(error);
       setStatus(translate('apiKey.errStorage'), 'error');
     } finally {
+      writing = false;
       apiKeySave.disabled = false;
     }
   });
   bindEvent(apiKeyClear, 'click', async () => {
+    if (writing) return;
     const revision = openRevision;
-    if (!apiKeyClear) return;
+    writing = true;
+    resetModelDiscovery();
     apiKeyClear.disabled = true;
     try {
       await aiKeyStore?.remove?.();
       if (apiKeyInput) apiKeyInput.value = '';
-      [AI_PLATFORM_KEY, AI_CUSTOM_URL_KEY, AI_CUSTOM_MODEL_KEY, AI_PRIVATE_HTTP_KEY].forEach(remove);
+      if (apiKeyCustomModel) apiKeyCustomModel.value = '';
+      [AI_PLATFORM_KEY, AI_PLATFORM_MODEL_KEY, AI_MODELS_KEY, AI_CUSTOM_URL_KEY, AI_CUSTOM_MODEL_KEY, AI_PRIVATE_HTTP_KEY].forEach(remove);
       setPrivateHttpPermission(false);
       setStatus(translate('apiKey.cleared'), 'success');
       root?.dispatchEvent?.(new Event('toolknit:ai-key-change'));
@@ -248,6 +441,7 @@ export function createAiSettingsRuntime({
       onError(error);
       setStatus(translate('apiKey.errStorage'), 'error');
     } finally {
+      writing = false;
       apiKeyClear.disabled = false;
     }
   });
@@ -280,7 +474,7 @@ export function createAiSettingsRuntime({
 
   return Object.freeze({
     aiApiKeyReady,
-    dispose: scope.dispose,
+    dispose: () => { resetModelDiscovery(); scope.dispose(); },
     getAiPlatformConfig,
     hasAiApiKey,
     hideAiKeyRequiredOverlay,

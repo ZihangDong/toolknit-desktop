@@ -39,8 +39,11 @@ impl Pump {
             let worker = std::thread::Builder::new().name("toolknit-remote-index".into()).spawn(move || {
                 loop {
                     let revision = refresh.load(Ordering::Acquire);
+                    let mut retry = false;
                     for root in &roots {
                         if send(&tx, &cancel, Event::Begin(root.clone())).is_err() { return; }
+                        #[cfg(test)]
+                        let started = std::time::Instant::now();
                         let mut batch = Vec::with_capacity(128);
                         let result = filesystem_worker::scan_policy(root, &cancel, policy.spec(), |entry| {
                             if !policy.excludes(&entry.path) {
@@ -49,10 +52,18 @@ impl Pump {
                             }
                             Ok(())
                         });
+                        #[cfg(test)]
+                        if std::env::var_os("TOOLKNIT_TEST_SMB_TRACE").is_some() {
+                            eprintln!("SMB_SCAN elapsed_ms={} result={result:?}", started.elapsed().as_millis());
+                        }
                         if !batch.is_empty() && send(&tx, &cancel, Event::Rows(root.clone(), batch)).is_err() { return; }
+                        retry |= result.is_err();
                         if send(&tx, &cancel, Event::End(root.clone(), result)).is_err() { return; }
                     }
-                    for _ in 0..300 {
+                    // Retry a failed remote pass promptly. Waiting another full
+                    // polling interval amplified one transient stall into over
+                    // a minute of stale rename/delete results.
+                    for _ in 0..if retry { 50 } else { 300 } {
                         if cancel.load(Ordering::Acquire) { return; }
                         if refresh.load(Ordering::Acquire) != revision { break; }
                         std::thread::sleep(Duration::from_millis(100));

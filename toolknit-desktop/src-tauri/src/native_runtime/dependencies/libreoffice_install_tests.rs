@@ -67,189 +67,75 @@ fn libreoffice_install_rejects_incomplete_crt_before_copying() {
 }
 
 #[test]
-fn libreoffice_install_preserves_previous_runtime_on_validation_failure() {
-    let fixture = Fixture::new();
-    let staged = fixture.runtime("staged");
-    let destination = fixture.runtime("current");
-    std::fs::write(destination.join("original"), b"keep").unwrap();
-    let error = publish_validated_runtime(
-        &staged,
-        &destination,
-        |_| Err("libreoffice-runtime:missing-library:0xC0000135".into()),
-        || false,
-    )
-    .unwrap_err();
-    assert_eq!(error, "libreoffice-runtime:missing-library:0xC0000135");
-    assert!(destination.join("original").is_file());
-    assert!(staged.exists());
-}
-
-#[test]
 fn libreoffice_install_cancellation_does_not_publish() {
     let fixture = Fixture::new();
     let staged = fixture.runtime("staged");
     let destination = fixture.0.join("current");
     assert_eq!(
-        publish_validated_runtime(&staged, &destination, |_| Ok(()), || true).unwrap_err(),
+        publish_validated_runtime(&staged, &destination, || true).unwrap_err(),
         "dependency-download:cancelled"
     );
     assert!(!destination.exists());
 }
 
 #[test]
-fn libreoffice_install_validates_local_dlls_before_publication() {
-    let fixture = Fixture::new();
-    let staged = fixture.runtime("staged");
-    let destination = fixture.runtime("current");
-    std::fs::write(destination.join("original"), b"old").unwrap();
-    publish_validated_runtime(
-        &staged,
-        &destination,
-        |exe| {
-            assert!(exe.is_file());
-            for name in MSVC_DLLS {
-                assert!(exe.parent().unwrap().join(name).is_file());
-            }
-            assert!(destination.join("original").is_file());
-            Ok(())
-        },
-        || false,
-    )
-    .unwrap();
-    assert!(!staged.exists());
-    assert!(!destination.join("original").exists());
-    assert!(destination.join("program/msvcp140.dll").exists());
-    assert_eq!(std::fs::read_dir(&fixture.0).unwrap().count(), 1);
-}
-
-#[test]
 fn libreoffice_install_restores_previous_on_publish_failure() {
     let fixture = Fixture::new();
-    let staged = fixture.runtime("staged");
     let destination = fixture.runtime("current");
     std::fs::write(destination.join("original"), b"keep").unwrap();
-    let result = publish_validated_runtime(
-        &staged,
-        &destination,
-        |_| {
-            std::fs::remove_dir_all(&staged).unwrap();
-            Ok(())
-        },
-        || false,
-    );
-    assert!(result
-        .unwrap_err()
-        .starts_with("libreoffice-runtime:publish:"));
+    let result = publish_validated_runtime(&fixture.0.join("missing"), &destination, || false);
+    assert!(result.unwrap_err().starts_with("libreoffice-runtime:publish:"));
     assert!(destination.join("original").is_file());
 }
 
 #[test]
-#[cfg(target_os = "windows")]
-#[ignore = "requires the pinned LibreOffice MSI via TOOLKNIT_OFFICE_INSTALL_TEST_MSI"]
-fn libreoffice_install_real_msi_startup() {
+fn libreoffice_install_rejects_zip_path_traversal_and_preserves_runtime() {
     let fixture = Fixture::new();
-    let archive =
-        std::path::PathBuf::from(std::env::var_os("TOOLKNIT_OFFICE_INSTALL_TEST_MSI").unwrap());
+    let archive = fixture.0.join("invalid.zip");
+    let mut writer = zip::ZipWriter::new(std::fs::File::create(&archive).unwrap());
+    writer.start_file("../escape.txt", zip::write::SimpleFileOptions::default()).unwrap();
+    writer.write_all(b"escape").unwrap();
+    writer.finish().unwrap();
+    let destination = fixture.runtime("current");
+    assert_eq!(
+        extract_and_validate(&archive, &destination, |_, _| {}).unwrap_err(),
+        "libreoffice-runtime:extract:entry"
+    );
+    assert!(!fixture.0.join("escape.txt").exists());
+    assert!(destination.join("program/soffice.com").is_file());
+    assert_eq!(std::fs::read_dir(&fixture.0).unwrap().count(), 2);
+}
+
+#[test]
+#[cfg(all(target_os = "windows", target_arch = "x86_64"))]
+#[ignore = "requires the published ZIP via TOOLKNIT_OFFICE_INSTALL_TEST_ZIP"]
+fn libreoffice_install_cloud_zip_converts_to_pdf() {
+    let fixture = Fixture::new();
+    let archive = std::path::PathBuf::from(std::env::var_os("TOOLKNIT_OFFICE_INSTALL_TEST_ZIP").unwrap());
+    assert_eq!(std::fs::metadata(&archive).unwrap().len(), LIBREOFFICE_ARCHIVE_BYTES);
     assert_eq!(sha256_file(&archive).unwrap(), LIBREOFFICE_ARCHIVE_SHA256);
-    let destination = fixture.0.join("runtime");
+    let destination = fixture.0.join("office");
     let mut progress = Vec::new();
     extract_and_validate(&archive, &destination, |phase, value| {
         progress.push((phase.to_string(), value))
     })
     .unwrap();
-    assert!(progress
-        .iter()
-        .any(|(phase, value)| phase == "installing" && value.extracted_files > 0));
-    // MSI can schedule InstallFiles and InstallFinalize within one poll. Require
-    // a real live action, excluding the synthetic final/verifying reports.
-    assert!(
-        progress
-            .iter()
-            .take(progress.len().saturating_sub(2))
-            .any(|(phase, value)| phase == "installing" && !value.action.is_empty()),
-        "live MSI action records must be parsed before completion"
-    );
+    assert!(progress.iter().any(|(phase, value)| phase == "installing" && value.extracted_files > 0));
     assert_eq!(progress.last().unwrap().0, "verifying");
     assert!(progress.last().unwrap().1.extracted_files > 1000);
-    assert_eq!(
-        std::fs::read_dir(&fixture.0).unwrap().count(),
-        1,
-        "staging directory and raw MSI log cleaned up"
-    );
-    println!(
-        "MSI extraction completed: {} files, {} bytes, {} seconds",
-        progress.last().unwrap().1.extracted_files,
-        progress.last().unwrap().1.extracted_bytes,
-        progress.last().unwrap().1.elapsed_seconds
-    );
-    for name in MSVC_DLLS {
-        assert_eq!(
-            sha256_file(&destination.join("program").join(name)).unwrap(),
-            sha256_file(&destination.join("System64").join(name)).unwrap()
-        );
-    }
-    let info = probe_libreoffice_detailed(
-        &destination.join("program/soffice.com"),
-        "managed",
-        30_000,
-        || false,
-    )
-    .unwrap();
-    assert!(info.version.unwrap().contains(LIBREOFFICE_RUNTIME_VERSION));
+    assert_eq!(std::fs::read_dir(&fixture.0).unwrap().count(), 1);
 
-    // A CRT-free loader fixture excludes the Windows/system/PATH search dirs,
-    // proving the fix does not rely on this developer machine's installed CRT.
-    let loader = std::path::PathBuf::from(
-        std::env::var_os("TOOLKNIT_OFFICE_DLL_PROBE").expect("CRT-free loader fixture"),
-    );
-    let isolated = fixture.0.join("isolated");
-    std::fs::create_dir_all(isolated.join("program")).unwrap();
-    std::fs::create_dir_all(isolated.join("System64")).unwrap();
-    let exe = isolated.join("program/loader-probe.exe");
-    std::fs::copy(loader, &exe).unwrap();
-    for name in MSVC_DLLS {
-        std::fs::copy(
-            destination.join("System64").join(name),
-            isolated.join("System64").join(name),
-        )
+    let executable = destination.join("runtime/program/soffice.com");
+    let input = fixture.0.join("conversion.csv");
+    std::fs::write(&input, "name,value\r\nToolKnit,1\r\n").unwrap();
+    let profile = super::super::super::office::file_url_for_libreoffice(&fixture.0.join("profile"));
+    let output = std::process::Command::new(executable)
+        .arg(format!("-env:UserInstallation={profile}"))
+        .args(["--headless", "--convert-to", "pdf", "--outdir"])
+        .arg(&fixture.0)
+        .arg(&input)
+        .output()
         .unwrap();
-    }
-    let status = || {
-        use std::os::windows::process::CommandExt;
-        std::process::Command::new(&exe)
-            .creation_flags(0x08000000)
-            .status()
-            .unwrap()
-    };
-    assert_eq!(
-        status().code(),
-        Some(126),
-        "missing local CRT must fail despite installed system CRT"
-    );
-    ensure_app_local_libraries(&isolated).unwrap();
-    assert!(
-        status().success(),
-        "the deployed DLLs must load with system CRT lookup excluded"
-    );
-    // This explicitly selected integration test is the only test process using
-    // the CRT-free fixture; exercise termination without touching real Office.
-    let prior = std::env::var_os("TOOLKNIT_OFFICE_PROBE_SLEEP");
-    std::env::set_var("TOOLKNIT_OFFICE_PROBE_SLEEP", "1");
-    let started = std::time::Instant::now();
-    let timed_out = probe_libreoffice_detailed(&exe, "managed", 80, || false);
-    let cancelled_at = std::time::Instant::now();
-    let cancelled = probe_libreoffice_detailed(&exe, "managed", 30_000, || {
-        cancelled_at.elapsed().as_millis() >= 80
-    });
-    if let Some(prior) = prior {
-        std::env::set_var("TOOLKNIT_OFFICE_PROBE_SLEEP", prior);
-    } else {
-        std::env::remove_var("TOOLKNIT_OFFICE_PROBE_SLEEP");
-    }
-    assert_eq!(timed_out.unwrap_err(), "libreoffice-runtime:timeout:80ms");
-    assert_eq!(cancelled.unwrap_err(), "dependency-download:cancelled");
-    assert!(
-        started.elapsed().as_secs() < 10,
-        "slow children must be terminated promptly"
-    );
+    assert!(output.status.success(), "soffice output: {output:?}");
+    assert!(std::fs::read(fixture.0.join("conversion.pdf")).unwrap().starts_with(b"%PDF-"));
 }

@@ -149,7 +149,14 @@ export function createPageTransitionRuntime({
     normalizeHiddenState(element);
   }
 
-  function run(action, { replaceable = true, mode = 'page' } = {}) {
+  function clearVeil() {
+    if (!veil) return;
+    veil.classList.toggle('is-active', false);
+    veil.classList.toggle('is-revealing', false);
+    normalizeHiddenState(veil);
+  }
+
+  function run(action, { replaceable = true, mode = 'page', animate = true } = {}) {
     if (typeof action !== 'function') return Promise.reject(new TypeError('Page transition action must be a function'));
     // Theme changes must execute even when navigation is queued alongside them.
     // They also must not supersede a navigation request.
@@ -163,27 +170,24 @@ export function createPageTransitionRuntime({
       // Theme changes are deliberately covered even when Windows/WebView
       // reports reduced motion. Without this exception the palette can flash
       // between frames and the requested theme transition disappears entirely.
-      const animate = !motionReduced || themeChange;
+      const showVeil = themeChange || (animate && !motionReduced);
       if (themeChange) setThemeSwitching(true);
       try {
-        if (animate) await setCovered(true, safeCoverMs, { forceMotion: themeChange });
+        if (showVeil) await setCovered(true, safeCoverMs, { forceMotion: themeChange });
+        else clearVeil();
         if (disposed || !current()) return undefined;
         return await (async () => {
           try {
             return await action();
           } finally {
-            if (animate && !disposed && current()) {
+            if (showVeil && !disposed && current()) {
               await settlePageLayers();
               if (!disposed && current()) await setCovered(false, safeRevealMs, { forceMotion: themeChange });
             }
           }
         })();
       } finally {
-        if (!disposed && current() && veil) {
-          veil.classList.toggle('is-active', false);
-          veil.classList.toggle('is-revealing', false);
-          normalizeHiddenState(veil);
-        }
+        if (!disposed && current()) clearVeil();
         if (themeChange) setThemeSwitching(false);
       }
     };

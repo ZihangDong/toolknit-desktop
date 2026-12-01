@@ -6,6 +6,7 @@ import {
   sourceTextBox
 } from './text-layout.js';
 import { insertedTextLines, insertedTextLayout } from '../../core/pdf-inserted-text.js';
+import { PDF_EDITOR_CJK_TEXT } from '../../pdf-editor-core.js';
 
 /**
  * Owns the PDF Editor text layer and generated component DOM. State mutation,
@@ -37,12 +38,10 @@ export function createPdfEditorComponentRenderer({
   let lastRender = null;
   let measureContext;
 
-  function measureText(object, text, fontSize, multiline = false) {
+  function measureText(object, text, font, fontSize, multiline = false) {
     if (measureContext === undefined) measureContext = documentRef?.createElement('canvas')?.getContext?.('2d') || null;
     if (!measureContext) return;
-    const family = documentRef.defaultView?.getComputedStyle(getTextLayer())
-      .getPropertyValue('--tk-font-pdf').trim() || '"Microsoft YaHei", Helvetica, Arial, sans-serif';
-    measureContext.font = `500 ${fontSize}px ${family}`;
+    measureContext.font = font;
     const lines = multiline ? insertedTextLines(text) : [String(text ?? '')];
     const metrics = measureContext.measureText(lines.find(line => line.length) || 'M');
     object.visualTextWidth = lines.reduce((maximum, line) => Math.max(maximum, measureContext.measureText(line).width), 1);
@@ -50,7 +49,14 @@ export function createPdfEditorComponentRenderer({
       || fontSize * 1.2;
   }
 
-  function measureInsertedText(object) { measureText(object, object.text, object.fontSize, true); }
+  function pdfFontFamily() {
+    return documentRef.defaultView?.getComputedStyle(getTextLayer())
+      .getPropertyValue('--tk-font-pdf').trim() || '"Microsoft YaHei", Helvetica, Arial, sans-serif';
+  }
+
+  function measureInsertedText(object) {
+    measureText(object, object.text, `500 ${object.fontSize}px ${pdfFontFamily()}`, object.fontSize, true);
+  }
 
   function syncSelection() {
     const layer = getTextLayer();
@@ -142,6 +148,7 @@ export function createPdfEditorComponentRenderer({
     const insertMode = getInsertMode();
     const selectedComponent = getSelectedComponent();
     const textEdits = getTextEdits();
+    const editedBaselines = [];
     textLayer.replaceChildren();
     textLayer.classList.toggle('is-edit-mode', editMode);
     textLayer.classList.toggle('is-object-mode', componentMode);
@@ -179,7 +186,16 @@ export function createPdfEditorComponentRenderer({
         const key = `${pageId}:${index}:${segmentIndex}`;
         const edit = textEdits.get(key);
         const segmentData = edit?.segment || segment;
-        if (edit) measureText(segmentData, edit.newText, segmentData.fontSize || line.fontSize);
+        const fontSize = segmentData.fontSize || line.fontSize;
+        let replacementFont;
+        if (edit) {
+          const cjk = PDF_EDITOR_CJK_TEXT.test(edit.newText);
+          const family = cjk ? pdfFontFamily() : 'Helvetica, Arial, sans-serif';
+          const weight = segmentData.bold ? (cjk ? 600 : 700) : 400;
+          const style = !cjk && !segmentData.bold && segmentData.italic ? 'italic' : 'normal';
+          replacementFont = size => `${style} ${weight} ${size}px ${family}`;
+          measureText(segmentData, edit.newText, replacementFont(fontSize), fontSize);
+        }
         const visualBox = edit
           ? (editedTextVisualBox(edit, segmentData) || segmentData.box || line.box)
           : (segmentData.box || line.box);
@@ -206,7 +222,7 @@ export function createPdfEditorComponentRenderer({
           && selectedComponent.key === key);
         segmentElement.classList.toggle('is-selected', isSelected);
         applyRelativeViewportRect(segmentElement, segmentRect, rect);
-        segmentElement.style.fontSize = Math.max(1, (segmentData.fontSize || line.fontSize) * scale) + 'px';
+        segmentElement.style.fontSize = Math.max(1, fontSize * scale) + 'px';
         segmentElement.style.lineHeight = Math.max(1, segmentRect.height) + 'px';
         segmentElement.style.transformOrigin = '50% 50%';
         segmentElement.style.transform = `rotate(${Number(segmentData.rotation) || 0}deg)`;
@@ -216,7 +232,17 @@ export function createPdfEditorComponentRenderer({
         if (edit) {
           segmentElement.classList.add('is-edited');
           content.textContent = edit.newText || '';
-          segmentElement.style.width = Math.max(1, segmentRect.width) + 'px';
+          if (edit.newText) {
+            const font = replacementFont(Math.max(1, fontSize * scale));
+            content.style.font = font;
+            const [x, y] = cssViewport.convertToViewportPoint(segmentData.baselineX, segmentData.baselineY);
+            content.style.left = `${x - segmentRect.left}px`;
+            const marker = documentRef.createElement('span');
+            marker.className = 'pdf-editor-text-baseline';
+            marker.setAttribute('aria-hidden', 'true');
+            content.prepend(marker);
+            editedBaselines.push({ content, marker, offset: y - segmentRect.top, font, text: edit.newText });
+          }
         } else {
           content.textContent = segment.text;
         }
@@ -260,6 +286,19 @@ export function createPdfEditorComponentRenderer({
         lineElement.appendChild(segmentElement);
       }
       textLayer.appendChild(lineElement);
+    }
+
+    // The zero-height inline marker sits on the browser's alphabetic baseline.
+    // Read all offsets before positioning the text on its absolute PDF baseline.
+    const baselineTops = editedBaselines.map(({ marker, offset }) => offset - marker.offsetTop);
+    for (const [index, { content, marker, offset, font, text }] of editedBaselines.entries()) {
+      content.style.top = `${baselineTops[index]}px`;
+      const fonts = documentRef.fonts;
+      if (fonts && !fonts.check(font, text)) {
+        void fonts.load(font, text).then(() => {
+          if (marker.isConnected) content.style.top = `${offset - marker.offsetTop}px`;
+        }, () => {});
+      }
     }
 
     for (const object of getInsertedTexts().filter(item => item.pageId === pageId)) {

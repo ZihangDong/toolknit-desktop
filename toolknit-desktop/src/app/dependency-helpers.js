@@ -6,7 +6,7 @@ export function formatDependencyBytes(bytes) {
 }
 
 export function isManagedRuntime(status) {
-  return status?.source === 'managed';
+  return status?.source === 'managed' || status?.source === 'managed-legacy';
 }
 
 export function normalizeLibreOfficeAvailability(value) {
@@ -64,6 +64,7 @@ export function createDependencyHelpers({ translate = key => key, getLanguage = 
       'invalid-architecture': 'officeInvalidArchitecture',
       'timeout': 'officeTimeout',
       'runtime-files': 'officeRuntimeFiles',
+      'kernel-integrity': 'downloadIntegrity',
       'extract': 'officeExtract',
       'extract-stalled': 'officeExtractStalled',
       'extract-timeout': 'officeExtractTimeout',
@@ -75,6 +76,7 @@ export function createDependencyHelpers({ translate = key => key, getLanguage = 
   };
   const detectedRuntimeLabel = status => {
     if (!status?.installed) return '';
+    if (status.source === 'bundled') return getLanguage() === 'en' ? 'Included with the app' : '随应用内置';
     if (!isManagedRuntime(status)) return getLanguage() === 'en' ? 'Detected system dependency' : '已检测到系统依赖';
     const size = formatDependencyBytes(status.bytes);
     return size === '--'

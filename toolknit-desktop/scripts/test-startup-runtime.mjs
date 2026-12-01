@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import vm from 'node:vm';
+import viteConfig from '../vite.config.js';
 import { createStartupRuntime } from '../src/app/startup-runtime.js';
 import { createFontSettingsRuntime } from '../src/app/font-settings-runtime.js';
 
@@ -105,19 +106,38 @@ assert.equal(fontsSettled, true);
 settings.dispose();
 
 const html = await readFile(new URL('../index.html', import.meta.url), 'utf8');
-const bootstrap = html.match(/<script data-tk-theme-bootstrap>([\s\S]*?)<\/script>/)?.[1];
+const { plugins } = await viteConfig({ mode: 'production' });
+const transform = plugins.find(plugin => plugin.name === 'toolknit-theme-bootstrap');
+const page = transform.transformIndexHtml.handler(html);
+const startupScript = page.match(/<script data-tk-theme-bootstrap>([\s\S]*?)<\/script>/)?.[1];
+const appearanceScript = page.match(/<script data-tk-appearance-bootstrap>([\s\S]*?)<\/script>/)?.[1];
+assert.ok(appearanceScript && startupScript);
+function createRoot() {
+  return {
+    dataset: {},
+    hasAttribute: () => false,
+    setAttribute(name, value) {
+      if (name === 'data-theme') this.dataset.theme = value;
+    }
+  };
+}
 for (const theme of ['light', 'dark']) {
-  const root = { dataset: {} };
+  const root = createRoot();
   let watchdog;
-  const windowRef = { location: { search: '' }, setTimeout: fn => { watchdog = fn; return 1; } };
-  vm.runInNewContext(bootstrap, { window: windowRef, document: { documentElement: root },
-    localStorage: { getItem: () => theme }, URLSearchParams });
+  const windowRef = {
+    location: { search: '' },
+    localStorage: { getItem: key => key === 'toolknit.theme.v3' ? theme : null },
+    setTimeout: fn => { watchdog = fn; return 1; }
+  };
+  vm.runInNewContext(appearanceScript + startupScript, {
+    window: windowRef, document: { documentElement: root }, URLSearchParams
+  });
   assert.equal(root.dataset.theme, theme);
   assert.equal(root.dataset.tkStartup, 'loading');
   assert.equal(typeof watchdog, 'function', 'a failed main module still has a recovery path');
 }
-const picker = { dataset: {} };
-vm.runInNewContext(bootstrap, { window: { location: { search: '?screen-picker=1' } },
+const picker = createRoot();
+vm.runInNewContext(appearanceScript + startupScript, { window: { location: { search: '?screen-picker=1' } },
   document: { documentElement: picker }, URLSearchParams });
 assert.equal(picker.dataset.tkStartup, undefined, 'screen capture must never display the home cover');
 for (const language of ['zh', 'en']) {

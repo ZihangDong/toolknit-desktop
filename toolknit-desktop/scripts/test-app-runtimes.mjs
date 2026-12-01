@@ -180,7 +180,7 @@ for (const [linkKey, expectedUrl] of [
 }
 
 const aiElements = [
-  'settingsApiKey', 'apiKeyOverlay', 'apiKeyBack', 'apiKeyInput', 'apiKeyToggle',
+  'settingsApiKey', 'apiKeyOverlay', 'apiKeyBack', 'apiKeyInput',
   'apiKeySave', 'apiKeyClear', 'apiKeyStatus', 'apiKeyDropdown', 'apiKeyDropdownTrigger',
   'apiKeyDropdownMenu', 'apiKeyDropdownValue', 'apiKeyCustomWrap', 'apiKeyCustomUrl',
   'apiKeyCustomModel', 'apiKeyPrivateHttpSwitch', 'aiKeyRequiredOverlay',
@@ -481,45 +481,28 @@ assert.deepEqual(dispatchChromeClick(subpageTarget({ matches: selector => select
   { prevented: false, stopped: false }, 'subpage Back reaches its local handler, not the registered tool close');
 unbindTransitionChrome();
 
-const feedbackRoot = new FakeRoot([new FakeElement('feedbackOverlay'), new FakeElement('lightraysBg')]);
-let feedbackTheme = 'light';
-let themeListener;
-let backgroundsCreated = 0;
-let backgroundsDestroyed = 0;
-const feedbackRuntime = createHelpCenterRuntime({
-  root: feedbackRoot,
-  getTheme: () => feedbackTheme,
-  onThemeChange: listener => { themeListener = listener; return () => { themeListener = null; }; },
-  initLightRays: () => { backgroundsCreated++; return { destroy: () => { backgroundsDestroyed++; } }; }
-});
-await feedbackRuntime.openFeedbackOverlay();
-assert.equal(backgroundsCreated, 0, 'light feedback never starts the hidden WebGL effect');
-feedbackTheme = 'dark';
-themeListener();
-themeListener();
-assert.equal(backgroundsCreated, 1, 'dark feedback starts one effect');
-feedbackTheme = 'light';
-themeListener();
-assert.equal(backgroundsDestroyed, 1, 'switching to light releases the effect');
-await feedbackRuntime.closeFeedbackOverlay();
-feedbackTheme = 'dark';
-themeListener();
-assert.equal(backgroundsCreated, 1, 'a closed page does not restart its effect');
-await feedbackRuntime.openFeedbackOverlay();
-await feedbackRuntime.closeFeedbackOverlay();
-assert.equal(backgroundsDestroyed, 2);
-feedbackRuntime.dispose();
-feedbackRuntime.dispose();
-assert.equal(themeListener, null, 'disposal removes the theme subscription');
+for (const mode of ['light', 'dark']) {
+  const feedbackRoot = new FakeRoot([new FakeElement('feedbackOverlay'), new FakeElement('lightraysBg')]);
+  let backgroundsCreated = 0;
+  const feedbackRuntime = createHelpCenterRuntime({ root: feedbackRoot, getTheme: () => mode,
+    initLightRays: () => { backgroundsCreated++; return { destroy() {} }; } });
+  await feedbackRuntime.openFeedbackOverlay();
+  await feedbackRuntime.closeFeedbackOverlay();
+  await feedbackRuntime.openFeedbackOverlay();
+  assert.equal(backgroundsCreated, 0, 'the unified feedback surface never allocates a hidden WebGL effect');
+  feedbackRuntime.dispose(); feedbackRuntime.dispose();
+}
 
 const legalRoot = new FakeRoot(['legalOverlay', 'legalContentTitle', 'legalTopTag', 'legalContentBody']
   .map(id => new FakeElement(id)));
 const legalSettings = new FakeElement('settingsOverlay');
 legalSettings.classList.add('visible');
 legalSettings.style.zIndex = '50000';
+const legalExternalUrls = [];
 const legalRuntime = createHelpCenterRuntime({
   root: legalRoot,
   settingsOverlay: legalSettings,
+  openExternalUrl: url => legalExternalUrls.push(url),
   getLegalContent: () => ({
     declaration: { title: '程序声明', html: '<p>Declaration</p>' },
     'usage-policy': { title: '使用规范', html: '<p>Policy</p>' }
@@ -532,6 +515,15 @@ assert.equal(legalRoot.getElementById('legalTopTag').textContent, 'ToolKnit Prog
 legalRuntime.showLegalSection('usage-policy');
 assert.equal(legalRoot.getElementById('legalTopTag').textContent, 'ToolKnit Usage Policy');
 assert.equal(legalRoot.getElementById('legalContentTitle').textContent, '使用规范');
+for (const url of ['https://github.com/ZihangDong', 'https://github.com/hqyx2025']) {
+  const click = new Event('click', { cancelable: true });
+  Object.defineProperty(click, 'target', { value: {
+    closest: selector => selector === 'a[data-legal-external][href]' ? { href: url } : null
+  } });
+  legalRoot.getElementById('legalContentBody').dispatchEvent(click);
+  assert.equal(click.defaultPrevented, true, 'developer links use the app external opener');
+  assert.equal(legalExternalUrls.at(-1), url);
+}
 await legalRuntime.closeLegalOverlay();
 legalRuntime.dispose();
 

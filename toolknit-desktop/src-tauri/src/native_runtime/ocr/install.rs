@@ -90,14 +90,16 @@ fn progress(app: &tauri::AppHandle, state: &OcrState, phase: &str, received: u64
     let _ = app.emit_to("main", "local-ocr-progress", value);
 }
 fn net_error(error: String) -> String {
-    if error.contains("cancelled") {
-        "ocr:cancelled".into()
-    } else {
-        "ocr:download".into()
+    match error.as_str() {
+        "dependency-download:cancelled" => "ocr:cancelled",
+        "dependency-download:storage" => "ocr:storage",
+        _ => "ocr:download",
     }
+    .into()
 }
 async fn file(
     client: &reqwest::Client,
+    sources: &[&str],
     record: &File,
     path: &Path,
     state: &OcrState,
@@ -110,60 +112,46 @@ async fn file(
             return Err("ocr:storage".into());
         }
     }
-    let valid = download::verified_partial(&part, record.bytes, &record.sha256)
+    let mut verified = download::verified_partial(&part, record.bytes, &record.sha256)
         .await
         .map_err(net_error)?;
-    let mut size = if valid {
-        record.bytes
-    } else {
-        std::fs::metadata(&part).map(|m| m.len()).unwrap_or(0)
-    };
-    if size < record.bytes {
-        let url = download::resource_url(&format!(
-            "models/ocr/pp-ocrv5-mobile/{VERSION}/{}",
-            record.name
-        ));
-        let mut request = client.get(url);
-        if size > 0 {
-            request = request.header(reqwest::header::RANGE, format!("bytes={size}-"));
+    let mut last_error = "ocr:download".to_string();
+    let resource = format!("models/ocr/pp-ocrv5-mobile/{VERSION}/{}", record.name);
+    for source in sources {
+        if verified {
+            break;
         }
-        let mut response = download::network(request.send(), &state.install_cancel)
-            .await
-            .map_err(net_error)?;
-        size = download::response_offset(&response, size, record.bytes).map_err(net_error)?;
-        let mut output = tokio::fs::OpenOptions::new()
-            .create(true)
-            .write(true)
-            .append(size > 0)
-            .truncate(size == 0)
-            .open(&part)
-            .await
-            .map_err(|_| "ocr:storage")?;
-        let mut last = Instant::now();
-        while let Some(chunk) = download::network(response.chunk(), &state.install_cancel)
-            .await
-            .map_err(net_error)?
-        {
+        let url = format!("{source}/{resource}");
+        for retry in [false, true] {
             check(state)?;
-            size = size.checked_add(chunk.len() as u64).ok_or("ocr:download")?;
+            let mut size = std::fs::metadata(&part).map(|m| m.len()).unwrap_or(0);
             if size > record.bytes {
-                return Err("ocr:download".into());
+                std::fs::remove_file(&part).map_err(|_| "ocr:storage")?;
+                size = 0;
             }
-            output.write_all(&chunk).await.map_err(|_| "ocr:storage")?;
-            if last.elapsed() >= Duration::from_millis(100) {
-                report(size);
-                last = Instant::now();
+            match fetch_part(client, &url, &part, record, state, size, &mut report).await {
+                Ok(resumed) => {
+                    verified = download::verified_partial(&part, record.bytes, &record.sha256)
+                        .await
+                        .map_err(net_error)?;
+                    if verified {
+                        break;
+                    }
+                    last_error = "ocr:checksum".into();
+                    if !resumed || retry {
+                        break;
+                    }
+                }
+                Err(error) if error == "ocr:download" => {
+                    last_error = error;
+                    break;
+                }
+                Err(error) => return Err(error),
             }
         }
-        output.flush().await.map_err(|_| "ocr:storage")?;
-        drop(output);
     }
-    if size != record.bytes
-        || !download::verified_partial(&part, record.bytes, &record.sha256)
-            .await
-            .map_err(net_error)?
-    {
-        return Err("ocr:checksum".into());
+    if !verified {
+        return Err(last_error);
     }
     check(state)?;
     if path.exists() {
@@ -176,11 +164,61 @@ async fn file(
         std::fs::remove_file(path).map_err(|_| "ocr:storage")?;
     }
     std::fs::rename(part, path).map_err(|_| "ocr:storage")?;
-    report(size);
+    report(record.bytes);
     Ok(())
 }
+
+async fn fetch_part(
+    client: &reqwest::Client,
+    url: &str,
+    part: &Path,
+    record: &File,
+    state: &OcrState,
+    mut size: u64,
+    report: &mut impl FnMut(u64),
+) -> Result<bool, String> {
+    let mut request = client.get(url);
+    if size > 0 {
+        request = request.header(reqwest::header::RANGE, format!("bytes={size}-"));
+    }
+    let mut response = download::network(request.send(), &state.install_cancel)
+        .await
+        .map_err(net_error)?;
+    size = download::response_offset(&response, size, record.bytes).map_err(net_error)?;
+    let resumed = size > 0;
+    let mut output = tokio::fs::OpenOptions::new()
+        .create(true)
+        .write(true)
+        .append(size > 0)
+        .truncate(size == 0)
+        .open(part)
+        .await
+        .map_err(|_| "ocr:storage")?;
+    let mut last = Instant::now();
+    while let Some(chunk) = download::network(response.chunk(), &state.install_cancel)
+        .await
+        .map_err(net_error)?
+    {
+        check(state)?;
+        size = size.checked_add(chunk.len() as u64).ok_or("ocr:download")?;
+        if size > record.bytes {
+            return Err("ocr:download".into());
+        }
+        output.write_all(&chunk).await.map_err(|_| "ocr:storage")?;
+        if last.elapsed() >= Duration::from_millis(100) {
+            report(size);
+            last = Instant::now();
+        }
+    }
+    output.flush().await.map_err(|_| "ocr:storage")?;
+    if size != record.bytes {
+        return Err("ocr:download".into());
+    }
+    Ok(resumed)
+}
+const SOURCES: [&str; 1] = [download::RESOURCE_ORIGIN];
 pub(super) async fn install(app: &tauri::AppHandle, state: &OcrState) -> Result<(), String> {
-    install_at(&runtime::root()?, state, |phase, received| {
+    install_at(&runtime::root()?, state, &SOURCES, |phase, received| {
         progress(app, state, phase, received)
     })
     .await
@@ -188,6 +226,7 @@ pub(super) async fn install(app: &tauri::AppHandle, state: &OcrState) -> Result<
 async fn install_at(
     root: &Path,
     state: &OcrState,
+    sources: &[&str],
     report: impl Fn(&str, u64),
 ) -> Result<(), String> {
     safe_dir(root)?;
@@ -203,6 +242,7 @@ async fn install_at(
     for record in files() {
         file(
             &client,
+            sources,
             &record,
             &staging.join(&record.name),
             state,
@@ -257,14 +297,28 @@ mod tests {
     use super::*;
     #[test]
     fn local_ocr_ready_marker_accepts_line_endings_but_not_changed_manifest() {
-        let root=std::env::temp_dir().join(format!("toolknit-ocr-marker-{}-{}",std::process::id(),std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_nanos()));
+        let root = std::env::temp_dir().join(format!(
+            "toolknit-ocr-marker-{}-{}",
+            std::process::id(),
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .unwrap()
+                .as_nanos()
+        ));
         std::fs::create_dir_all(&root).unwrap();
-        for file in files() { std::fs::File::create(root.join(file.name)).unwrap().set_len(file.bytes).unwrap(); }
-        let unix=MANIFEST.replace("\r\n","\n");
-        for marker in [&unix,&unix.replace('\n',"\r\n")] {
-            std::fs::write(root.join("ready"),marker).unwrap();assert!(complete(&root));
+        for file in files() {
+            std::fs::File::create(root.join(file.name))
+                .unwrap()
+                .set_len(file.bytes)
+                .unwrap();
         }
-        std::fs::write(root.join("ready"),unix.replace("sha256","broken")).unwrap();assert!(!complete(&root));
+        let unix = MANIFEST.replace("\r\n", "\n");
+        for marker in [&unix, &unix.replace('\n', "\r\n")] {
+            std::fs::write(root.join("ready"), marker).unwrap();
+            assert!(complete(&root));
+        }
+        std::fs::write(root.join("ready"), unix.replace("sha256", "broken")).unwrap();
+        assert!(!complete(&root));
         std::fs::remove_dir_all(root).unwrap();
     }
     #[test]
@@ -288,16 +342,21 @@ mod tests {
             std::env::var("TOOLKNIT_OCR_INSTALL_TEST_ROOT").expect("isolated install directory"),
         );
         assert!(!root.exists(), "do not replace an existing directory");
+        let staging = root.join(format!("staging-{VERSION}"));
+        safe_dir(&staging).unwrap();
+        std::fs::write(staging.join("det.part"), vec![0; 65536]).unwrap();
         let state = OcrState::default();
-        install_at(&root, &state, |_, _| {})
+        install_at(&root, &state, &SOURCES, |_, _| {})
             .await
-            .expect("real pinned 7caiyun installation");
+            .expect("real pinned OCR installation");
         let dir = root.join(VERSION);
         assert!(complete(&dir));
         verify(&dir).unwrap();
         state.install_cancel.store(true, Ordering::SeqCst);
         assert_eq!(
-            install_at(&root, &state, |_, _| {}).await.unwrap_err(),
+            install_at(&root, &state, &SOURCES, |_, _| {})
+                .await
+                .unwrap_err(),
             "ocr:cancelled"
         );
         assert!(
@@ -324,6 +383,6 @@ mod tests {
         assert!(!complete(&dir));
         assert!(verify(&dir).is_err());
         // Leave this isolated directory for audit; no user installation is touched.
-        println!("Pinned download, model load/inference, cancellation, preserved previous version and corruption rejection passed");
+        println!("Pinned OCR install passed resumption, model load, inference, cancellation and corruption rejection");
     }
 }

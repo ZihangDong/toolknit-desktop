@@ -14,6 +14,7 @@ import { markdown, markdownLanguage } from '@codemirror/lang-markdown';
 import { bracketMatching, syntaxHighlighting } from '@codemirror/language';
 import { markdownHighlightStyle } from './syntax-theme.js';
 import { createLifecycleScope } from '../../app/tool-lifecycle.js';
+import { matchesShortcut } from '../../app/shortcuts.js';
 import { createModalSession, setModalInteractivity } from '../../app/modal-runtime.js';
 import { applyTranslations, onLangChange, t } from '../../i18n.js';
 import { loadTauriDialog, tauriCorePromise } from '../../platform/tauri-runtime.js';
@@ -358,7 +359,15 @@ export function createMarkdownEditorController({
           highlightActiveLine(),
           syntaxHighlighting(markdownHighlightStyle, { fallback: true }),
           markdown({ base: markdownLanguage }),
-          keymap.of([...defaultKeymap, ...historyKeymap]),
+          keymap.of([...defaultKeymap, ...historyKeymap.filter(binding => binding.run !== undo && binding.run !== redo)]),
+          EditorView.domEventHandlers({
+            keydown(event, view) {
+              const command = matchesShortcut(event, 'undo') ? undo : matchesShortcut(event, 'redo') ? redo : null;
+              if (!command) return false;
+              command(view);
+              return true;
+            }
+          }),
           EditorView.lineWrapping,
           EditorView.updateListener.of(update => {
             if (update.docChanged) scheduleRender();

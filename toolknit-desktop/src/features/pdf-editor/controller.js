@@ -1,3 +1,4 @@
+import { matchesShortcut } from '../../app/shortcuts.js';
 import { tauriCorePromise, tauriEventPromise } from '../../platform/tauri-runtime.js';
 import {
   PDF_EDITOR_LIMITS,
@@ -419,22 +420,16 @@ export function initPdfEditorTool({
       trapFocus(event, roots);
       return;
     }
-    if (!isTypingField && (event.ctrlKey || event.metaKey)) {
-      const key = String(event.key || '').toLowerCase();
-      if (key === 'z') {
+    if (!isTypingField) {
+      const historyAction = matchesShortcut(event, 'undo') ? undoEditorChange : matchesShortcut(event, 'redo') ? redoEditorChange : null;
+      if (historyAction) {
         event.preventDefault();
         event.stopPropagation();
-        if (event.shiftKey) redoEditorChange(); else undoEditorChange();
-        return;
-      }
-      if (key === 'y') {
-        event.preventDefault();
-        event.stopPropagation();
-        redoEditorChange();
+        historyAction();
         return;
       }
     }
-    if (!isTypingField && (event.key === 'Delete' || event.key === 'Backspace')) {
+    if (!isTypingField && matchesShortcut(event, 'remove')) {
       if (selectedComponent || selectedIds.size) {
         event.preventDefault();
         event.stopPropagation();
@@ -442,13 +437,12 @@ export function initPdfEditorTool({
         return;
       }
     }
-    if (!isTypingField && (event.key === 'Enter' || event.key === 'F2')
-      && !event.ctrlKey && !event.metaKey && !event.altKey && !event.shiftKey
+    if (!isTypingField && matchesShortcut(event, 'editSelection')
       && ['text', 'inserted-text'].includes(selectedComponent?.type)
       && !editModal?.classList.contains('visible')
       && !processMask?.classList.contains('visible')
       && !successOverlay?.classList.contains('visible')
-      && (event.key === 'F2' || active === canvasScroll || active === overlay)) {
+      && (event.key !== 'Enter' || active === canvasScroll || active === overlay)) {
       event.preventDefault();
       event.stopPropagation();
       editSelectedComponent();

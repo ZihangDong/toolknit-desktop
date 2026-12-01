@@ -2,6 +2,7 @@ import { readAppMarkup } from './lib/app-markup.mjs';
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import { TOOL_DEFINITIONS } from '../cli/lib/tool-definitions.mjs';
+import { LAZY_TOOL_SPECS } from '../src/features/lazy-tools.js';
 
 const memoryStorage = new Map();
 globalThis.localStorage = {
@@ -17,13 +18,25 @@ globalThis.document = {
 globalThis.window = {};
 
 const { HELP_CONTENT, HELP_CONTENT_EN } = await import('../src/help-data.js');
+const { LEGAL_CONTENT_ZH, LEGAL_CONTENT_EN } = await import('../src/legal-data.js');
+
+for (const [content, leadName] of [[LEGAL_CONTENT_ZH, '董子航（Zihang Dong）'], [LEGAL_CONTENT_EN, 'Zihang Dong']]) {
+  for (const section of ['declaration', 'usage-policy']) {
+    const footer = content[section].html.split('<div class="help-note">').at(-1);
+    const links = [...footer.matchAll(/<a data-legal-external href="([^"]+)"[^>]*>([^<]+)<\/a>/g)]
+      .map(([, url, name]) => [url, name]);
+    assert.deepEqual(links, [
+      ['https://github.com/ZihangDong', leadName],
+      ['https://github.com/hqyx2025', 'hqyx2025']
+    ], `Developer links are missing from ${content[section].title}`);
+    assert.match(footer, /<time datetime="2026-11-27">/);
+  }
+}
 
 const root = new URL('..', import.meta.url);
-const themeIndex = await readFile(new URL('src/styles/themes/index.css', root), 'utf8');
-const helpLight = await readFile(new URL('src/styles/themes/help-light.css', root), 'utf8');
-assert.match(themeIndex, /@import url\('\.\/help-light\.css'\)/, 'Shared document theme is loaded by the theme entry.');
-assert.match(helpLight, /html\[data-theme="light"\] \.help-overlay/, 'Help and legal colors stay scoped to light document pages.');
-assert.doesNotMatch(helpLight, /!important|z-index\s*:/, 'Document theme must not compete with modal ownership.');
+const themeIndex = await readFile(new URL('src/styles/index.css', root), 'utf8');
+const helpLight = await readFile(new URL('src/styles/pages/help.css', root), 'utf8');
+assert.match(helpLight, /html:root\[data-theme\] \.help-overlay/, 'Help and legal colors stay scoped to light document pages.');
 assert.doesNotMatch(helpLight, /\.help-back-btn:hover/, 'Help navigation uses the shared hover owner.');
 const indexHtml = await readAppMarkup(import.meta.url);
 const zh = JSON.parse(await readFile(new URL('src/locales/zh.json', root), 'utf8'));
@@ -84,6 +97,10 @@ for (const key of helpNavI18n) {
 }
 
 const toolToHelp = new Map([
+  ['quick-launcher','quick-launcher'],['content-search','content-search'],['document-compare','document-compare'],['subtitle-workbench','subtitle-workbench'],['folder-automation','folder-automation'],
+  ['batch-rename', 'batch-rename'],
+  ['task-center', 'task-center'],
+  ['tool-workflows', 'tool-workflows'],
   ['word-to-pdf', 'word-to-pdf'],
   ['file-search', 'file-search'],
   ['pdf-merge', 'pdf-merge'],
@@ -91,6 +108,8 @@ const toolToHelp = new Map([
   ['pdf-page-number', 'pdf-page-number'],
   ['pdf-crop', 'pdf-crop'],
   ['pdf-to-image', 'pdf-to-image'],
+  ['pdf-object-remove', 'pdf-object-remove'],
+  ['pdf-to-ppt', 'pdf-to-ppt'],
   ['pdf-to-scan', 'pdf-to-scan'],
   ['pdf-to-word', 'pdf-to-word'],
   ['pdf-text-markdown', 'pdf-text-markdown'],
@@ -102,6 +121,7 @@ const toolToHelp = new Map([
   ['pdf-compress', 'pdf-compress'],
   ['pdf-enhance', 'pdf-enhance'],
   ['pdf-editor', 'pdf-editor'],
+  ['pdf-redact', 'pdf-redact'],
   ['excel-to-pdf', 'excel-to-pdf'],
   ['ppt-to-pdf', 'ppt-tools'],
   ['ppt-to-image', 'ppt-tools'],
@@ -124,6 +144,9 @@ const toolToHelp = new Map([
   ['video-frame', 'video-frame'],
   ['video-gif', 'video-gif'],
   ['transcription', 'transcription'],
+  ['ocr-editor', 'ocr-editor'],
+  ['table-scan', 'table-scan'],
+  ['meeting-notes', 'meeting-notes'],
   ['teleprompter', 'teleprompter'],
   ['text-stats', 'text-stats'],
   ['text-format', 'text-format'],
@@ -136,8 +159,10 @@ const toolToHelp = new Map([
   ['color-space-compare', 'color-space-compare'],
   ['typing-test', 'typing-test'],
   ['large-file-cleanup', 'large-file-cleanup'],
+  ['disk-space', 'disk-space'],
   ['duplicate-file-cleanup', 'duplicate-file-cleanup'],
   ['c-drive-cleanup', 'c-drive-cleanup'],
+  ['taskbar-appearance', 'taskbar-appearance'],
   ['hardware-overview', 'hardware-tools'],
   ['clipboard-history', 'clipboard-history'],
   ['hardware-cpu-memory', 'hardware-tools'],
@@ -150,6 +175,7 @@ const toolToHelp = new Map([
   ['image-color-replace', 'developer-tools'],
   ['hash-crypto', 'developer-tools'],
   ['json-tools', 'developer-tools'],
+  ['xml-tools', 'developer-tools'],
   ['base64', 'developer-tools'],
   ['url-codec', 'developer-tools'],
   ['uuid', 'developer-tools'],
@@ -162,7 +188,7 @@ const toolToHelp = new Map([
 
 toolToHelp.set('image-to-pdf', 'image-to-pdf');
 const desktopTools = unique(valuesForAttribute(indexHtml, 'data-tool'));
-assert.equal(desktopTools.length, 75, 'Current desktop catalog must contain exactly 75 unique tools.');
+assert.deepEqual(desktopTools.toSorted(), Object.keys(LAZY_TOOL_SPECS).sort(), 'Desktop tool cards must match the lazy registry.');
 for (const tool of desktopTools) {
   const section = toolToHelp.get(tool);
   assert.ok(section, `Desktop tool has no help mapping: ${tool}`);

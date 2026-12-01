@@ -1,0 +1,36 @@
+{
+  "schema": 1,
+  "redistribution": "https://learn.microsoft.com/visualstudio/releases/2022/redistribution",
+  "files": [
+    {
+      "source": "VC/Redist/MSVC/14.44.35112/x64/Microsoft.VC143.CRT/msvcp140.dll",
+      "name": "msvcp140.dll",
+      "version": "14.44.35211.0",
+      "bytes": 557728,
+      "sha256": "0f885b509a685d2bbfa652fed26b5fb31d88fbdab0a978c641d1c7b8aa460aa9"
+    },
+    {
+      "source": "VC/Redist/MSVC/14.44.35112/x64/Microsoft.VC143.CRT/vcruntime140.dll",
+      "name": "vcruntime140.dll",
+      "version": "14.44.35211.0",
+      "bytes": 124544,
+      "sha256": "d5e4d9a3e835fa679450145d6a7d94e36573a509317111904d9b3712c30d9066"
+    },
+    {
+      "source": "VC/Redist/MSVC/14.44.35112/x64/Microsoft.VC143.CRT/vcruntime140_1.dll",
+      "name": "vcruntime140_1.dll",
+      "version": "14.44.35211.0",
+      "bytes": 49792,
+      "sha256": "1f2d41c4aa5db0bc33ebf7b66d72943a817d7ce6cbe880502a9403823633093f"
+    },
+    {
+      "source": "VC/Redist/MSVC/14.44.35112/x64/Microsoft.VC143.OpenMP/vcomp140.dll",
+      "name": "vcomp140.dll",
+      "version": "14.44.35211.0",
+      "bytes": 193152,
+      "sha256": "55aba23cdcd6484fbb06f4155b8ca75adfce7a881f10afd0c49457165e677164"
+    }
+  ],
+  "source": "Microsoft Visual Studio 2022 Build Tools redistributable directory",
+  "architecture": "x64"
+}
