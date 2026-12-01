@@ -1,10 +1,10 @@
 import markup from '../../src/features/disk-space/template.js';
 import { initDiskSpaceTool } from '../../src/features/disk-space/tool.js';
 import { createTaskCenter } from '../../src/app/task-center.js';
-import { applyTheme } from '../../src/app/theme-palette.js';
+import { themeEngine } from '../../src/app/theme-palette.js';
 import { setLangWithoutFade } from '../../src/i18n.js';
 import { createIcons, icons } from 'lucide';
-const params=new URLSearchParams(location.search);applyTheme(document.documentElement,{mode:params.get('theme')||'light'});setLangWithoutFade(params.get('lang')||'zh');document.body.insertAdjacentHTML('beforeend',markup);
+const params=new URLSearchParams(location.search);themeEngine.applyTheme(document.documentElement,{mode:params.get('theme')||'light'});setLangWithoutFade(params.get('lang')||'zh');document.body.insertAdjacentHTML('beforeend',markup);
 function synthetic(){
  const nodes=[],add=(name,parent,kind,bytes='0',extra={})=>{const id=nodes.length;nodes.push({id,parent,name,path:parent===null?'C:\\SyntheticDisk':nodes[parent].path+'\\'+name,kind,bytes,logicalBytes:kind==='file'?bytes:'0',files:kind==='file'?1:0,directories:0,duplicate:false,partial:false,reason:null,...extra});return id;};
  add('SyntheticDisk',null,'directory');const documents=add('文档资料',0,'directory');for(let i=0;i<125;i++)add(`资料文件-${String(i).padStart(3,'0')}.bin`,documents,'file',String(1000+i));const media=add('Media',0,'directory');add('movie.mp4',media,'file','1500000');add('空目录',0,'directory');add('alias.bin',0,'file','0',{logicalBytes:'1500000',duplicate:true});
@@ -35,4 +35,4 @@ state.controller=initDiskSpaceTool({overlay:document.getElementById('diskSpaceOv
  if(action==='children'){if(state.failQuery)throw Error('disk:node');if(state.holdQuery)await new Promise(resolve=>state.resolveQuery=resolve);return makeView(jobId,request.nodeId,request.offset,request.limit);}
  throw Error('Unknown action '+action);
 }});
-state.lang=setLangWithoutFade;state.theme=mode=>applyTheme(document.documentElement,{mode});state.controller.open();if(params.has('sample'))await state.controller.scan(state.choosePath);
+state.lang=setLangWithoutFade;state.theme=mode=>themeEngine.applyTheme(document.documentElement,{mode});state.controller.open();if(params.has('sample'))await state.controller.scan(state.choosePath);
