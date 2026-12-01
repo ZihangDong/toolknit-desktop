@@ -633,7 +633,7 @@ pub(super) async fn download_transcription_model(
             return Err("dependency-download:cancelled".to_string());
         }
         // A failed stream may have extended the partial file. Read its size
-        // again for every mirror attempt so the Range header stays correct.
+        // again for a clean retry so the Range header stays correct.
         let mut resume_from = std::fs::metadata(&partial)
             .map(|metadata| metadata.len())
             .unwrap_or(0);

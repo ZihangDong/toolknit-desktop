@@ -462,7 +462,6 @@ pub(super) fn ffmpeg_download_candidates(
         "auto" | "auto-china" | "auto-official" | "china" | "official" =>
             vec![
                 ("7caiyun", dependency_download::FFMPEG_URL),
-                ("hqyx", dependency_download::FFMPEG_MIRROR_URL),
             ],
         _ => return Err("Unknown FFmpeg download source".to_string()),
     })
@@ -980,7 +979,6 @@ pub(super) fn libreoffice_download_candidates(
     Ok(match source {
         "auto" | "auto-china" | "auto-official" | "china" | "official" => vec![
             ("7caiyun", dependency_download::LIBREOFFICE_URL),
-            ("hqyx", dependency_download::LIBREOFFICE_MIRROR_URL),
         ],
         _ => return Err("Unknown PPT runtime download source".to_string()),
     })
@@ -1248,19 +1246,66 @@ mod dependency_probe_tests {
     use crate::native_runtime::office::probe_libreoffice;
 
     #[test]
-    fn legacy_dependency_sources_keep_7caiyun_first() {
+    fn legacy_dependency_sources_use_only_7caiyun() {
         for source in ["auto", "auto-china", "auto-official", "official", "china"] {
             assert_eq!(ffmpeg_download_candidates(source).unwrap(), vec![
                 ("7caiyun", dependency_download::FFMPEG_URL),
-                ("hqyx", dependency_download::FFMPEG_MIRROR_URL),
             ]);
             assert_eq!(libreoffice_download_candidates(source).unwrap(), vec![
                 ("7caiyun", dependency_download::LIBREOFFICE_URL),
-                ("hqyx", dependency_download::LIBREOFFICE_MIRROR_URL),
             ]);
         }
         assert!(ffmpeg_download_candidates("https://example.invalid").is_err());
         assert!(libreoffice_download_candidates("https://example.invalid").is_err());
+    }
+
+    #[tokio::test]
+    async fn ffmpeg_source_outage_stops_at_7caiyun() {
+        use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
+
+        let _guard = begin_ffmpeg_download().unwrap();
+        let proxy = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let client = reqwest::Client::builder()
+            .proxy(reqwest::Proxy::https(format!("http://{}", proxy.local_addr().unwrap())).unwrap())
+            .https_only(true)
+            .redirect(reqwest::redirect::Policy::none())
+            .build()
+            .unwrap();
+        let candidates = ffmpeg_download_candidates("auto").unwrap();
+        let root = std::env::temp_dir().join(format!("toolknit-ffmpeg-outage-{}", std::process::id()));
+        std::fs::create_dir(&root).unwrap();
+        let archive = root.join("ffmpeg.gz.part");
+        let (host_tx, mut hosts) = tokio::sync::mpsc::unbounded_channel();
+        let proxy_task = tokio::spawn(async move {
+            while let Ok((stream, _)) = proxy.accept().await {
+                let mut stream = BufReader::new(stream);
+                let mut line = String::new();
+                stream.read_line(&mut line).await.unwrap();
+                host_tx.send(line.trim().to_owned()).unwrap();
+                loop {
+                    line.clear();
+                    stream.read_line(&mut line).await.unwrap();
+                    if line == "\r\n" || line.is_empty() {
+                        break;
+                    }
+                }
+                stream.get_mut().write_all(
+                    b"HTTP/1.1 503 Service Unavailable\r\nContent-Length: 0\r\nConnection: close\r\n\r\n",
+                ).await.unwrap();
+            }
+        });
+        let result = tokio::time::timeout(
+            std::time::Duration::from_secs(10),
+            download_ffmpeg_archive(&client, &candidates, &archive, |_| {}),
+        ).await;
+        proxy_task.abort();
+        let _ = proxy_task.await;
+        let hosts: Vec<_> = std::iter::from_fn(|| hosts.try_recv().ok()).collect();
+        assert!(result.unwrap().unwrap_err().contains("dependency-download:network"));
+        assert!(!hosts.is_empty());
+        assert!(hosts.iter().all(|line| line == "CONNECT toolknit-downloads-u1ll6equ.cdn.7caiyun.com:443 HTTP/1.1"), "{hosts:?}");
+        assert!(!archive.exists());
+        std::fs::remove_dir(root).unwrap();
     }
 
     #[test]
@@ -1312,41 +1357,6 @@ mod dependency_probe_tests {
         assert!(cached.available);
         println!("LibreOffice cached discovery: {:?}", started.elapsed());
         invalidate_libreoffice_runtime_cache();
-    }
-
-    #[tokio::test]
-    #[ignore = "Downloads from the public HTTPS FFmpeg mirror"]
-    async fn ffmpeg_real_mirror_recovers_after_unavailable_primary() {
-        let _guard = begin_ffmpeg_download().unwrap();
-        let root = std::env::temp_dir().join(format!("toolknit-ffmpeg-mirror-{}", std::process::id()));
-        std::fs::create_dir(&root).unwrap();
-        let archive = root.join("ffmpeg.gz");
-        // The mirror must recover even when an earlier source left an invalid prefix.
-        std::fs::write(&archive, vec![0; 1024 * 1024]).unwrap();
-        let mut candidates = ffmpeg_download_candidates("auto").unwrap();
-        candidates[0].1 = "https://127.0.0.1:0/";
-        let client = reqwest::Client::builder()
-            .https_only(true)
-            .redirect(reqwest::redirect::Policy::none())
-            .connect_timeout(std::time::Duration::from_secs(12))
-            .build()
-            .unwrap();
-        let mut initial_offsets = Vec::new();
-        download_ffmpeg_archive(&client, &candidates, &archive, |progress| {
-            if progress.downloaded_bytes <= 1024 * 1024 {
-                initial_offsets.push(progress.downloaded_bytes);
-            }
-        })
-        .await
-        .unwrap();
-        assert_eq!(initial_offsets.first(), Some(&(1024 * 1024)));
-        assert!(initial_offsets.contains(&0), "the mirror should retry without the invalid prefix");
-        assert_eq!(sha256_file(&archive).unwrap(), FFMPEG_ARCHIVE_SHA256);
-        let executable = root.join("ffmpeg.exe");
-        extract_ffmpeg_executable(&archive, &executable).unwrap();
-        let version = probe_ffmpeg_runtime(&executable, "mirror").unwrap().version.unwrap();
-        println!("Public backup fallback, clean retry and executable probe passed: {version}");
-        std::fs::remove_dir_all(root).unwrap();
     }
 
     #[tokio::test]

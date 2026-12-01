@@ -110,26 +110,26 @@ D:\tk-lo\build\instdir\program\python.exe office-kernel/probe-layout.py `
 
 QA Python 需要 `pdfplumber`。返回 0 只代表声明的检查点通过；返回 1 代表检查失败。这些检查点和源截图不参与转换，也不能代表整份文档视觉一致。实测结果与剩余问题见 [第一轮记录](validation-20261116.md)、[第二轮记录](validation-cjk3-20261116.md)、[第三轮记录](validation-cjk4-20261117.md)、[第四轮记录](validation-cjk5-20261117.md)、[第五轮记录](validation-cjk6-20261117.md) 和 [最新记录](validation-cjk7-20261117.md)。
 
-本机开发复测可使用 `run-desktop-dev.ps1 -WorkRoot D:\tk-lo -Python <QA-Python>`。它核验源码、补丁、完整构建及原生测试回执后，启动已编译桌面程序，只为子进程指定开发内核；不更改系统环境或已安装运行时。`-CheckOnly` 只检查启动条件。普通启动现优先使用随安装包携带的固定内核，无需该开发入口或环境变量。该变更不表示整稿视觉验收通过。
+本机开发复测可使用 `run-desktop-dev.ps1 -WorkRoot D:\tk-lo -Python <QA-Python>`。它核验源码、补丁、完整构建及原生测试回执后，启动已编译桌面程序，只为子进程指定开发内核；不更改系统环境或已安装运行时。`-CheckOnly` 只检查启动条件。面向用户的轻量安装包在首次需要转换时引导安装固定内核。
 
-## 随安装包携带的默认内核
+## 开发归档与用户按需下载
 
-用户已明确要求替换默认运行时。Windows 安装包现携带 `resources/office-kernel`，完整保留程序、共享数据、Python/UNO、应用本地 MSVC 库、上游许可、固定源码信息及全部补丁。普通启动先检查随包内核，再考虑旧的下载运行时和系统安装；显式环境变量仍供开发诊断使用。随包核心文件校验失败时报告错误，不静默退回旧内核。
+### 开发归档
 
-首次准备构建资源：
+在已完成 Windows 构建、原生导入测试和通用 PDF 回归的开发机上，可将运行时暂存到本地 `src-tauri/resources/office-kernel`。归档根目录包含 `manifest.json`、`runtime/` 和 `source/`，记录上游许可、固定源码、补丁和文件摘要。
 
 ```powershell
-python office-kernel/package-runtime.py --work-root D:\tk-lo `
-  --msvc-runtime C:\path\to\verified-msi\System64
+python office-kernel/package-runtime.py --work-root D:\tk-lo --msvc-runtime C:\path\to\verified-msi\System64
 python office-kernel/package-runtime.py --verify
-npm run build:release-package
 ```
 
-打包脚本要求完整构建及原生测试回执、与实际 Writer 模块匹配的通用 PDF 回归。`office-kernel/runtime.lock.json` 固定清单与核心文件哈希；生成的大型运行时目录不提交。已有暂存目录必须先验证，脚本不会覆盖。桌面打包前使用 Node 校验全部文件并清理本地 QA 产生的 Python 缓存，发现其他未声明文件立即失败。
+如需从已有开发 ZIP 恢复暂存目录，可设置 `TOOLKNIT_OFFICE_KERNEL_ARCHIVE` 后本机运行 `scripts/prepare-release-office-kernel.ps1`。脚本用 `runtime.lock.json` 校验归档和清单摘要，再核对全部文件。调试构建可读取暂存的内核。
 
-Windows 正式入口为 `npm run build:release-package`。干净检出需要与 `runtime.lock.json` 中 `archiveSha256` 匹配的内核 ZIP，ZIP 根目录包含 `manifest.json`、`runtime/` 和 `source/`。本机通过 `TOOLKNIT_OFFICE_KERNEL_ARCHIVE` 指定该 ZIP。GitHub Release 和签名测试工作流从打包仓库的 Actions 变量 `TOOLKNIT_OFFICE_KERNEL_URL` 下载同一 ZIP，地址须为 runner 可直接下载的 HTTPS URL。准备脚本先校验归档摘要，再核验清单和全部文件，最后安装到打包资源目录。更新内核时需同时更新归档和锁定记录。
+### 3.4 Windows x64 轻量发布
 
-安装后普通 exe 从自身旁的 `resources/office-kernel/runtime/program/soffice.com` 读取内核。CLI/MCP 在源码环境及常见桌面安装位置发现同一随包内核，使用相同固定清单校验。CLI npm 包只携带校验代码和清单，不重复携带大型内核。版本和验证记录见 [默认内核替换记录](deployment-cjk7-20261117.md)。
+使用 `npm run build:release-package` 生成 NSIS。干净检出、GitHub Release 和签名检查均可直接构建轻量包。内核归档独立发布到七彩云。用户可从设置页安装，也可在 Word、Excel 或 PPT 转换首次需要时启动下载。
+
+应用下载固定的 `toolknit-lo-26.2.5.2-cjk.7-win-x64.zip`，校验归档大小、SHA-256、清单及核心文件，再安装到托管运行时目录。下载失败可检查网络后重试。桌面和 CLI/MCP 可校验已安装的固定内核，npm 包携带校验代码与清单。更新内核时需同步发布 ZIP、更新锁定记录和桌面下载入口的固定摘要。
 
 ## 后续内核工作与交付条件
 
@@ -137,6 +137,6 @@ Windows 正式入口为 `npm run build:release-package`。干净检出需要与 
 2. 保持 `autoSpaceDE` / `autoSpaceDN` 的分别控制、继承、局部覆盖和保存重载回归；继续解决真实文档中的混排断行。
 3. 用最小字体、标点和混排样例验证 Writer 断行、压缩及网格右缩进行为，再修改排版内核。不能使用论文正文、页码、截图转录或固定缩放比例作为转换规则。
 4. 使用 `scripts/test-word-to-pdf-fidelity.py` 的严格逐行与坐标比较；外部截图基准只用于测试，不能传给转换驱动改变排版。
-5. 当前按用户授权将固定修复内核设为安装包默认，已生成包含 commit、补丁、文件哈希和测试结果的清单。`visualFidelityApproved=false` 保持，继续完成论文整份、任务书及开题报告的全稿视觉与逐行验收，再评估生产配置优化和下载更新。
+5. 当前将固定修复内核设为七彩云按需安装的默认版本，已生成包含 commit、补丁、文件哈希和测试结果的清单。`visualFidelityApproved=false` 保持，继续完成论文整份、任务书及开题报告的全稿视觉与逐行验收，再评估生产配置优化和下载更新。
 
 本目录的测试可用 `python scripts/test-office-kernel.py` 执行。LibreOffice 补丁保留上游 MPL-2.0 代码声明；上游许可随固定源码和后续运行时分发，应用自身许可不替代它。

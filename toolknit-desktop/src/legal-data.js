@@ -39,7 +39,7 @@ const LEGAL_CONTENT_ZH = {
       <h3>四、其他网络访问</h3>
       <p>桌面端不会进行静默行为分析或广告追踪。以下操作可能联网：</p>
       <ul>
-        <li>用户按需下载 FFmpeg、OCR 模型、Whisper、MODNet、LibreOffice 或本地翻译资源时，访问七彩云并进行完整性校验。FFmpeg 和 OCR 主源不可用时会尝试 hqyx.website 备用源。</li>
+        <li>用户按需下载 FFmpeg、OCR 模型、Whisper、MODNet、LibreOffice 或本地翻译资源时，访问七彩云并进行完整性校验。</li>
         <li>首页获取公开的 GitHub 仓库指标与公开支持记录；请求仅用于展示公开项目数据。</li>
         <li>启动后及设置页检查更新会读取 GitHub 与 AtomGit 的公开正式版本标签，不上传用户文件或进行使用计数。新版安装包通过 toolknit.com/exe.html 分发。</li>
         <li>用户点击网页端、GitHub、Issue 或其他外部链接时，由系统浏览器打开相应网站。</li>
@@ -173,7 +173,7 @@ const LEGAL_CONTENT_EN = {
       <h3>4. Other Network Access</h3>
       <p>The desktop app does not perform silent behavioral analytics or advertising tracking. It may access the network in these cases:</p>
       <ul>
-        <li>On request, ToolKnit downloads and verifies FFmpeg, OCR models, Whisper, MODNet, LibreOffice, and local translation resources from 7Caiyun. If the primary FFmpeg or OCR source is unavailable, ToolKnit tries the mirror at hqyx.website.</li>
+        <li>On request, ToolKnit downloads and verifies FFmpeg, OCR models, Whisper, MODNet, LibreOffice, and local translation resources from 7Caiyun.</li>
         <li>The home page reads public GitHub repository metrics and the public support record for display.</li>
         <li>Startup and Settings update checks read public stable version tags from GitHub and AtomGit without uploading user files or collecting usage counts. Installers are distributed at toolknit.com/exe.html.</li>
         <li>Website, GitHub, Issue, and other external links open in the system browser after the user clicks them.</li>

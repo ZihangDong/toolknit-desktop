@@ -7,15 +7,9 @@ use std::{
 
 pub(crate) const NETWORK_IDLE_TIMEOUT: Duration = Duration::from_secs(20);
 pub(crate) const RESOURCE_ORIGIN: &str = "https://toolknit-downloads-u1ll6equ.cdn.7caiyun.com";
-pub(crate) const OCR_MIRROR_BASE: &str = "https://hqyx.website/toolknit-mirror";
-pub(crate) const RESOURCE_MIRROR_BASE: &str = "https://hqyx.website/toolknit-mirror";
 pub(crate) const FFMPEG_URL: &str = "https://toolknit-downloads-u1ll6equ.cdn.7caiyun.com/runtime/ffmpeg/ffmpeg-6.1.6-toolknit-r3-win32-x64.gz";
-pub(crate) const FFMPEG_MIRROR_URL: &str = "https://hqyx.website/toolknit-mirror/runtime/ffmpeg/ffmpeg-6.1.6-toolknit-r3-win32-x64.gz";
 pub(crate) const LIBREOFFICE_URL: &str = "https://toolknit-downloads-u1ll6equ.cdn.7caiyun.com/runtime/libreoffice/toolknit-lo-26.2.5.2-cjk.7-win-x64.zip";
-pub(crate) const LIBREOFFICE_MIRROR_URL: &str =
-    "https://hqyx.website/toolknit-mirror/runtime/libreoffice/toolknit-lo-26.2.5.2-cjk.7-win-x64.zip";
 pub(crate) const MATTING_URL: &str = "https://toolknit-downloads-u1ll6equ.cdn.7caiyun.com/models/modnet.onnx";
-pub(crate) const MATTING_MIRROR_URL: &str = "https://hqyx.website/toolknit-mirror/models/modnet.onnx";
 pub(crate) const TRANSLATION_ENGINE_URL: &str = "https://toolknit-downloads-u1ll6equ.cdn.7caiyun.com/translation/4.0.33/mtranserver.exe";
 
 pub(crate) fn resource_url(path: &str) -> String {
@@ -23,7 +17,7 @@ pub(crate) fn resource_url(path: &str) -> String {
 }
 
 pub(crate) fn resource_candidates(path: &str) -> Vec<(&'static str, String)> {
-    vec![("7caiyun", resource_url(path)), ("hqyx", format!("{RESOURCE_MIRROR_BASE}/{path}"))]
+    vec![("7caiyun", resource_url(path))]
 }
 
 // A deadline applies to each network wait, not the entire multi-GB transfer.

@@ -135,7 +135,7 @@ export const HELP_CONTENT_EN = {
       <p>No optional component is forced on first launch. Related tools prompt for an on-demand install: FFmpeg is about 14 MB, the recommended Whisper Small model about 465 MB, and the LibreOffice download about 207 MB. After download reaches 100%, verification, extraction, or installation may still be running.</p>
 
       <div class="help-note">
-        <p>FFmpeg, Whisper, and LibreOffice download on demand from 7Caiyun and are verified locally. ToolKnit tries the FFmpeg mirror if the primary source is unavailable. LibreOffice powers Word to PDF, Excel to PDF, PPT to PDF, and PPT to Image. A rare offline Windows installation without WebView2 must go online once to install Microsoft Edge WebView2 Runtime.</p>
+        <p>FFmpeg, Whisper, and LibreOffice download on demand from 7Caiyun and are verified locally. Check your connection and retry if the download fails. LibreOffice powers Word to PDF, Excel to PDF, PPT to PDF, and PPT to Image. A rare offline Windows installation without WebView2 must go online once to install Microsoft Edge WebView2 Runtime.</p>
       </div>
     </div>`
   },

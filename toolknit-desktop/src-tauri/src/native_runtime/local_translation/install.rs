@@ -63,7 +63,7 @@ async fn download_candidates(client: &reqwest::Client, candidates: &[(&str, Stri
         check_cancel(&state.install_cancel)?;
         report(Progress{phase:"download".into(),received:*received,total:DOWNLOAD_BYTES,source:(*source).into()});
         let mut result = download(client,url,source,path,size,hash,state,received,report).await;
-        // A stale partial can first be detected after the final mirror finishes.
+        // A stale partial can first be detected after the download finishes.
         // Its failed checksum deletes the partial; allow one clean final attempt.
         if index + 1 == candidates.len() && result.as_ref().err().is_some_and(|error| error == "translation:checksum") {
             result = download(client,url,source,path,size,hash,state,received,report).await;

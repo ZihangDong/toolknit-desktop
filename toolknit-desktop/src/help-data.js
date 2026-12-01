@@ -138,7 +138,7 @@ export const HELP_CONTENT = {
       <p>首次启动不强制下载附加组件。进入相关功能时，程序会检查并提示按需安装：FFmpeg 下载约 14 MB，推荐的 Whisper Small 模型约 465 MB，LibreOffice 下载包约 207 MB。下载进度到 100% 后仍可能继续进行校验、解压或安装，请等待完成提示。</p>
 
       <div class="help-note">
-        <p>FFmpeg、Whisper 和 LibreOffice 可在设置中按需从七彩云下载，并在本机校验。FFmpeg、Whisper、LibreOffice、抠图模型和翻译引擎 / 模型的主源不可用时，会自动尝试 hqyx.website 备用源。LibreOffice 用于 Word 转 PDF、Excel 转 PDF、PPT 转 PDF 和 PPT 转图像。极少数没有 WebView2 的离线 Windows 设备，需要先联网安装 WebView2 Runtime 才能启动应用。</p>
+        <p>FFmpeg、Whisper 和 LibreOffice 可在设置中按需从七彩云下载，并在本机校验。下载失败时，请检查网络并重试。LibreOffice 用于 Word 转 PDF、Excel 转 PDF、PPT 转 PDF 和 PPT 转图像。极少数没有 WebView2 的离线 Windows 设备，需要先联网安装 WebView2 Runtime 才能启动应用。</p>
       </div>
     </div>`
   },
