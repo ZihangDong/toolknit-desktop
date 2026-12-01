@@ -1,5 +1,16 @@
 import { getLang } from './i18n.js';
 
+const developerLinks = leadName => `
+  <a data-legal-external href="https://github.com/ZihangDong" target="_blank" rel="noopener noreferrer">${leadName}</a> ·
+  <a data-legal-external href="https://github.com/hqyx2025" target="_blank" rel="noopener noreferrer">hqyx2025</a>`;
+
+const LEGAL_FOOTER_ZH = `<div class="help-note"><p>适用版本：ToolKnit Desktop 3.4.0<br/>
+  最后更新：<time datetime="2026-11-27">2026 年 11 月 27 日</time><br/>
+  开发者：${developerLinks('董子航（Zihang Dong）')}</p></div>`;
+const LEGAL_FOOTER_EN = `<div class="help-note"><p>Applies to: ToolKnit Desktop 3.4.0<br/>
+  Last updated: <time datetime="2026-11-27">November 27, 2026</time><br/>
+  Developers: ${developerLinks('Zihang Dong')}</p></div>`;
+
 const LEGAL_CONTENT_ZH = {
   'declaration': {
     title: '程序声明',
@@ -8,7 +19,7 @@ const LEGAL_CONTENT_ZH = {
       <p>本声明适用于 ToolKnit Desktop 3.4.0 及本仓库发布的 CLI / MCP 组件，用于说明软件性质、数据边界、第三方依赖与责任范围。使用前请结合实际任务阅读；继续使用即表示你理解本声明所述边界。</p>
 
       <h3>一、软件性质与源码许可</h3>
-      <p>ToolKnit Desktop 是 Windows 10 / 11（64 位）的免费、本地优先文件工作台。当前 V3.3 作者自有源码统一采用 <strong>MIT 许可</strong>，允许商业及非商业使用、修改、编译、集成与分发，须保留版权和许可声明。第三方材料和既有 Apache-2.0 贡献继续遵循原许可，具体见随附 LICENSE、NOTICE 和 LICENSES。</p>
+      <p>ToolKnit Desktop 是 Windows 10 / 11（64 位）的免费、本地优先文件工作台。本版本作者自有源码采用 <strong>MIT 许可</strong>，允许商业及非商业使用、修改、编译、集成与分发，须保留版权和许可声明。第三方材料和既有 Apache-2.0 贡献继续遵循原许可，具体见随附 LICENSE、NOTICE 和 LICENSES。</p>
       <p>PDF 转 Word 自研引擎与 CLI/MCP 派生适配器同样采用 MIT，无需另行书面授权。欢迎在项目介绍中注明 ToolKnit.com，并添加 DoFollow 外链；这是推荐，不是许可条件。输入文件和转换结果属于各自权利人。</p>
       <p>ToolKnit 网页端、官网托管服务、域名、服务账号以及 ToolKnit 名称、Logo 和视觉标识不因代码公开而自动获得授权。网页端与开源桌面仓库属于相关但边界独立的产品。</p>
 
@@ -28,7 +39,7 @@ const LEGAL_CONTENT_ZH = {
       <h3>四、其他网络访问</h3>
       <p>桌面端不会进行静默行为分析或广告追踪。以下操作可能联网：</p>
       <ul>
-        <li>用户按需下载 FFmpeg、Whisper、MODNet、LibreOffice 或本地翻译资源时，访问七彩云并进行完整性校验。</li>
+        <li>用户按需下载 FFmpeg、OCR 模型、Whisper、MODNet、LibreOffice 或本地翻译资源时，访问七彩云并进行完整性校验。FFmpeg 和 OCR 主源不可用时会尝试 hqyx.website 备用源。</li>
         <li>首页获取公开的 GitHub 仓库指标与公开支持记录；请求仅用于展示公开项目数据。</li>
         <li>启动后及设置页检查更新会读取 GitHub 与 AtomGit 的公开正式版本标签，不上传用户文件或进行使用计数。新版安装包通过 toolknit.com/exe.html 分发。</li>
         <li>用户点击网页端、GitHub、Issue 或其他外部链接时，由系统浏览器打开相应网站。</li>
@@ -63,7 +74,7 @@ const LEGAL_CONTENT_ZH = {
 
       <h3>十、更新与联系</h3>
       <p>本声明会随功能和数据边界变化而更新。正式安装包请从 toolknit.com/exe.html 获取；源代码和问题反馈见官方 GitHub / AtomGit 仓库；提交问题前请移除文件内容、密钥、密码、完整私人路径等敏感信息。</p>
-      <div class="help-note"><p>适用版本：ToolKnit Desktop 3.4.0<br/>最后更新：2026 年 10 月 28 日<br/>开发者：董子航（Zihang Dong）</p></div>
+      ${LEGAL_FOOTER_ZH}
     </div>`
   },
 
@@ -129,7 +140,7 @@ const LEGAL_CONTENT_ZH = {
 
       <h3>十、责任与规范变更</h3>
       <div class="help-note"><p>用户应对输入内容、操作授权、结果复核和最终用途负责。本规范会随当前功能边界更新；继续使用后续版本表示你理解当时版本中展示的最新说明。</p></div>
-      <div class="help-note"><p>适用版本：ToolKnit Desktop 3.4.0<br/>最后更新：2026 年 10 月 28 日<br/>开发者：董子航（Zihang Dong）</p></div>
+      ${LEGAL_FOOTER_ZH}
     </div>`
   }
 };
@@ -142,7 +153,7 @@ const LEGAL_CONTENT_EN = {
       <p>This declaration applies to ToolKnit Desktop 3.4.0 and the CLI / MCP components published in this repository. It explains the software's nature, data boundaries, third-party dependencies, and limits of responsibility. Please read it in the context of your intended task before use.</p>
 
       <h3>1. Software and Source License</h3>
-      <p>ToolKnit Desktop is a free, local-first workspace for 64-bit Windows 10 / 11. Author-owned source in V3.3 uses the <strong>MIT License</strong>, allowing commercial and noncommercial use, modification, compilation, integration and distribution with copyright and permission notices retained. Third-party material and existing Apache-2.0 contributions keep their licenses; see LICENSE, NOTICE and LICENSES.</p>
+      <p>ToolKnit Desktop is a free, local-first workspace for 64-bit Windows 10 / 11. Author-owned source in this release uses the <strong>MIT License</strong>, allowing commercial and noncommercial use, modification, compilation, integration and distribution with copyright and permission notices retained. Third-party material and existing Apache-2.0 contributions keep their licenses. See LICENSE, NOTICE and LICENSES.</p>
       <p>The PDF-to-Word Engine and CLI/MCP adapter also use MIT; no separate written authorization is required. Credit to ToolKnit.com and a DoFollow backlink are recommended, not conditions of the license. Input files and converted output remain with their respective rightsholders.</p>
       <p>The hosted ToolKnit website, domains, service accounts, ToolKnit name, logos, and visual identity are not automatically licensed with the source code. The hosted web product and the open-source desktop repository are related products with separate boundaries.</p>
 
@@ -162,7 +173,7 @@ const LEGAL_CONTENT_EN = {
       <h3>4. Other Network Access</h3>
       <p>The desktop app does not perform silent behavioral analytics or advertising tracking. It may access the network in these cases:</p>
       <ul>
-        <li>On request, ToolKnit downloads and verifies FFmpeg, Whisper, MODNet, LibreOffice, and local translation resources from 7Caiyun.</li>
+        <li>On request, ToolKnit downloads and verifies FFmpeg, OCR models, Whisper, MODNet, LibreOffice, and local translation resources from 7Caiyun. If the primary FFmpeg or OCR source is unavailable, ToolKnit tries the mirror at hqyx.website.</li>
         <li>The home page reads public GitHub repository metrics and the public support record for display.</li>
         <li>Startup and Settings update checks read public stable version tags from GitHub and AtomGit without uploading user files or collecting usage counts. Installers are distributed at toolknit.com/exe.html.</li>
         <li>Website, GitHub, Issue, and other external links open in the system browser after the user clicks them.</li>
@@ -197,7 +208,7 @@ const LEGAL_CONTENT_EN = {
 
       <h3>10. Updates and Contact</h3>
       <p>This declaration may be updated when features or data boundaries change. Get installers at toolknit.com/exe.html; use the official GitHub / AtomGit repositories for source code and reports. Remove file contents, keys, passwords, and private full paths from reports before submitting them.</p>
-      <div class="help-note"><p>Applies to: ToolKnit Desktop 3.4.0<br/>Last updated: November 14, 2026<br/>Developer: Zihang Dong</p></div>
+      ${LEGAL_FOOTER_EN}
     </div>`
   },
 
@@ -263,7 +274,7 @@ const LEGAL_CONTENT_EN = {
 
       <h3>10. Responsibility and Policy Changes</h3>
       <div class="help-note"><p>Users are responsible for input content, authorization, result review, and final use. This policy may be updated with the current feature boundary; continued use of a later release means you understand the latest policy shown for that release.</p></div>
-      <div class="help-note"><p>Applies to: ToolKnit Desktop 3.4.0<br/>Last updated: November 14, 2026<br/>Developer: Zihang Dong</p></div>
+      ${LEGAL_FOOTER_EN}
     </div>`
   }
 };

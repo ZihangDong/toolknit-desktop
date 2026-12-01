@@ -1,4 +1,5 @@
-@font-face { font-family: 'ToolKnit OCR Sans'; src: url('/assets/fonts/NotoSansSC-Regular.ttf') format('truetype'); font-display: block; }
+@font-face { font-family: 'ToolKnit OCR Sans'; src: url('/assets/fonts/NotoSansSC-Regular.ttf') format('truetype'); font-weight:400; font-display:block; }
+@font-face { font-family: 'ToolKnit OCR Sans'; src: url('/assets/fonts/NotoSansSC-Semibold.ttf') format('truetype'); font-weight:700; font-display:block; }
 .ocr-edit-tool { position:fixed; inset:0; z-index:200; display:none; flex-direction:column; background:var(--tk-page-bg); color:var(--tk-ink); }
 .ocr-edit-tool.visible { display:flex; }
 .ocr-edit-tool [hidden] { display:none !important; }
@@ -19,20 +20,26 @@
 .ocr-edit-layout fieldset { border:0; border-top:1px solid var(--tk-border); margin:4px 0 0; padding:12px 0 0; display:flex; flex-direction:column; gap:10px; min-width:0; }
 .ocr-edit-fields { display:grid; grid-template-columns:1fr 1fr; gap:10px; }
 .ocr-edit-fields label { display:flex; flex-direction:column; gap:4px; }
+.ocr-edit-color-row { display:grid; grid-template-columns:minmax(0,1fr) 48px; gap:8px; align-items:center; }
 .ocr-edit-row { display:flex; flex-wrap:wrap; gap:8px; align-items:center; }
 .ocr-edit-workspace { display:flex; flex-direction:column; gap:12px; min-height:0; min-width:0; }
 .ocr-edit-toolbar { display:flex; flex-wrap:wrap; align-items:center; justify-content:space-between; gap:12px; }
 .ocr-edit-toolbar label { display:flex; align-items:center; gap:6px; }
 .ocr-edit-toolbar select { width:auto; }
 .ocr-edit-layout .ocr-edit-check input { width:18px; height:18px; }
+.ocr-edit-weight { display:inline-flex; align-items:center; gap:6px; }
 .ocr-edit-searchable { display:inline-flex; align-items:center; gap:6px; min-height:38px; }
-.ocr-edit-stage { flex:1; min-height:220px; overflow:auto; background:var(--tk-inset); padding:16px; }
+.ocr-edit-stage { flex:1; min-height:220px; overflow:auto; overflow-anchor:none; background:var(--tk-inset); padding:16px; }
 .ocr-edit-paper { position:relative; margin:auto; }
 .ocr-edit-paper canvas { display:block; width:100%; height:100%; }
 .ocr-edit-boxes { position:absolute; inset:0; pointer-events:none; }
 .ocr-edit-layout .ocr-edit-boxes button { position:absolute; min-height:0; min-width:0; padding:0; border:1px solid #1769d2; border-radius:0; background:transparent; pointer-events:auto; }
 .ocr-edit-layout .ocr-edit-boxes button[aria-pressed=true] { outline:2px solid #1769d2; outline-offset:1px; }
-.ocr-edit-boxes button[data-edited=true] { border-style:dashed; }
+.ocr-edit-layout .ocr-edit-boxes button[data-edited=true] { border-style:dashed; }
+.ocr-edit-layout .ocr-edit-boxes button:not([data-merged]) { z-index:1; }
+.ocr-edit-layout .ocr-edit-boxes button[data-merge-selected] { background:color-mix(in srgb, #1769d2 18%, transparent); }
+.ocr-edit-layout .ocr-edit-boxes button[data-manual=true]:enabled { cursor:grab; touch-action:none; user-select:none; }
+.ocr-edit-layout .ocr-edit-boxes button[data-dragging]:enabled { cursor:grabbing; z-index:2; background:color-mix(in srgb, #1769d2 15%, transparent); }
 #ocrEditStatus { font-size:13px; line-height:1.65; margin:0; overflow-wrap:anywhere; }
 #ocrEditStatus.is-error { color:var(--tk-danger); }
 .ocr-edit-mobile-link { display:none; }

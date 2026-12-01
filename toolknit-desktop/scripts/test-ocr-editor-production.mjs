@@ -15,7 +15,16 @@ try {
  await page.locator('#homeToolSearch').fill('OCR');await page.locator('#homeToolGrid [data-home-tool="ocr-editor"]').click();await page.waitForFunction(()=>document.getElementById('ocrEditOverlay')?.classList.contains('visible')&&!document.getElementById('ocrEditOverlay').inert);
  await page.locator('#ocrEditFileInput').setInputFiles(input);await page.waitForFunction(()=>!document.getElementById('ocrEditAdd').disabled);
  assert(await page.locator('#ocrEditRecognize').isDisabled(),'browser mode explains desktop OCR requirement');
- await page.locator('#ocrEditAdd').click();await page.locator('#ocrEditText').fill('Production 2027');await page.locator('#ocrEditWidth').fill('300');await page.locator('#ocrEditApply').click();
+ await page.locator('#ocrEditAdd').click();await page.locator('#ocrEditText').fill('Production 2027');await page.locator('#ocrEditWidth').fill('300');
+ await page.locator('#ocrEditX').fill('-10');await page.locator('#ocrEditApply').click();
+ const errorToast=page.locator('#toastContainer .app-toast--error');
+ await errorToast.waitFor();
+ assert(await errorToast.evaluate(node=>{
+   const {x,y,width,height}=node.getBoundingClientRect();
+   return node.contains(document.elementFromPoint(x+width/2,y+height/2));
+ }),'Error toast is above the production editor overlay');
+ await page.locator('#ocrEditX').fill('0');await page.locator('#ocrEditApply').click();
+ await page.locator('#toastContainer .app-toast--success:not(.hiding)').waitFor();
  await page.locator('#ocrEditSearchable').check();
  const pending=page.waitForEvent('download');await page.locator('#ocrEditPdf').click();const download=await pending,target=path.join(root,download.suggestedFilename());await download.saveAs(target);assert.equal((await PDFDocument.load(await readFile(target))).getPageCount(),1);
  const task=getDocument({data:new Uint8Array(await readFile(target))});
@@ -26,5 +35,5 @@ try {
    assert.equal(content.items.map(item=>item.str).join(''), 'Production 2027');
  } finally { await task.destroy(); }
  await page.screenshot({path:path.join(root,'production-editor.png')});await page.waitForFunction(()=>document.getElementById('ocrEditCancel').hidden);await page.keyboard.press('Escape');await page.waitForFunction(()=>document.getElementById('ocrEditOverlay').inert&&!document.querySelector('.app').inert);
- assert.deepEqual(errors,[]);console.log('OCR editor production entry passed: home search, lazy page, local manual editing, bundled font, PDF download and home return.');
+ assert.deepEqual(errors,[]);console.log('OCR editor production entry passed: home search, lazy page, manual editing, toast visibility, bundled font, PDF download and home return.');
 }finally{await browser.close();await server.close();}

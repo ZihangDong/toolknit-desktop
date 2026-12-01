@@ -149,6 +149,19 @@ function harness() {
 }
 {
   const h = harness();
+  assert.equal(await h.runtime.run(() => 'instant', { animate: false }), 'instant');
+  assert.equal(h.doc.body.children.length, 0, 'instant navigation never creates the veil');
+  const superseded = h.runtime.run(() => assert.fail('superseded page activated'));
+  await Promise.resolve();
+  assert.equal(h.veil().classList.contains('is-active'), true);
+  const immediate = h.runtime.run(() => {
+    assert.equal(h.veil().style.visibility, 'hidden', 'a superseded cover is cleared before activation');
+  }, { animate: false });
+  await Promise.all([superseded, immediate]);
+  h.runtime.dispose();
+}
+{
+  const h = harness();
   const calls = [];
   const old = h.runtime.run(() => calls.push('old'));
   const latest = h.runtime.run(() => calls.push('latest'));

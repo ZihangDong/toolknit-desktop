@@ -18,7 +18,7 @@ const pageText = '0 g BT /F0 13 Tf 20 142 Td (Page retained text) Tj ET\n';
 const render = await pdfRemovalRenderQa('tmp/pdf-transparency-group');
 
 async function makeFixture({ reference = false, variants, colorSpace = 'DeviceRGB', knockout = false,
-  overlap = knockout } = {}) {
+  overlap = knockout, blendSpace } = {}) {
   const [bodyColor, targetColor] = paintColors[colorSpace];
   const groupBody = `q /Half gs ${bodyColor} 0 18 154 58 re f Q\n`
     + (overlap ? `q /Half gs ${targetColor} 75 19 64 60 re f Q\n` : '')
@@ -48,7 +48,7 @@ async function makeFixture({ reference = false, variants, colorSpace = 'DeviceRG
     }
     return doc.save();
   }
-  const options = { ...group, CS: colorSpace, K: knockout };
+  const options = { ...group, CS: blendSpace || colorSpace, K: knockout };
   const shared = inner(groupBody + target, options, true);
   const clean = reference ? inner(groupBody, options, true) : shared;
   const outer = paint => stream('/Paint Do\n', fields({ XObject: { Paint: paint } }));
@@ -61,8 +61,8 @@ async function makeFixture({ reference = false, variants, colorSpace = 'DeviceRG
   return doc.save();
 }
 
-async function verifyGroup(qa, colorSpace, knockout = false) {
-  const input = await makeFixture({ colorSpace, knockout }), analysis = await analyzeRemovalPdf(input);
+async function verifyGroup(qa, colorSpace, knockout = false, blendSpace) {
+  const input = await makeFixture({ colorSpace, knockout, blendSpace }), analysis = await analyzeRemovalPdf(input);
   const matches = analysis.candidates.filter(item => item.label === label);
   assert.deepEqual(matches.map(item => [item.pageIndex, item.formDepth]), [[0, 1], [0, 1], [1, 1], [2, 2]]);
   assert.deepEqual(exactRemovalMatches(analysis.candidates, matches[0], removalPages('', 3)),
@@ -78,16 +78,16 @@ async function verifyGroup(qa, colorSpace, knockout = false) {
   const groups = context.enumerateIndirectObjects().filter(([, value]) => value.dict?.has(N('Group')));
   assert.equal(groups.length, 3, 'Original group and exactly two edited occurrences');
   const groupRef = groups[0][1].dict.get(N('Group'));
-  assert.equal(context.lookup(groupRef).lookup(N('CS')), N(colorSpace));
+  assert.equal(context.lookup(groupRef).lookup(N('CS')).toString(), context.obj(blendSpace || colorSpace).toString());
   assert.equal(context.lookup(groupRef).lookup(N('K')), knockout ? PDFBool.True : PDFBool.False);
   assert.ok(groups.every(([, value]) => value.dict.get(N('Group')) === groupRef), 'Clones retain the same indirect group dictionary');
   const source = await qa.save('source', input);
   const edited = await qa.save('edited', output);
-  const reference = await qa.save('reference', await makeFixture({ reference: true, colorSpace, knockout }));
+  const reference = await qa.save('reference', await makeFixture({ reference: true, colorSpace, knockout, blendSpace }));
   await qa.verify(edited);
   await qa.compare(edited, reference, 3, { allPdfjsPages: true });
   if (knockout) {
-    const control = await qa.save('without-knockout', await makeFixture({ colorSpace, overlap: true }));
+    const control = await qa.save('without-knockout', await makeFixture({ colorSpace, overlap: true, blendSpace }));
     await qa.verifyPdfjsDifference(source, control, 3);
   }
   return { colorSpace, pages: 3, sharedCalls: matches.length, selectedCalls: 2, ...qa.report() };
@@ -111,11 +111,17 @@ for (const colorSpace of ['DeviceRGB', ...addedSpaces]) {
 const variants = [
   { options: { ...group, I: false } }, { options: { ...group, I: false, K: true } },
   { options: { ...group, I: undefined } }, { options: { ...group, CS: undefined } },
-  { options: { ...group, CS: ['CalRGB', { WhitePoint: [0.95, 1, 1.09] }] } }, { options: { ...group, CS: 'CustomSpace' } },
+  { options: { ...group, CS: ['CalRGB', { WhitePoint: [0.95, 0, 1.09] }] } }, { options: { ...group, CS: 'CustomSpace' } },
   { options: { ...group, I: 1 } }, { options: { ...group, K: 0 } },
   { options: { ...group, S: 'Other' } }, { options: { ...group, Type: 'Other' } },
   { options: { ...group, Unknown: 1 } }, { options: 'Transparency' },
   { options: { S: 'Transparency', CS: 'DeviceRGB', I: true }, single: true },
+  ...[
+    ['CalRGB', { WhitePoint: [.95, 1, 1.09], Gamma: [-1, 1, 1] }],
+    ['CalGray', { WhitePoint: [.95, 1, 1.09], Gamma: 0 }],
+    ['CalGray', { WhitePoint: [.95, 1, 1.09], BlackPoint: [-1, 0, 0] }],
+    ['CalRGB', { WhitePoint: [.95, 1, 1.09], Matrix: [1, 2] }],
+  ].map(CS => ({ options: { ...group, CS } })),
 ];
 const mixed = await makeFixture({ variants }), mixedAnalysis = await analyzeRemovalPdf(mixed);
 assert.deepEqual(mixedAnalysis.pages.map(page => page.candidates.map(item => [item.label, item.kind])),
@@ -130,6 +136,15 @@ const preservedGroup = async bytes => {
 assert.deepEqual(await preservedGroup(mixedEdited), await preservedGroup(mixed));
 
 const report = { ...rgbReport, rejectedProfiles: variants.length - 1, directGroupWithDefaultKnockout: true };
+const calibratedReports = [];
+for (const [name, device, space] of [
+  ['CalGray', 'DeviceGray', ['CalGray', { WhitePoint: [.9505, 1, 1.089], Gamma: 2.2 }]],
+  ['CalRGB', 'DeviceRGB', ['CalRGB', { WhitePoint: [.9505, 1, 1.089], Gamma: [2.2, 2.2, 2.2], Matrix: [.4124, .2126, .0193, .3576, .7152, .1192, .1805, .0722, .9505] }]],
+]) for (const knockout of [false, true]) {
+  const qa = await pdfRemovalRenderQa(`tmp/pdf-transparency-calibrated/${name}-${knockout}`);
+  calibratedReports.push({ name, knockout, ...await verifyGroup(qa, device, knockout, space) });
+}
+await writeFile(path.resolve('tmp/pdf-transparency-calibrated/report.json'), JSON.stringify(calibratedReports, null, 2));
 await writeFile(path.join(render.root, 'report.json'), JSON.stringify(report, null, 2));
 await writeFile(path.join(colorRoot, 'report.json'), JSON.stringify(colorReports, null, 2));
 await writeFile(path.join(knockoutRoot, 'report.json'), JSON.stringify(knockoutReports, null, 2));

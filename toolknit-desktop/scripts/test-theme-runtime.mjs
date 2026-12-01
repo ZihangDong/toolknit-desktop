@@ -4,6 +4,7 @@ import { createThemeRuntime, THEME_STORAGE_KEY, normalizeTheme } from '../src/ap
 import { themeEngine, APPEARANCE_STORAGE_KEY, DEFAULT_THEME_CONFIG, THEME_PRESETS, createThemePalette, themeContrast, normalizeColor, normalizeThemeConfig, readAppearancePreference } from '../src/app/theme-palette.js';
 import { createBackgroundRuntime } from '../src/app/background-runtime.js';
 import { initializeDefaultBackground, CUSTOM_BACKGROUND_STORAGE_KEY } from '../src/app/custom-background-default.js';
+import { createCustomBackgroundSettingsRuntime } from '../src/app/custom-background-settings-runtime.js';
 
 class Element extends EventTarget {
   constructor(dataset={}) { super(); this.dataset=dataset; this.attributes=new Map(); this.classes=new Set(); this.children=[]; this.isConnected=true; this.style={setProperty:(key,value)=>this.attributes.set(key,value)};
@@ -18,7 +19,7 @@ class Element extends EventTarget {
 }
 function fixture(entries=[],transition=null) {
   const values=new Map(entries), windowRef=new EventTarget();
-  windowRef.localStorage={getItem:key=>values.get(key)??null,setItem:(key,value)=>values.set(key,value)};
+  windowRef.localStorage={getItem:key=>values.get(key)??null,setItem:(key,value)=>values.set(key,value),removeItem:key=>values.delete(key)};
   const buttons=['dark','light'].map(themeChoice=>new Element({themeChoice}));
   const presets=THEME_PRESETS.map(p=>new Element({paletteChoice:p.id}));
   const nodes=new Map(['themeCustomColor','themeCustomHex','themeColorError','themeWallpaperToggle','themePreviewActions','themePreviewSave','themePreviewCancel','themeRestoreDefault'].map(id=>[id,new Element()]));
@@ -106,4 +107,53 @@ home.children[0].children[0].dispatchEvent(new Event('load'));await background.w
 bg.theme.setConfig({mode:'dark'});await tick();assert.equal(bg.theme.allowsCustomBackground(),true);
 bg.theme.setConfig({wallpaperEnabled:false});assert.equal(home.children[0].children.length,0);
 background.dispose();background.dispose();bg.theme.dispose();
+
+for (const replaceWhileLoading of [false, true]) {
+  const original = { type: 'image', path: 'custom-background/background-42.jpg' };
+  const replacement = { type: 'video', path: 'custom-background/background-43.mp4' };
+  const saved = fixture([[CUSTOM_BACKGROUND_STORAGE_KEY, JSON.stringify(original)]]);
+  const toasts = [];
+  const changes = [];
+  const summary = new Element();
+  const settingsRoot = new EventTarget();
+  settingsRoot.getElementById = id => id === 'settingsBackgroundSummary' ? summary : null;
+  saved.windowRef.addEventListener('toolknit-custom-background-change', event => changes.push(event.detail));
+  let reply;
+  const settings = {
+    root: settingsRoot,
+    windowRef: saved.windowRef,
+    isTauri: true,
+    tauriCorePromise: Promise.resolve({
+      invoke(command, args) {
+        assert.equal(command, 'get_custom_background_media_url');
+        assert.deepEqual(args, { path: original.path });
+        return new Promise(resolve => { reply = resolve; });
+      }
+    }),
+    showToast: message => toasts.push(message)
+  };
+  const runtime = createCustomBackgroundSettingsRuntime(settings);
+  await tick();
+  if (replaceWhileLoading) {
+    saved.values.set(CUSTOM_BACKGROUND_STORAGE_KEY, JSON.stringify(replacement));
+  }
+  reply(null);
+  await tick();
+  assert.deepEqual(toasts, [], 'a missing saved background should not show an import error');
+  if (replaceWhileLoading) {
+    assert.equal(runtime.getMetadata().path, replacement.path);
+    assert.deepEqual(changes, []);
+  } else {
+    assert.equal(runtime.getMetadata(), null);
+    assert.equal(summary.textContent, 'settings.customBackgroundEmptyHint');
+    assert.deepEqual(changes, [null]);
+    runtime.dispose();
+    const reloaded = createCustomBackgroundSettingsRuntime(settings);
+    await tick();
+    assert.deepEqual(changes, [null, null], 'the next startup should still use the theme background');
+    reloaded.dispose();
+  }
+  runtime.dispose();
+  saved.theme.dispose();
+}
 console.log('Appearance: 126 palette combinations, contrast, migration, previews, persistence, keyboard, stale transitions and independent wallpaper lifecycle passed.');

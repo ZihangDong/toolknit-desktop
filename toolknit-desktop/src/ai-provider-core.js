@@ -277,8 +277,8 @@ export function isPrivateHttpAiProviderUrl(value) {
   }
 }
 
-export function normalizeAiProviderConfig({ url, model, allowPrivateHttp = false }) {
-  if (typeof url !== 'string' || !url.trim() || typeof model !== 'string' || !model.trim()) {
+export function normalizeAiProviderUrl(url, allowPrivateHttp = false) {
+  if (typeof url !== 'string' || !url.trim()) {
     throw new AiProviderError('invalid_config');
   }
 
@@ -307,7 +307,12 @@ export function normalizeAiProviderConfig({ url, model, allowPrivateHttp = false
   if (pathname === '/' || pathname === '/v1') {
     endpoint.pathname = '/v1/chat/completions';
   }
-  return { url: endpoint.href, model: model.trim() };
+  return endpoint.href;
+}
+
+export function normalizeAiProviderConfig({ url, model, allowPrivateHttp = false }) {
+  if (typeof model !== 'string' || !model.trim()) throw new AiProviderError('invalid_config');
+  return { url: normalizeAiProviderUrl(url, allowPrivateHttp), model: model.trim() };
 }
 
 function nativeAiProviderError(error, request, diagnostics) {
@@ -334,6 +339,51 @@ async function waitForNativeAiProvider(request, signal) {
     signal.addEventListener('abort', abort, { once: true });
     request.then(resolve, reject).finally(() => signal.removeEventListener('abort', abort));
   });
+}
+
+export async function listAiProviderModels({ url, apiKey, allowPrivateHttp = false, signal, nativeRequestImpl }) {
+  const endpoint = new URL(normalizeAiProviderUrl(url, allowPrivateHttp));
+  const key = apiKey?.trim();
+  if (!key || key.length > 8192 || /[\u0000-\u001f\u007f-\u009f]/.test(key)) {
+    throw new AiProviderError('invalid_config');
+  }
+  endpoint.pathname = endpoint.pathname.replace(/\/+$/, '').replace(/\/chat\/completions$/, '') + '/models';
+  const timeout = AbortSignal.timeout(15000);
+  const requestSignal = signal ? AbortSignal.any([signal, timeout]) : timeout;
+  if (requestSignal.aborted) throw new AiProviderError('aborted');
+
+  let models;
+  try {
+    if (nativeRequestImpl) {
+      models = await waitForNativeAiProvider(
+        nativeRequestImpl({ url: endpoint.href, apiKey: key, allowPrivateHttp }),
+        requestSignal
+      );
+    } else {
+      if (isPrivateHttpAiProviderUrl(endpoint.href)) throw new AiProviderError('native_transport_unavailable');
+      const response = await fetch(endpoint, {
+        headers: { Authorization: `Bearer ${key}` },
+        redirect: 'error',
+        signal: requestSignal
+      });
+      if (!response.ok) throw new AiProviderError('http_error', response.status);
+      const text = await readBoundedResponseText(response, AI_PROVIDER_LIMITS.maxResponseBytes);
+      try { models = JSON.parse(text)?.data?.map(model => model?.id); } catch {
+        throw new AiProviderError('invalid_response');
+      }
+    }
+  } catch (error) {
+    if (signal?.aborted) throw new AiProviderError('aborted');
+    if (timeout.aborted) throw new AiProviderError('timeout');
+    if (error instanceof AiProviderError) throw error;
+    if (error instanceof ResponseSizeLimitError) throw new AiProviderError('response_too_large');
+    throw nativeAiProviderError(error);
+  }
+  if (!Array.isArray(models)) throw new AiProviderError('invalid_response');
+  const ids = models.filter(id => typeof id === 'string' && id === id.trim() && id.length > 0
+    && [...id].length <= 256 && !/[\u0000-\u001f\u007f-\u009f]/.test(id)
+    && id !== key && (key.length < 8 || !id.includes(key)));
+  return [...new Set(ids)];
 }
 
 /**

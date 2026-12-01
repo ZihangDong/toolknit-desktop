@@ -618,14 +618,17 @@ pub(super) async fn download_transcription_model(
         .unwrap_or("auto")
         .trim()
         .to_ascii_lowercase();
-    let candidates: Vec<&str> = match requested_source.as_str() {
+    let candidates = match requested_source.as_str() {
         "auto" | "auto-china" | "auto-official" | "official" | "china" | "7caiyun" => {
-            vec!["7caiyun"]
+            dependency_download::resource_candidates(&format!("models/whisper/{}", model.file_name))
         }
         _ => return Err("Unknown model download source".to_string()),
     };
     let mut last_error = None;
-    for candidate in candidates {
+    let mut candidates = candidates.into_iter();
+    let mut retry = None;
+    let mut checksum_retries = std::collections::HashSet::new();
+    while let Some((candidate, url)) = retry.take().or_else(|| candidates.next()) {
         if CANCEL_MODEL_DOWNLOAD.load(Ordering::SeqCst) {
             return Err("dependency-download:cancelled".to_string());
         }
@@ -641,7 +644,7 @@ pub(super) async fn download_transcription_model(
         let mut downloaded = resume_from;
         if !dependency_download::verified_partial(&partial, model.bytes, model.sha256).await? {
             resume_from = std::fs::metadata(&partial).map(|m| m.len()).unwrap_or(0);
-            let mut request = client.get(transcription_model_source(model, Some(candidate))?);
+            let mut request = client.get(&url);
             if resume_from > 0 {
                 request = request.header(reqwest::header::RANGE, format!("bytes={resume_from}-"));
             }
@@ -760,6 +763,7 @@ pub(super) async fn download_transcription_model(
         if actual_hash != model.sha256 {
             let _ = std::fs::remove_file(&partial);
             last_error = Some("dependency-download:verify".to_string());
+            if checksum_retries.insert(candidate) { retry = Some((candidate, url)); }
             continue;
         }
         if CANCEL_MODEL_DOWNLOAD.load(Ordering::SeqCst) {

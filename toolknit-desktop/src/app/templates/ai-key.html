@@ -21,19 +21,12 @@
             </div>
           </div>
           <div class="api-key-input-wrap">
-            <input type="password" class="api-key-input" id="apiKeyInput" placeholder="sk-..." autocomplete="off">
-            <button class="api-key-toggle" id="apiKeyToggle" type="button">
-              <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"></path><circle cx="12" cy="12" r="3"></circle></svg>
-            </button>
+            <input type="password" class="api-key-input" id="apiKeyInput" placeholder="sk-..." autocomplete="off" data-i18n-aria-label="apiKey.title" aria-label="AI 平台密钥">
           </div>
           <div class="api-key-custom-wrap" id="apiKeyCustomWrap" style="display:none;">
             <div class="api-key-custom-field">
-              <label class="api-key-label" data-i18n="apiKey.customUrl">API 地址</label>
+              <label class="api-key-label" for="apiKeyCustomUrl" data-i18n="apiKey.customUrl">API 地址</label>
               <input type="text" class="api-key-input" id="apiKeyCustomUrl" placeholder="https://api.example.com/v1/chat/completions" autocomplete="off">
-            </div>
-            <div class="api-key-custom-field">
-              <label class="api-key-label" data-i18n="apiKey.customModel">模型名称</label>
-              <input type="text" class="api-key-input" id="apiKeyCustomModel" placeholder="model-name" autocomplete="off">
             </div>
             <div class="settings-toggle-row api-key-private-http-row">
               <div class="settings-toggle-copy">
@@ -43,12 +36,35 @@
               <button class="settings-switch" id="apiKeyPrivateHttpSwitch" type="button" role="switch" aria-checked="false" data-i18n-aria-label="apiKey.allowPrivateHttp"><span></span></button>
             </div>
           </div>
+          <section class="api-key-model-section" aria-labelledby="apiKeyModelTitle">
+            <div class="api-key-model-header">
+              <h4 id="apiKeyModelTitle" data-i18n="apiKey.modelList">模型列表</h4>
+              <div class="api-key-model-actions">
+                <button class="api-key-btn api-key-btn-secondary" id="apiKeyFetchModels" type="button" data-i18n="apiKey.fetchModels">获取模型列表</button>
+                <button class="api-key-btn api-key-btn-secondary" id="apiKeyManualToggle" type="button" aria-expanded="false" aria-controls="apiKeyManualModelWrap" data-i18n="apiKey.addModelManually">手动添加</button>
+              </div>
+            </div>
+            <div class="api-key-model-entry" id="apiKeyManualModelWrap" hidden>
+              <label class="api-key-label" for="apiKeyCustomModel" data-i18n="apiKey.manualModelName">手动输入模型名称</label>
+              <div class="api-key-model-actions">
+                <input type="text" class="api-key-input" id="apiKeyCustomModel" placeholder="provider/model-name" autocomplete="off" spellcheck="false" maxlength="512">
+                <button class="api-key-btn api-key-btn-secondary" id="apiKeyAddModel" type="button" data-i18n="apiKey.addModel">添加</button>
+              </div>
+            </div>
+            <p class="api-key-hint" id="apiKeyModelEmpty" data-i18n="apiKey.fetchFirst">获取模型列表，或手动添加模型。</p>
+            <div class="api-key-model-columns" id="apiKeyModelColumns" aria-hidden="true" hidden>
+              <span data-i18n="apiKey.customModel">模型名称</span>
+              <span data-i18n="apiKey.defaultModel">默认</span>
+              <span></span>
+            </div>
+            <ul class="api-key-model-list" id="apiKeyModelList" aria-labelledby="apiKeyModelTitle" hidden></ul>
+          </section>
           <div class="api-key-hint" data-i18n="apiKey.hint">用于 AI 功能。密钥仅保存在本地，不会上传服务器。</div>
           <div class="api-key-actions">
             <button class="api-key-btn api-key-btn-secondary" id="apiKeyClear" data-i18n="apiKey.clear">清除</button>
             <button class="api-key-btn api-key-btn-primary" id="apiKeySave" data-i18n="apiKey.save">保存</button>
           </div>
-          <div class="api-key-status" id="apiKeyStatus"></div>
+          <div class="api-key-status" id="apiKeyStatus" role="status"></div>
         </div>
       </div>
     </div>

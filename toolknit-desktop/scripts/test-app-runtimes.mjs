@@ -180,7 +180,7 @@ for (const [linkKey, expectedUrl] of [
 }
 
 const aiElements = [
-  'settingsApiKey', 'apiKeyOverlay', 'apiKeyBack', 'apiKeyInput', 'apiKeyToggle',
+  'settingsApiKey', 'apiKeyOverlay', 'apiKeyBack', 'apiKeyInput',
   'apiKeySave', 'apiKeyClear', 'apiKeyStatus', 'apiKeyDropdown', 'apiKeyDropdownTrigger',
   'apiKeyDropdownMenu', 'apiKeyDropdownValue', 'apiKeyCustomWrap', 'apiKeyCustomUrl',
   'apiKeyCustomModel', 'apiKeyPrivateHttpSwitch', 'aiKeyRequiredOverlay',
@@ -498,9 +498,11 @@ const legalRoot = new FakeRoot(['legalOverlay', 'legalContentTitle', 'legalTopTa
 const legalSettings = new FakeElement('settingsOverlay');
 legalSettings.classList.add('visible');
 legalSettings.style.zIndex = '50000';
+const legalExternalUrls = [];
 const legalRuntime = createHelpCenterRuntime({
   root: legalRoot,
   settingsOverlay: legalSettings,
+  openExternalUrl: url => legalExternalUrls.push(url),
   getLegalContent: () => ({
     declaration: { title: '程序声明', html: '<p>Declaration</p>' },
     'usage-policy': { title: '使用规范', html: '<p>Policy</p>' }
@@ -513,6 +515,15 @@ assert.equal(legalRoot.getElementById('legalTopTag').textContent, 'ToolKnit Prog
 legalRuntime.showLegalSection('usage-policy');
 assert.equal(legalRoot.getElementById('legalTopTag').textContent, 'ToolKnit Usage Policy');
 assert.equal(legalRoot.getElementById('legalContentTitle').textContent, '使用规范');
+for (const url of ['https://github.com/ZihangDong', 'https://github.com/hqyx2025']) {
+  const click = new Event('click', { cancelable: true });
+  Object.defineProperty(click, 'target', { value: {
+    closest: selector => selector === 'a[data-legal-external][href]' ? { href: url } : null
+  } });
+  legalRoot.getElementById('legalContentBody').dispatchEvent(click);
+  assert.equal(click.defaultPrevented, true, 'developer links use the app external opener');
+  assert.equal(legalExternalUrls.at(-1), url);
+}
 await legalRuntime.closeLegalOverlay();
 legalRuntime.dispose();
 

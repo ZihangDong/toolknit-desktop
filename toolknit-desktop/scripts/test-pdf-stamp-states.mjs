@@ -33,7 +33,7 @@ async function fixture({ clean = false, variants } = {}) {
     page.node.set(N('Annots'), ctx.obj(omit ? [link] : [link, ctx.register(annotation)]));
   }
   if (variants) {
-    for (const mutate of variants) add('Draft', { mutate });
+    for (const mutate of variants) add('Draft', { mutate, omit: clean });
   } else {
     add('Draft', { omit: clean });
     add('Draft', { omit: clean, indirect: true });
@@ -66,8 +66,8 @@ const variants = [
   ({ states, ctx }) => states.set(N('Draft'), ctx.obj({})),
   ({ states }) => states.set(N('Draft'), PDFRef.of(9000)),
   ({ states, ctx }) => states.set(N('Draft'), ctx.register(ctx.flateStream('q Q'))),
-  ({ ap, ctx, draft }) => ap.set(N('R'), ctx.obj({ Draft: draft })),
-  ({ ap, ctx, draft }) => ap.set(N('D'), ctx.obj({ Draft: draft })),
+  ({ ap }) => ap.set(N('R'), PDFString.of('invalid')),
+  ({ ap, ctx }) => ap.set(N('D'), ctx.obj({ Draft: PDFRef.of(9000) })),
 ];
 const unsupported = await analyzeRemovalPdf(await fixture({ variants }));
 assert.deepEqual(unsupported.pages.map(page => page.candidates.map(item => item.kind)), variants.map(() => ['text']));
@@ -85,5 +85,20 @@ await qa.verifyPdfjsDifference(
   1,
 );
 const report = { stamps: targets.length, matched: ids.length, rejectedProfiles: variants.length, ...qa.report() };
+const alternates = [
+  ({ ap, draft }) => ap.set(N('R'), draft),
+  ({ ap, ctx, draft }) => ap.set(N('D'), ctx.obj({ Draft: draft })),
+  ({ ap, ctx, draft }) => { ap.set(N('R'), ctx.obj({ Draft: draft })); ap.set(N('D'), draft); },
+];
+const interactive = await fixture({ variants: alternates }), interactiveAnalysis = await analyzeRemovalPdf(interactive);
+const interactiveTargets = interactiveAnalysis.candidates.filter(item => item.kind === 'stamp');
+assert.equal(interactiveTargets.length, 3);
+assert.equal(exactRemovalMatches(interactiveTargets, interactiveTargets[0], removalPages('', 3)).length, 1);
+const interactiveOutput = await buildRemovalPdf(interactiveAnalysis, interactiveTargets.map(item => item.id));
+const interactiveFile = await qa.save('alternate-edited', interactiveOutput);
+await qa.verify(interactiveFile);
+await qa.compare(interactiveFile, await qa.save('alternate-reference', await fixture({ variants: alternates, clean: true })), 3, { allPdfjsPages: true });
+report.alternateAppearanceProfiles = 3;
+Object.assign(report, qa.report());
 await writeFile(path.join(qa.root, 'report.json'), JSON.stringify(report, null, 2));
 console.log(`PDF stamp states passed: ${report.stamps} stamps, ${report.matched} exact matches, ${report.rejectedProfiles} rejected profiles.`);

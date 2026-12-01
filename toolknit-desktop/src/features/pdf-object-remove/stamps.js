@@ -37,8 +37,7 @@ function stampDescriptor(annotation) {
   let normalRef = appearance.get(N('N')), normal = appearance.lookup(N('N'));
   let state = null;
   if (normal instanceof PDFDict) {
-    // Only use unambiguous, non-interactive normal states.
-    if (appearance.has(N('R')) || appearance.has(N('D'))) return null;
+    // The explicit state selects the static normal appearance.
     state = annotation.get(N('AS'));
     if (!(state instanceof PDFName)) return null;
     normalRef = normal.get(state);
@@ -46,6 +45,18 @@ function stampDescriptor(annotation) {
   }
   if (!(normalRef instanceof PDFRef) || !(normal instanceof PDFRawStream) ||
       normal.dict.get(N('Subtype')) !== N('Form')) return null;
+  const alternates = [];
+  for (const key of [N('R'), N('D')]) {
+    if (!appearance.has(key)) { alternates.push(null); continue; }
+    const raw = appearance.get(key), value = appearance.lookup(key);
+    const valid = ref => ref instanceof PDFRef && appearance.context.lookup(ref) instanceof PDFRawStream
+      && appearance.context.lookup(ref).dict.get(N('Subtype')) === N('Form');
+    if (valid(raw)) alternates.push(String(raw));
+    else if (value instanceof PDFDict && value.keys().length > 0 && value.keys().length <= 64
+      && value.entries().every(([, ref]) => valid(ref))) {
+      alternates.push(value.entries().map(([name, ref]) => [String(name), String(ref)]).sort(([a], [b]) => a.localeCompare(b)));
+    } else return null;
+  }
 
   // Match the same embedded appearance at the same position. Appearance and page
   // objects can be shared, so none of them are rewritten when a stamp is removed.
@@ -56,7 +67,7 @@ function stampDescriptor(annotation) {
   if ((annotation.has(N('Rotate')) && !(rotation instanceof PDFNumber)) ||
       (annotation.has(N('CA')) && !(opacity instanceof PDFNumber)) ||
       !Number.isFinite(angle) || !Number.isFinite(alpha) || alpha <= 0 || alpha > 1) return null;
-  return JSON.stringify(['stamp', String(normalRef), rect, flags, angle, alpha, state?.toString() ?? null]);
+  return JSON.stringify(['stamp', String(normalRef), rect, flags, angle, alpha, state?.toString() ?? null, alternates]);
 }
 
 function pairedPopupIndex(stamp, page, pageIndex, locations, incoming) {

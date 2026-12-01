@@ -52,12 +52,15 @@ fn native_shortcut_registration_and_folder_worker() {
         .any_thread()
         .manage(FolderState::default())
         .manage(LauncherState::default())
+        .manage(super::super::core_runtime::ScreenPickerShortcutState::default())
+        .manage(super::super::quick_screenshot::ScreenshotState::default())
         .plugin(tauri_plugin_global_shortcut::Builder::new().build())
         .setup(move |app| {
             let app = app.handle().clone();
             tauri::async_runtime::spawn(async move {
                 let result = exercise(&app).await;
                 shutdown(&app);
+                let _ = super::super::shortcuts::on_main_thread(&app, |app| super::super::shortcuts::set_enabled(app, false)).await;
                 let _ = launcher::dispatch(&app, json!({"action":"save","shortcut":null}));
                 if let Ok(folder) = app_folder(&app) {
                     let _ = std::fs::remove_dir_all(folder);
@@ -74,6 +77,68 @@ fn native_shortcut_registration_and_folder_worker() {
 }
 
 async fn exercise(app: &tauri::AppHandle) -> Result<(), String> {
+    use windows::Win32::Foundation::HWND;
+    use windows::Win32::UI::Input::KeyboardAndMouse::{
+        RegisterHotKey, UnregisterHotKey, MOD_ALT, MOD_CONTROL, MOD_SHIFT, VK_F10,
+    };
+    let settings_dir = app_folder(app)?.join("isolated-settings");
+    std::fs::create_dir_all(&settings_dir).map_err(|error| error.to_string())?;
+    super::super::core_runtime::TEST_TOOLKNIT_APP_DATA_DIR
+        .set(settings_dir.clone()).map_err(|_| "Isolated settings directory already set")?;
+    let screenshot = "Ctrl+Alt+Shift+F7";
+    let picker = "Ctrl+Alt+Shift+F8";
+    std::fs::write(settings_dir.join("quick-screenshot.json"), json!({"shortcut":screenshot,"history":false}).to_string())
+        .map_err(|error| error.to_string())?;
+    std::fs::write(settings_dir.join("screen-picker-shortcut.json"), json!({"shortcut":picker}).to_string())
+        .map_err(|error| error.to_string())?;
+    let occupied = "Ctrl+Alt+Shift+F10";
+    let modifiers = MOD_CONTROL | MOD_ALT | MOD_SHIFT;
+    unsafe { RegisterHotKey(HWND(0), 42, modifiers, u32::from(VK_F10.0)) }
+        .map_err(|error| error.to_string())?;
+    let conflict = super::super::shortcuts::probe(app, occupied);
+    let saved = launcher::dispatch(
+        app,
+        json!({"action":"save","shortcut":occupied,"allowConflict":true}),
+    );
+    unsafe { UnregisterHotKey(HWND(0), 42) }.map_err(|error| error.to_string())?;
+    let saved = saved?;
+    if conflict.err().as_deref() != Some("shortcut:in-use")
+        || saved["shortcut"] != occupied
+        || !saved["registered"].is_null()
+        || saved["error"] != "shortcut:in-use"
+    {
+        return Err("An occupied Windows shortcut was not detected and saved as inactive".into());
+    }
+    let retried = launcher::dispatch(
+        app,
+        json!({"action":"save","shortcut":occupied,"allowConflict":true}),
+    )?;
+    if retried["registered"] != occupied || !retried["error"].is_null() {
+        return Err("Saved shortcut did not register after conflict was released".into());
+    }
+    println!("Windows conflict check, save while occupied, and re-registration passed.");
+    super::super::shortcuts::on_main_thread(app, move |app| {
+        super::super::quick_screenshot::initialize(app);
+        super::super::core_runtime::initialize_screen_picker_shortcut(app);
+        let keys = [occupied, screenshot, picker];
+        let system = app.global_shortcut();
+        if !keys.iter().all(|key| system.is_registered(*key)) {
+            return Err("Expected all three global shortcuts to register".into());
+        }
+        super::super::shortcuts::set_enabled(app, false)?;
+        if super::super::shortcuts::enabled() || keys.iter().any(|key| system.is_registered(*key)) {
+            return Err("Global switch did not release all system shortcuts".into());
+        }
+        for key in keys {
+            super::super::shortcuts::probe(app, key)?;
+        }
+        super::super::shortcuts::set_enabled(app, true)?;
+        if !keys.iter().all(|key| system.is_registered(*key)) {
+            return Err("Global switch did not restore saved shortcuts".into());
+        }
+        Ok(())
+    }).await?;
+    println!("Global switch released all three Windows shortcuts and restored the saved bindings.");
     let status = launcher::dispatch(
         app,
         json!({"action":"save","shortcut":"Ctrl+Alt+Shift+F11"}),

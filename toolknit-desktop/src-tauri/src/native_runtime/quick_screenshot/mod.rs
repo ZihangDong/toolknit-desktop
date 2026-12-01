@@ -188,7 +188,9 @@ fn window_builder<'a>(
         .path()
         .app_config_dir()
         .map_err(|_| "screenshot:window-failed")?
-        .join(format!("{label}-webview"));
+        // Each data directory starts another WebView2 browser process group.
+        // Screenshot roles use the same origin and keep their state in Rust.
+        .join("screenshot-webview");
     Ok(WebviewWindowBuilder::new(
         app,
         label,
@@ -246,6 +248,9 @@ pub(crate) fn register_shortcut(app: &tauri::AppHandle, value: Option<&str>) -> 
         return Ok(());
     }
     if let Some(value) = value {
+        if let Ok(key) = value.parse::<Shortcut>() {
+            super::shortcuts::require_registrable(key)?;
+        }
         validate_shortcut(value)?;
         if app.global_shortcut().is_registered(value) {
             return Err("screenshot:shortcut-conflict".into());
@@ -278,9 +283,43 @@ pub(crate) fn register_shortcut(app: &tauri::AppHandle, value: Option<&str>) -> 
     inner.shortcut_error = None;
     Ok(())
 }
+
+fn save_shortcut(app: &tauri::AppHandle, shortcut: Option<String>) -> Result<serde_json::Value, String> {
+    let old = preferences();
+    let mut next = old.clone();
+    next.shortcut = shortcut;
+    if let Some(key) = next.shortcut.as_deref() {
+        super::shortcuts::validate(key)?;
+    }
+    let enabled = super::shortcuts::enabled();
+    let registration = if enabled {
+        register_shortcut(app, next.shortcut.as_deref())
+    } else {
+        next.shortcut.as_deref().map_or(Ok(()), |key| super::shortcuts::probe(app, key))
+    };
+    let warning = match registration {
+        Err(error) if matches!(error.as_str(), "screenshot:shortcut-conflict" | "shortcut:in-use" | "shortcut:input-method") => {
+            register_shortcut(app, None)?;
+            Some(error)
+        }
+        other => { other?; None }
+    };
+    if let Err(error) = store_preferences(&next) {
+        if enabled {
+            let _ = register_shortcut(app, old.shortcut.as_deref());
+        }
+        return Err(error);
+    }
+    let state = app.state::<ScreenshotState>();
+    lock(&state.inner).shortcut_error = warning;
+    let _ = app.emit_to("main", "screenshot-preferences-changed", ());
+    let result = preference_status(&next, &lock(&state.inner));
+    Ok(result)
+}
 pub(crate) fn initialize(app: &tauri::AppHandle) {
     let p = preferences();
-    if let Err(e) = register_shortcut(app, p.shortcut.as_deref()) {
+    let value = if super::shortcuts::enabled() { p.shortcut.as_deref() } else { None };
+    if let Err(e) = register_shortcut(app, value) {
         lock(&app.state::<ScreenshotState>().inner).shortcut_error = Some(e);
     }
     // The main renderer supplies theme/language context before restoring the shelf.
@@ -851,6 +890,11 @@ pub(crate) async fn quick_screenshot(
             let inner = lock(&state.inner);
             Ok(preference_status(&p, &inner))
         }
+        "set-shortcut" if main => {
+            let _transition = state.history_transition.lock().await;
+            let shortcut = request["shortcut"].as_str().map(str::trim).filter(|key| !key.is_empty()).map(str::to_owned);
+            super::shortcuts::on_main_thread(&app, move |app| save_shortcut(app, shortcut)).await
+        }
         "configure" if main => {
             history_menu::dismiss(&app, false);
             let _transition = state.history_transition.lock().await;
@@ -863,10 +907,12 @@ pub(crate) async fn quick_screenshot(
                 &old,
                 &p,
                 request["updateShortcut"].as_bool().unwrap_or(false),
-                |value| register_shortcut(&app, value),
+                |value| if super::shortcuts::enabled() { register_shortcut(&app, value) } else {
+                    value.map_or(Ok(()), |key| super::shortcuts::probe(&app, key))
+                },
             )?;
             if let Err(e) = store_preferences(&p) {
-                if shortcut_applied {
+                if shortcut_applied && super::shortcuts::enabled() {
                     let _ = register_shortcut(&app, old.shortcut.as_deref());
                 }
                 return Err(e);
@@ -882,7 +928,7 @@ pub(crate) async fn quick_screenshot(
             if let Err(e) = updated {
                 state.history_hidden.store(old_hidden, Ordering::Release);
                 let _ = store_preferences(&old);
-                if shortcut_applied {
+                if shortcut_applied && super::shortcuts::enabled() {
                     let _ = register_shortcut(&app, old.shortcut.as_deref());
                 }
                 if !old.history {

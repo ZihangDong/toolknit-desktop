@@ -1,4 +1,12 @@
+#[cfg(test)]
+pub(crate) static TEST_TOOLKNIT_APP_DATA_DIR: std::sync::OnceLock<std::path::PathBuf> =
+    std::sync::OnceLock::new();
+
 pub(crate) fn toolknit_app_data_dir() -> Result<std::path::PathBuf, String> {
+    #[cfg(test)]
+    if let Some(path) = TEST_TOOLKNIT_APP_DATA_DIR.get() {
+        return Ok(path.clone());
+    }
     Ok(dirs::data_dir()
         .ok_or("Cannot find AppData folder")?
         .join("ToolKnit"))

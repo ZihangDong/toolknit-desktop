@@ -8,7 +8,7 @@ import { REMOVE_LIMITS,removeError,validateRemoveFile,removeOutputName,removalPa
 import { createRemovalWorker } from './worker-client.js';
 import { openRemovalDocument,renderRemovalPage,releaseRemovalDocument,copyRemovalCanvas,removalDifference } from './preview.js';
 
-export function createPdfObjectRemoveController({overlay,isTauri=false,invokeNative,chooseFile,getOutputDir,center=taskCenter,refreshIcons=()=>{}}={}){
+export function createPdfObjectRemoveController({overlay,isTauri=false,invokeNative,chooseFile,getOutputDir,center=taskCenter,openLazyTool,refreshIcons=()=>{}}={}){
  const scope=createLifecycleScope(),q=id=>overlay.querySelector(`#pdfRemove${id}`),tr=(key,params)=>t(`home.pdfObjectRemove.${key}`,params),processor=createRemovalWorker();
  const invoke=async(...args)=>(invokeNative||(await tauriCorePromise).invoke)(...args);
  let owner=null,operation=null,source=null,analysis=null,sourcePdf=null,resultPdf=null,resultBytes=null,resultMode='',previewKey='',pageIndex=0,focusId=null,selected=new Set(),history=removalHistory(),difference=null,output='',notice=null,disposed=false;
@@ -39,6 +39,7 @@ export function createPdfObjectRemoveController({overlay,isTauri=false,invokeNat
   q('Before').hidden=!loaded;q('Selection').textContent=tr('selectionCount',{count:selected.size});
   try{const ids=matchIds();q('MatchCount').textContent=tr('matchCount',{count:ids.length});q('Match').disabled=busy||!ids.length;}catch{q('MatchCount').textContent=tr('error.range');q('Match').disabled=true;}
   q('Zoom').disabled=busy||!loaded;applyZoom();
+  q('ScanRepair').disabled=busy||!loaded||analysis?.pageCount>20||typeof openLazyTool!=='function';
  }
  function applyZoom(){const value=q('Zoom').value;for(const id of ['Before','After']){const canvas=q(id);canvas.style.width=value==='fit'?'100%':`${canvas.width*Number(value)}px`;}q('Before').parentElement.style.width=value==='fit'?'100%':`${q('Before').width*Number(value)}px`;}
  function options(){
@@ -90,6 +91,13 @@ export function createPdfObjectRemoveController({overlay,isTauri=false,invokeNat
  function reset(){if(operation)return;const previous=sourcePdf;sourcePdf=null;void releaseRemovalDocument(previous);invalidate();processor.dispose();source=null;analysis=null;selected=new Set();history=removalHistory();pageIndex=0;focusId=null;q('Before').width=q('Before').height=1;q('After').width=q('After').height=1;q('Range').value='';notice=null;options();renderNotice();}
  function translate(){overlay.querySelectorAll('[data-i18n]').forEach(element=>element.textContent=t(element.dataset.i18n));q('Range').placeholder=tr('rangePlaceholder');options();modeLabel();showDifference();renderNotice();}
  for(const [id,fn]of[['Pick',pick],['Inspect',()=>preview('inspect')],['Preview',()=>preview('changes')],['Export',save],['Cancel',()=>cancel()]])scope.event(q(id),'click',()=>{void Promise.resolve().then(fn).catch(report);});
+ scope.event(q('ScanRepair'),'click',()=>{void(async()=>{
+  if(!source||operation||!owner||typeof openLazyTool!=='function')return;
+  const file=new File([source.bytes],source.name,{type:'application/pdf'});
+  const instance=await openLazyTool('ocr-editor');
+  const editor=instance?.raw||instance;
+  if(editor?.importFile)await editor.importFile(file);
+ })().catch(report);});
  scope.event(q('Mark'),'click',()=>{const item=focus();if(!item||operation)return;selected.has(item.id)?selected.delete(item.id):selected.add(item.id);remember();});
  scope.event(q('Match'),'click',()=>{if(operation)return;try{for(const id of matchIds())selected.add(id);remember();}catch(error){report(error);}});
  for(const [id,method]of[['Undo','undo'],['Redo','redo']])scope.event(q(id),'click',()=>{if(operation)return;selected=history[method]();invalidate();options();setNotice(method);});

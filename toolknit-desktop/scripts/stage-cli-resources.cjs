@@ -9,11 +9,12 @@ const whisperLegalSource = path.join(root, 'src-tauri', 'resources', 'whisper');
 const whisperDestination = path.join(root, 'cli', 'vendor', 'whisper');
 const whisperFiles = [
   'whisper-cli.exe', 'whisper.dll', 'ggml.dll', 'ggml-base.dll',
+  'msvcp140.dll', 'vcruntime140.dll', 'vcruntime140_1.dll', 'vcomp140.dll',
   'ggml-cpu-alderlake.dll', 'ggml-cpu-cannonlake.dll', 'ggml-cpu-cascadelake.dll',
   'ggml-cpu-haswell.dll', 'ggml-cpu-icelake.dll', 'ggml-cpu-sandybridge.dll',
   'ggml-cpu-skylakex.dll', 'ggml-cpu-sse42.dll', 'ggml-cpu-x64.dll'
 ];
-const whisperLegalFiles = ['LICENSE.txt', 'NOTICE.txt'];
+const whisperLegalFiles = ['LICENSE.txt', 'NOTICE.txt', 'RUNTIME-NOTICE.txt', 'msvc-runtime.json'];
 const coreSource = path.join(root, 'src');
 const coreDestination = path.join(root, 'cli', 'lib', 'core');
 const sharedSource = path.join(root, 'shared');

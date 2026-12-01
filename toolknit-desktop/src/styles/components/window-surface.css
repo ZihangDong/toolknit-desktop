@@ -166,11 +166,10 @@ body.window-is-maximized .app.is-v2-home {
 .settings-overlay.v2-settings .settings-v2-poster-meta div { display: flex; justify-content: space-between; align-items: center; gap: 16px; color: rgba(255, 255, 255, 0.42); font-size: 11px; letter-spacing: 0.08em; text-transform: uppercase; }
 .settings-overlay.v2-settings .settings-v2-poster-meta strong { color: rgba(255, 255, 255, 0.86); font-family: var(--tk-font-display-en), var(--tk-font-display-cn), "Segoe UI Symbol", sans-serif; font-size: 13px; letter-spacing: 0.04em; }
 .settings-overlay.v2-settings .settings-v2-poster-list { display: grid; gap: 10px; margin-top: 22px; }
-.settings-overlay.v2-settings .settings-v2-poster-list span { width: fit-content; display: inline-flex; align-items: center; gap: 8px; padding: 8px 12px; border: 1px solid rgba(255, 255, 255, 0.08); border-radius: 999px; color: #d5d5d0; background: rgba(255, 255, 255, 0.025); font-size: 13px; }
+.settings-overlay.v2-settings .settings-v2-poster-list button { width: fit-content; display: inline-flex; align-items: center; gap: 8px; padding: 8px 12px; border: 1px solid rgba(255, 255, 255, 0.08); border-radius: 999px; color: #d5d5d0; background: rgba(255, 255, 255, 0.025); font: inherit; font-size: 13px; text-align: start; cursor: pointer; }
 .settings-overlay.v2-settings .settings-v2-poster-list svg { width: 14px; height: 14px; }
 
 .settings-overlay.v2-settings :is(
-  .settings-v2-poster-list span,
   .settings-v2-choice,
   .settings-v2-btn,
   .settings-v2-link-card,
@@ -189,7 +188,7 @@ body.window-is-maximized .app.is-v2-home {
 .settings-overlay.v2-settings .settings-v2-card.span-12 { grid-column: span 12; }
 .settings-overlay.v2-settings .settings-v2-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 14px; margin-bottom: 18px; }
 .settings-overlay.v2-settings .settings-v2-index { display: inline-flex; align-items: center; gap: 8px; }
-.settings-overlay.v2-settings .settings-v2-head h2 { margin: 7px 0 0; color: var(--ink); font-family: var(--tk-font-display-cn), "PingFang SC", "Microsoft YaHei", sans-serif; font-size: 24px; font-weight: 400; line-height: 1.08; }
+.settings-overlay.v2-settings .settings-v2-head h3 { margin: 0; color: var(--ink); font-family: var(--tk-font-display-cn), "PingFang SC", "Microsoft YaHei", sans-serif; font-size: 20px; font-weight: 400; line-height: 1.4; }
 .settings-overlay.v2-settings .settings-v2-row { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; margin-top: 14px; }
 .settings-overlay.v2-settings .settings-v2-path { flex: 1 1 220px; min-width: 0; padding: 12px 14px; border: 1px solid rgba(255, 255, 255, 0.08); border-radius: 14px; color: var(--ink); background: rgba(255, 255, 255, 0.03); font-size: 13px; line-height: 1.6; overflow-wrap: anywhere; }
 .settings-overlay.v2-settings .settings-v2-btn { min-height: 38px; display: inline-flex; align-items: center; justify-content: center; gap: 8px; padding: 0 14px; border: 1px solid rgba(255, 255, 255, 0.11); border-radius: 12px; color: var(--ink); background: rgba(255, 255, 255, 0.03); font: inherit; cursor: pointer; transition: transform 150ms ease, background 150ms ease, border-color 150ms ease; }

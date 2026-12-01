@@ -1,6 +1,7 @@
 import { getLang,onLangChange } from '../../i18n.js';
 import { tauriCorePromise,tauriEventPromise } from '../../platform/tauri-runtime.js';
 import { createModalSession } from '../../app/modal-runtime.js';
+import { GLOBAL_SHORTCUTS, matchesShortcut } from '../../app/shortcuts.js';
 import { copy,applyCopy } from './copy.js';
 import { element } from './ui.js';
 import { rankLauncherTools,toolsForFilename } from './launcher-core.js';
@@ -9,7 +10,7 @@ let singleton;
 export function createQuickLauncher({ isTauri=false,openTool,getActivePage,notify=()=>{} }={}){
   if(singleton)return singleton;
   const root=element('div',undefined,'quick-launcher-overlay');root.id='quickLauncherOverlay';root.inert=true;root.setAttribute('aria-hidden','true');
-  root.innerHTML=`<section class="quick-launcher" role="dialog" aria-modal="true" aria-labelledby="quickLauncherTitle"><h1 id="quickLauncherTitle" data-wb-copy="launcher"></h1><input data-launcher-query data-wb-placeholder="launcherPlaceholder" aria-label="Search tools" autocomplete="off" spellcheck="false"><p data-wb-copy="launcherHint"></p><p data-launcher-kind></p><div class="quick-launcher-results" data-launcher-results></div><p data-wb-copy="pasteHint"></p><details><summary data-wb-copy="shortcut"></summary><p data-wb-copy="shortcutHint"></p><div class="wb-toolbar"><input data-launcher-shortcut aria-label="Global shortcut" value="Ctrl+Shift+Space"><button type="button" data-launcher-save data-wb-copy="saveShortcut"></button><button type="button" data-launcher-disable data-wb-copy="disableShortcut"></button></div><p data-launcher-status role="status"></p></details></section>`;
+  root.innerHTML=`<section class="quick-launcher" role="dialog" aria-modal="true" aria-labelledby="quickLauncherTitle"><h1 id="quickLauncherTitle" data-wb-copy="launcher"></h1><input data-launcher-query data-wb-placeholder="launcherPlaceholder" aria-label="Search tools" autocomplete="off" spellcheck="false"><p data-wb-copy="launcherHint"></p><p data-launcher-kind></p><div class="quick-launcher-results" data-launcher-results></div><p data-wb-copy="pasteHint"></p><details><summary data-wb-copy="shortcut"></summary><p data-wb-copy="shortcutHint"></p><div class="wb-toolbar"><input data-launcher-shortcut aria-label="Global shortcut" value="${GLOBAL_SHORTCUTS.launcher}"><button type="button" data-launcher-save data-wb-copy="saveShortcut"></button><button type="button" data-launcher-disable data-wb-copy="disableShortcut"></button></div><p data-launcher-status role="status"></p></details></section>`;
   document.body.append(root);
   const q=selector=>root.querySelector(selector),tr=key=>copy(key,getLang()),events=new AbortController();
   const invoke=(command,args)=>tauriCorePromise.then(api=>api.invoke(command,args));
@@ -45,10 +46,15 @@ export function createQuickLauncher({ isTauri=false,openTool,getActivePage,notif
   root.addEventListener('click',event=>{if(event.target===root)close();},{signal:events.signal});
   root.addEventListener('dragover',event=>event.preventDefault(),{signal:events.signal});root.addEventListener('drop',event=>{event.preventDefault();const file=event.dataTransfer.files[0];if(file){q('[data-launcher-query]').value=file.name;selected=0;render();}},{signal:events.signal});
   q('[data-launcher-query]').addEventListener('paste',event=>{const file=event.clipboardData?.files?.[0];if(file){event.preventDefault();q('[data-launcher-query]').value=file.name;selected=0;render();}},{signal:events.signal});
-  document.addEventListener('keydown',event=>{if((event.ctrlKey||event.metaKey)&&event.key.toLowerCase()==='k'&&!event.altKey){event.preventDefault();open();}},{signal:events.signal});
-  async function configure(shortcut){try{const status=await invoke('launcher_settings',{request:{action:'save',shortcut}});q('[data-launcher-shortcut]').value=status.shortcut||'';q('[data-launcher-status]').textContent=status.error||(getLang()==='zh'?'快捷键设置已保存。':'Shortcut saved.');}catch(error){q('[data-launcher-status]').textContent=error.message||error;}}
+  document.addEventListener('keydown',event=>{
+    if(!matchesShortcut(event,'openLauncher'))return;
+    if(!event.ctrlKey&&!event.altKey&&!event.metaKey&&event.target?.closest?.('input,textarea,select,[contenteditable="true"]'))return;
+    event.preventDefault();open();
+  },{signal:events.signal});
+  const conflictCopy = () => getLang()==='zh'?'已保存。快捷键可能冲突，建议换键。':'Saved. The shortcut may conflict. Try a different key.';
+  async function configure(shortcut){try{const status=await invoke('launcher_settings',{request:{action:'save',shortcut,allowConflict:true}});q('[data-launcher-shortcut]').value=status.shortcut||'';q('[data-launcher-status]').textContent=status.error?conflictCopy():(getLang()==='zh'?'快捷键设置已保存。':'Shortcut saved.');}catch(error){q('[data-launcher-status]').textContent=error.message||error;}}
   q('[data-launcher-save]').addEventListener('click',()=>void configure(q('[data-launcher-shortcut]').value),{signal:events.signal});q('[data-launcher-disable]').addEventListener('click',()=>void configure(null),{signal:events.signal});
-  if(isTauri){void tauriEventPromise.then(api=>api.listen('toolknit-launcher-open',open)).then(fn=>{unlisten=fn;return invoke('launcher_settings',{request:{action:'status'}});}).then(status=>{q('[data-launcher-shortcut]').value=status.shortcut||'';q('[data-launcher-status]').textContent=status.error||'';if(status.pending)open();}).catch(error=>{q('[data-launcher-status]').textContent=error.message||error;});}
+  if(isTauri){void tauriEventPromise.then(api=>api.listen('toolknit-launcher-open',open)).then(fn=>{unlisten=fn;return invoke('launcher_settings',{request:{action:'status'}});}).then(status=>{q('[data-launcher-shortcut]').value=status.shortcut||'';q('[data-launcher-status]').textContent=status.error?conflictCopy():'';if(status.pending)open();}).catch(error=>{q('[data-launcher-status]').textContent=error.message||error;});}
   else{q('[data-launcher-save]').disabled=true;q('[data-launcher-disable]').disabled=true;q('[data-launcher-shortcut]').disabled=true;}
   const unsubscribe=onLangChange(()=>{applyCopy(root,getLang());if(root.classList.contains('visible'))render();});applyCopy(root,getLang());
   singleton={open,close,dispose(){close();events.abort();unlisten?.();unsubscribe();root.remove();singleton=null;}};

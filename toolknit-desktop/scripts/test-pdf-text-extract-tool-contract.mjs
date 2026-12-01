@@ -82,8 +82,9 @@ assert.match(core, /source-page:/);
 assert.match(core, /no-text-layer/);
 assert.doesNotMatch(core, /document|window|@tauri-apps/);
 
-assert.match(styles, /html:root\[data-theme\] \.pdf-text-extract-v2/);
-assert.match(styles, /html:root\[data-theme\] \.pdf-text-extract-v2\s*\{[^}]*--pdf-text-surface:\s*var\(--tk-on-accent\)/);
+const themedSurface = styles.match(/html:root\[data-theme\] \.pdf-text-extract-v2\s*\{([^}]+)\}/)?.[1] ?? '';
+assert.match(themedSurface, /--pdf-text-surface:\s*var\(--tk-on-accent\);/);
+assert.match(themedSurface, /--pdf-text-surface-raised:\s*var\(--tk-on-accent\);/);
 assert.match(styles, /@media \(max-height: 520px\)/);
 assert.match(styles, /@media \(max-width: 980px\)/);
 

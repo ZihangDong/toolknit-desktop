@@ -1,9 +1,12 @@
-import { EDIT_FONTS, OCR_EDIT_LIMITS, editError, rotatedSize } from './core.js';
+import { editCanvasFont, OCR_EDIT_LIMITS, editError, paintRegions, rotatedSize } from './core.js';
+import { repairedRegion } from './repair.js';
 export async function ensureEditFonts() {
   if (!document.fonts) return;
   try {
-    const faces = await document.fonts.load('16px "ToolKnit OCR Sans"');
-    if (!faces.length || faces.some(face => face.status !== 'loaded') || !document.fonts.check('16px "ToolKnit OCR Sans"')) throw editError('font');
+    const fonts = [400, 700].map(weight => `${weight} 16px "ToolKnit OCR Sans"`);
+    const groups = await Promise.all(fonts.map(font => document.fonts.load(font)));
+    if (groups.some((faces, index) => !faces.length || faces.some(face => face.status !== 'loaded') ||
+      !document.fonts.check(fonts[index]))) throw editError('font');
   } catch { throw editError('font'); }
 }
 function linesFor(context, text, maxWidth) {
@@ -19,7 +22,20 @@ function linesFor(context, text, maxWidth) {
   return lines;
 }
 export function layoutRegion(context, region) {
-  context.font = `${region.size}px ${EDIT_FONTS[region.font]}`;
+  context.font = editCanvasFont(region.font, region.size, region.bold);
+  if (region.direction === 'vertical') {
+    const lineHeight = region.size * 1.2, rows = Math.max(1, Math.floor(region.height / lineHeight));
+    const columns = [];
+    for (const paragraph of region.text.replace(/\r\n?/g, '\n').split('\n')) {
+      const chars = Array.from(paragraph);
+      if (!chars.length) columns.push([]);
+      for (let i = 0; i < chars.length; i += rows) columns.push(chars.slice(i, i + rows));
+    }
+    const textWidth = columns.length * lineHeight, textHeight = Math.max(0, ...columns.map(column => column.length)) * lineHeight;
+    const radians = region.angle * Math.PI / 180, cos = Math.abs(Math.cos(radians)), sin = Math.abs(Math.sin(radians));
+    const glyphs = columns.flatMap((column, index) => column.map((text, row) => ({ text, x: textWidth - (index + 1) * lineHeight + (lineHeight - context.measureText(text).width) / 2, y: row * lineHeight })));
+    return { lines: [], glyphs, lineHeight, textWidth, textHeight, overflow: !!region.text && (textWidth * cos + textHeight * sin > region.width + .5 || textWidth * sin + textHeight * cos > region.height + .5) };
+  }
   const lines = linesFor(context, region.text, region.width), lineHeight = region.size * 1.2;
   const textWidth = Math.max(0,...lines.map(line => context.measureText(line).width)), textHeight = region.text ? lines.length * lineHeight : 0;
   const radians = region.angle * Math.PI / 180, cos = Math.abs(Math.cos(radians)), sin = Math.abs(Math.sin(radians));
@@ -43,13 +59,40 @@ export function renderEditedPage(page, { original = false, makeCanvas = () => do
   else if (page.rotation === 180) { context.translate(width,height); context.rotate(Math.PI); }
   else if (page.rotation === 270) { context.translate(0,height); context.rotate(-Math.PI / 2); }
   context.drawImage(page.source,0,0);
-  if (!original) for (const region of page.regions.filter(region => region.edited)) {
-    // Erase the full original rectangle before clipping / rotating replacement glyphs.
-    context.fillStyle = region.background; context.fillRect(region.x,region.y,region.width,region.height);
+  let repairPixels = 0;
+  function repairBackground(region) {
+    repairPixels += Math.ceil(region.width + 1) * Math.ceil(region.height + 1);
+    if (repairPixels > OCR_EDIT_LIMITS.pagePixels) throw editError('repair-size');
+    const repair = repairedRegion(page.source, region, makeCanvas);
+    context.save(); context.beginPath(); context.rect(region.x, region.y, region.width, region.height); context.clip();
+    context.drawImage(repair.canvas, repair.x, repair.y); context.restore();
+    repair.canvas.width = repair.canvas.height = 1;
+    return repair;
+  }
+  if (!original) for (const region of paintRegions(page.regions).filter(region => region.edited)) {
+    let repair;
+    if (region.repair === 'preserve' && region.sourceAreas) {
+      for (const area of region.sourceAreas) {
+        const x = Math.max(region.x, area.x), y = Math.max(region.y, area.y);
+        const width = Math.min(region.x + region.width, area.x + area.width) - x;
+        const height = Math.min(region.y + region.height, area.y + area.height) - y;
+        if (width > 0 && height > 0) repairBackground({ ...area, x, y, width, height, repair:'preserve' });
+      }
+    } else if (region.repair !== 'preserve' || (region.eraseOriginal ?? Boolean(region.original))) {
+      if ((region.repair && region.repair !== 'solid') || region.protect) {
+        repair = repairBackground(region);
+      } else { context.fillStyle = region.background; context.fillRect(region.x,region.y,region.width,region.height); }
+    }
     context.save(); context.beginPath(); context.rect(region.x,region.y,region.width,region.height); context.clip();
     context.translate(region.x + region.width / 2,region.y + region.height / 2); context.rotate(region.angle * Math.PI / 180);
     const layout = replacementLayout(context, region); context.fillStyle = region.foreground; context.textBaseline = 'top';
+    layout.glyphs?.forEach(glyph => context.fillText(glyph.text, layout.x + glyph.x, layout.y + glyph.y));
     layout.lines.forEach((line, i) => context.fillText(line, layout.x, layout.y + i * layout.lineHeight)); context.restore();
+    if (repair?.mask) {
+      context.save(); context.beginPath(); context.rect(region.x, region.y, region.width, region.height); context.clip();
+      context.drawImage(repair.mask, repair.x, repair.y); context.restore();
+      repair.mask.width = repair.mask.height = 1;
+    }
   }
   context.restore(); return canvas;
 }

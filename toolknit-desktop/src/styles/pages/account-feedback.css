@@ -64,36 +64,28 @@
         color: rgba(255, 255, 255, 0.3);
       }
 
-      .api-key-input::-webkit-credentials-auto-fill-button,
-      .api-key-input::-webkit-caps-lock-indicator,
-      .api-key-input::-webkit-reveal-password-button,
-      .api-key-input::-ms-reveal,
-      .api-key-input::-ms-clear {
+      .api-key-input[type="password"] {
+        padding-right: 16px;
+      }
+
+      .api-key-input::-webkit-credentials-auto-fill-button {
         display: none !important;
       }
 
-      .api-key-toggle {
-        position: absolute;
-        right: 12px;
-        top: 50%;
-        transform: translateY(-50%);
-        background: none;
-        border: none;
-        color: rgba(255, 255, 255, 0.4);
-        cursor: pointer;
-        padding: 4px;
-        display: flex;
-        align-items: center;
-        justify-content: center;
+      .api-key-input::-webkit-caps-lock-indicator {
+        display: none !important;
       }
 
-      .api-key-toggle:hover {
-        color: rgba(255, 255, 255, 0.8);
+      .api-key-input::-webkit-reveal-password-button {
+        display: none !important;
       }
 
-      .api-key-toggle svg {
-        width: 18px;
-        height: 18px;
+      .api-key-input::-ms-reveal {
+        display: none !important;
+      }
+
+      .api-key-input::-ms-clear {
+        display: none !important;
       }
 
       .api-key-hint {
@@ -225,6 +217,100 @@
         margin-top: 20px;
       }
 
+      .api-key-model-section {
+        margin-top: 20px;
+      }
+
+      .api-key-model-header,
+      .api-key-model-actions {
+        display: flex;
+        flex-wrap: wrap;
+        align-items: center;
+        gap: 8px;
+      }
+
+      .api-key-model-header {
+        justify-content: space-between;
+        margin-bottom: 8px;
+      }
+
+      .api-key-model-header h4 {
+        margin: 0;
+        font-size: 14px;
+      }
+
+      .api-key-model-actions .api-key-btn {
+        padding: 8px 14px;
+      }
+
+      .api-key-model-entry {
+        margin: 12px 0;
+      }
+
+      .api-key-model-entry .api-key-input {
+        flex: 1 1 160px;
+        min-width: 0;
+        padding-right: 16px;
+      }
+
+      .api-key-model-columns,
+      .api-key-model-row {
+        display: grid;
+        grid-template-columns: minmax(0, 1fr) minmax(42px, max-content) minmax(64px, max-content);
+        align-items: center;
+        gap: 8px;
+        padding: 4px 8px 4px 12px;
+      }
+
+      .api-key-model-columns {
+        color: var(--muted, #b8b8c5);
+        font-size: 12px;
+      }
+
+      .api-key-model-columns[hidden] {
+        display: none;
+      }
+
+      .api-key-model-list {
+        max-height: 180px;
+        overflow-y: auto;
+        scrollbar-gutter: stable;
+        margin: 0;
+        padding: 0;
+        list-style: none;
+      }
+
+      .api-key-model-row {
+        min-height: 38px;
+        border-top: 1px solid var(--tk-border, #34343d);
+        font-size: 13px;
+      }
+
+      .api-key-model-row > span {
+        overflow-wrap: anywhere;
+      }
+
+      .api-key-model-row > input {
+        justify-self: start;
+        margin: 0 0 0 8px;
+        accent-color: var(--tk-accent);
+      }
+
+      .api-key-model-remove {
+        justify-self: end;
+        padding: 5px 8px;
+        border: 0;
+        border-radius: 8px;
+        background: transparent;
+        color: var(--muted, #b8b8c5);
+        font: inherit;
+        cursor: pointer;
+      }
+
+      .api-key-model-remove:hover {
+        color: var(--tk-danger, #f87171);
+      }
+
       .api-key-private-http-row {
         margin: 20px 0 0;
         padding: 12px 0 0;
@@ -262,6 +348,13 @@
         box-shadow: 0 4px 12px rgba(255, 255, 255, 0.15);
       }
 
+      .api-key-btn:disabled {
+        opacity: 0.6;
+        cursor: not-allowed;
+        transform: none;
+        box-shadow: none;
+      }
+
       .api-key-status {
         font-size: 13px;
         padding: 10px 16px;
@@ -274,6 +367,10 @@
 
       .api-key-status.show {
         display: flex;
+      }
+
+      .api-key-status.pending {
+        color: inherit;
       }
 
       .api-key-status.success {
@@ -813,7 +910,7 @@ html:root[data-theme] .donation-overlay .donation-journal-progress span { backgr
 /* AI configuration is a page, not the separate missing-key or model dialogs. */
 html:root[data-theme] .api-key-overlay.visible { backdrop-filter: none; -webkit-backdrop-filter: none; }
 html:root[data-theme] .api-key-overlay .api-key-content {
-  justify-content: center;
+  justify-content: safe center;
   align-items: center;
   min-height: 0;
   padding: 32px 28px 48px;
@@ -836,8 +933,6 @@ html:root[data-theme] .api-key-overlay .settings-switch span { background: var(-
 html:root[data-theme] .api-key-overlay .api-key-input { background: var(--tk-page-bg); color: var(--ink); border: 1px solid transparent; border-radius: 999px; padding-left: 16px; }
 html:root[data-theme] .api-key-overlay .api-key-input:focus { border-color: var(--tk-accent); }
 html:root[data-theme] .api-key-overlay .api-key-input::placeholder { color: var(--quiet); }
-html:root[data-theme] .api-key-overlay .api-key-toggle { color: var(--muted); }
-html:root[data-theme] .api-key-overlay .api-key-toggle:hover { color: var(--tk-ink); }
 html:root[data-theme] .api-key-overlay .api-key-dropdown-trigger { background: var(--tk-page-bg); color: var(--ink); border: 1px solid transparent; border-radius: 999px; }
 html:root[data-theme] .api-key-overlay .api-key-dropdown-trigger:hover,
 html:root[data-theme] .api-key-overlay .api-key-dropdown.open .api-key-dropdown-trigger { border-color: var(--tk-accent); }
@@ -850,6 +945,7 @@ html:root[data-theme] .api-key-overlay .api-key-btn-primary { background: var(--
 html:root[data-theme] .api-key-overlay .api-key-btn-primary:hover { background: var(--tk-accent); opacity: 1; box-shadow: none; transform: none; }
 html:root[data-theme] .api-key-overlay .api-key-btn-secondary { background: var(--tk-page-bg); color: var(--ink); }
 html:root[data-theme] .api-key-overlay .api-key-btn-secondary:hover { background: var(--tk-inset); color: #9d2222; }
+html:root[data-theme] .api-key-overlay .api-key-model-actions .api-key-btn:hover { background: var(--tk-inset); color: var(--ink); }
 html:root[data-theme] .api-key-overlay .api-key-btn:disabled { background: var(--tk-border); color: var(--tk-muted); cursor: not-allowed; box-shadow: none; transform: none; }
 html:root[data-theme] .api-key-overlay .api-key-status { border-radius: 20px; overflow-wrap: anywhere; }
 html:root[data-theme] .api-key-overlay .api-key-status.success { background: var(--tk-surface); color: var(--tk-success); }

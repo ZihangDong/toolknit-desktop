@@ -111,9 +111,7 @@ fn validate_native_request(request: &AiProviderNativeRequest) -> Result<url::Url
     let endpoint = validate_endpoint(&request.url, request.allow_private_http)?;
     let api_key = request.api_key.trim();
     let model = request.model.trim();
-    if api_key.is_empty()
-        || api_key.chars().count() > 8192
-        || api_key.chars().any(char::is_control)
+    if !valid_api_key(api_key)
         || model.is_empty()
         || model.chars().count() > 256
         || request.messages.is_empty()
@@ -216,6 +214,21 @@ fn provider_network_error(error: reqwest::Error) -> String {
         "ai-provider:network_error"
     }
     .to_string()
+}
+
+fn valid_api_key(value: &str) -> bool {
+    !value.is_empty() && value.chars().count() <= 8192 && !value.chars().any(char::is_control)
+}
+
+fn provider_client(timeout_ms: u64) -> Result<reqwest::Client, String> {
+    reqwest::Client::builder()
+        .user_agent("ToolKnit/3.4.0 local-ai-provider")
+        .connect_timeout(std::time::Duration::from_secs(8))
+        .timeout(std::time::Duration::from_millis(timeout_ms))
+        .redirect(reqwest::redirect::Policy::none())
+        .no_proxy()
+        .build()
+        .map_err(provider_network_error)
 }
 
 fn diagnostics_enabled(request: &AiProviderNativeRequest) -> bool {
@@ -328,16 +341,7 @@ async fn request_impl(
         return Err("ai-provider:invalid_request".to_string());
     }
 
-    let client = reqwest::Client::builder()
-        .user_agent("ToolKnit/3.4.0 local-ai-provider")
-        .connect_timeout(std::time::Duration::from_secs(8))
-        .timeout(std::time::Duration::from_millis(
-            request.timeout_ms.unwrap_or(45_000),
-        ))
-        .redirect(reqwest::redirect::Policy::none())
-        .no_proxy()
-        .build()
-        .map_err(provider_network_error)?;
+    let client = provider_client(request.timeout_ms.unwrap_or(45_000))?;
     let mut response = client
         .post(endpoint)
         .header(reqwest::header::CONTENT_TYPE, "application/json")
@@ -354,26 +358,7 @@ async fn request_impl(
         let detail = error_response_diagnostics(&mut response).await;
         return Err(diagnostic_error(code, &request, detail));
     }
-    if response
-        .content_length()
-        .is_some_and(|value| value > AI_PROVIDER_MAX_RESPONSE_BYTES as u64)
-    {
-        return Err("ai-provider:response_too_large".to_string());
-    }
-
-    let mut bytes = Vec::new();
-    while let Some(chunk) = response.chunk().await.map_err(|error| {
-        if error.is_timeout() {
-            "ai-provider:timeout".to_string()
-        } else {
-            "ai-provider:invalid_response".to_string()
-        }
-    })? {
-        if bytes.len().saturating_add(chunk.len()) > AI_PROVIDER_MAX_RESPONSE_BYTES {
-            return Err("ai-provider:response_too_large".to_string());
-        }
-        bytes.extend_from_slice(&chunk);
-    }
+    let bytes = read_provider_response(&mut response).await?;
     let response_detail = |stage| {
         serde_json::json!({
             "stage":stage, "status": response.status().as_u16(),
@@ -397,6 +382,65 @@ async fn request_impl(
         diagnostic_error(code, &request, detail)
     })?;
     Ok(AiProviderNativeResponse { content })
+}
+
+async fn read_provider_response(response: &mut reqwest::Response) -> Result<Vec<u8>, String> {
+    if response
+        .content_length()
+        .is_some_and(|value| value > AI_PROVIDER_MAX_RESPONSE_BYTES as u64)
+    {
+        return Err("ai-provider:response_too_large".to_string());
+    }
+
+    let mut bytes = Vec::new();
+    while let Some(chunk) = response.chunk().await.map_err(|error| {
+        if error.is_timeout() {
+            "ai-provider:timeout".to_string()
+        } else {
+            "ai-provider:invalid_response".to_string()
+        }
+    })? {
+        if bytes.len().saturating_add(chunk.len()) > AI_PROVIDER_MAX_RESPONSE_BYTES {
+            return Err("ai-provider:response_too_large".to_string());
+        }
+        bytes.extend_from_slice(&chunk);
+    }
+    Ok(bytes)
+}
+
+#[tauri::command]
+pub async fn list_ai_provider_models(
+    url: String,
+    api_key: String,
+    allow_private_http: bool,
+) -> Result<Vec<String>, String> {
+    let endpoint = validate_endpoint(&url, allow_private_http)?;
+    let api_key = api_key.trim();
+    if !endpoint.path().ends_with("/models") || !valid_api_key(api_key) {
+        return Err("ai-provider:invalid_config".into());
+    }
+    let mut response = provider_client(15_000)?
+        .get(endpoint)
+        .bearer_auth(api_key)
+        .send()
+        .await
+        .map_err(provider_network_error)?;
+    if !response.status().is_success() {
+        return Err(format!(
+            "ai-provider:http_error:{}",
+            response.status().as_u16()
+        ));
+    }
+    let bytes = read_provider_response(&mut response).await?;
+    let payload: serde_json::Value =
+        serde_json::from_slice(&bytes).map_err(|_| "ai-provider:invalid_response".to_string())?;
+    let models = payload["data"]
+        .as_array()
+        .ok_or_else(|| "ai-provider:invalid_response".to_string())?;
+    Ok(models
+        .iter()
+        .filter_map(|model| model["id"].as_str().map(str::to_owned))
+        .collect())
 }
 
 #[tauri::command]

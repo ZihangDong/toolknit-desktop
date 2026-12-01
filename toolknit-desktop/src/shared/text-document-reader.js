@@ -90,7 +90,22 @@ async function readDocx(bytes) {
   return extractTextDocumentDocxXml(documentXml);
 }
 
-async function readPdf(bytes) {
+function pdfTextLines(items) {
+  const lines = [];
+  let fragments = [];
+  for (const item of items) {
+    if (typeof item.str !== 'string') continue;
+    fragments.push(item.str);
+    if (item.hasEOL) {
+      lines.push(fragments.join('').trim());
+      fragments = [];
+    }
+  }
+  if (fragments.length) lines.push(fragments.join('').trim());
+  return lines.join('\n').trim();
+}
+
+async function readPdf(bytes, preserveLines) {
   const pdfjs = await import('pdfjs-dist/legacy/build/pdf.mjs');
   pdfjs.GlobalWorkerOptions.workerSrc = pdfWorkerUrl;
   const loadingTask = pdfjs.getDocument(pdfjsDocumentOptions({ data: normalizeBytes(bytes).slice() }));
@@ -103,7 +118,7 @@ async function readPdf(bytes) {
     for (let pageNumber = 1; pageNumber <= pdf.numPages; pageNumber += 1) {
       const page = await pdf.getPage(pageNumber);
       const content = await page.getTextContent();
-      pages.push(content.items.map(item => item.str || '').join(' ').trim());
+      pages.push(preserveLines ? pdfTextLines(content.items) : content.items.map(item => item.str || '').join(' ').trim());
       page.cleanup?.();
     }
     return pages.join('\n\n').trim();
@@ -132,6 +147,7 @@ async function readFileBytes(file, isTauri) {
 
 export async function readTextDocument(file, {
   isTauri = false,
+  preservePdfLines = false,
   fallbackName = 'Document',
   onTrim
 } = {}) {
@@ -139,7 +155,7 @@ export async function readTextDocument(file, {
   const bytes = await readFileBytes(file, isTauri);
   let text;
   if (/\.docx$/i.test(name)) text = await readDocx(bytes);
-  else if (/\.pdf$/i.test(name)) text = await readPdf(bytes);
+  else if (/\.pdf$/i.test(name)) text = await readPdf(bytes, preservePdfLines);
   else {
     text = decodeTextDocumentBytes(bytes);
     if (/\.(html|htm)$/i.test(name)) text = stripTextDocumentHtml(text);

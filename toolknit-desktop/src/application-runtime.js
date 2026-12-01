@@ -58,7 +58,8 @@
       import { createSettingsNavigationRuntime } from './app/settings-navigation-runtime.js';
       import { bindGlobalToolPageChrome, moveFocusOutOfHiddenRegion } from './shared/tool-page-shell.js';
       import { createHomeController } from './app/home-controller.js';
-      import { createScreenPickerSettingsRuntime } from './app/screen-picker-settings-runtime.js';
+      import { createShortcutSettingsRuntime } from './app/shortcut-settings-runtime.js';
+      import { matchesShortcut } from './app/shortcuts.js';
       import { createCustomBackgroundSettingsRuntime } from './app/custom-background-settings-runtime.js';
       import { TaskRunner } from '../shared/task-runtime.mjs';
       import { createQuickLauncher } from './features/workbench/launcher.js';
@@ -694,17 +695,26 @@
 
       onLangChange(renderVersionUpdateStatus);
 
-      // Screen picker shortcut settings own their event and recording cleanup.
-      const screenPickerSettingsRuntime = createScreenPickerSettingsRuntime({
+      createShortcutSettingsRuntime({
         root: document,
-        windowRef: window,
         isTauri,
         tauriCorePromise,
         translate: t,
-        getLanguage: getLang,
         showToast,
         onLanguageChange: onLangChange
       });
+      if (isTauri) {
+        document.addEventListener('keydown', event => {
+          if (event.repeat || event.target?.closest?.('input,textarea,select,[contenteditable="true"]')) return;
+          const capture = matchesShortcut(event, 'captureFocused');
+          if (!capture && !matchesShortcut(event, 'pickColorFocused')) return;
+          event.preventDefault();
+          void tauriCorePromise.then(({ invoke }) => capture
+            ? invoke('quick_screenshot', { request: { action: 'start' } })
+            : invoke('open_screen_color_picker'))
+            .catch(() => showToast(t('settings.shortcuts.actionFailed')));
+        });
+      }
 
       // ===== Offline model manager and local transcription =====
       const MODEL_SOURCE_KEY = 'toolknit.transcription-model-source.v1';
@@ -922,7 +932,9 @@
         } else if (ffmpegRuntimeStatus?.installed) {
           const detected = document.createElement('span'); detected.className = 'transcription-model-current'; detected.textContent = detectedRuntimeLabel(ffmpegRuntimeStatus);
           actions.append(detected);
-        } else {
+        }
+        if ((!libreOfficeRuntimeProgress || libreOfficeRuntimeProgress.phase === 'complete')
+          && libreOfficeRuntimeStatus?.source !== 'managed' && libreOfficeRuntimeStatus?.source !== 'bundled') {
           const install = document.createElement('button'); install.type = 'button'; install.className = 'settings-btn'; install.textContent = getLang() === 'en' ? 'Download' : '下载';
           install.addEventListener('click', async () => {
             try {
@@ -1038,7 +1050,7 @@
         const meta = document.createElement('div'); meta.className = 'transcription-model-meta';
         meta.textContent = libreOfficeRuntimeStatus?.installed
           ? runtimeMetadata(libreOfficeRuntimeStatus)
-          : (getLang() === 'en' ? 'Required for PPT to PDF and PPT to image' : 'PPT 转 PDF、PPT 转图像所需的本地运行时');
+          : (t('settings.libreOfficeRuntimeEmpty'));
         if (libreOfficeRuntimeProgress?.phase === 'installing') {
           meta.textContent = dependencyInstallingDetail('LibreOffice', libreOfficeRuntimeProgress);
         }
@@ -1067,7 +1079,9 @@
           const detected = document.createElement('span'); detected.className = 'transcription-model-current'; detected.textContent = detectedRuntimeLabel(libreOfficeRuntimeStatus);
           actions.append(detected);
         } else {
-          const install = document.createElement('button'); install.type = 'button'; install.className = 'settings-btn'; install.textContent = getLang() === 'en' ? 'Download' : '下载';
+          const install = document.createElement('button'); install.type = 'button'; install.className = 'settings-btn';
+          install.textContent = t(libreOfficeRuntimeStatus?.installed
+            ? 'settings.downloadToolKnitOfficeRuntime' : 'settings.downloadOfficeRuntime');
           install.addEventListener('click', async () => {
             try {
               libreOfficeRuntimeProgress = { phase: 'downloading', downloaded_bytes: 0, total_bytes: 0 }; renderLibreOfficeRuntime();
@@ -1186,7 +1200,7 @@
         };
         if (state.needsFfmpeg) appendItem('ffmpeg', 'FFmpeg', '29 MB', state.ffmpegProgress, state.ffmpegComplete);
         if (state.needsModel) appendItem('model', state.modelLabel || 'Whisper Small', state.modelSizeText || '465 MB', state.modelProgress, state.modelComplete);
-        if (state.needsLibreOffice) appendItem('libreoffice', 'LibreOffice', '356 MB', state.libreOfficeProgress, state.libreOfficeComplete);
+        if (state.needsLibreOffice) appendItem('libreoffice', 'LibreOffice', '207 MB', state.libreOfficeProgress, state.libreOfficeComplete);
 
         const overall = overallDependencyProgress(state);
         const currentProgress = state.current === 'model'
@@ -1467,6 +1481,7 @@
         onLangChange,
         getHelpContent,
         getLegalContent,
+        openExternalUrl: url => openExternalUrl(url),
         escapeHtml,
         settingsOverlay,
         settingsContent,
@@ -1488,6 +1503,10 @@
         windowRef: window,
         aiKeyStore,
         aiApiKeyReady,
+        nativeModelRequest: isTauri ? async request => {
+          const { invoke } = await tauriCorePromise;
+          return invoke('list_ai_provider_models', request);
+        } : undefined,
         translate: t,
         onOpenSettings: showSettingsOverlay,
         onCloseSettings: () => {
@@ -1523,7 +1542,7 @@
         overlay ||= currentNavigationPage();
         const background = overlay?.id === 'donationOverlay' ? donationController.getBackground() : overlay;
         if (overlay?.id === 'donationOverlay') donationController.close();
-        return page === 'help' ? openHelpOverlay('overview', background) : openFeedbackOverlay(background);
+        return page === 'help' ? openHelpOverlay(overlay?.dataset.toolHelpSection || 'overview', background) : openFeedbackOverlay(background);
       };
       const openNavigationSettings = (overlay = currentNavigationPage()) => {
         if (overlay?.id === 'donationOverlay') {

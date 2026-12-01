@@ -4,6 +4,7 @@ import { parsePdfInstructions,pdfLatin } from './lexer.js';
 import { collectStampCandidates,removePageStamps } from './stamps.js';
 import { formEditTree,rewriteFormCalls } from './form-edits.js';
 import { decodeRemovalStream,validateInlineImageSamples } from './content-stream.js';
+import { editableGroupColorSpace } from './group-color-space.js';
 const N=PDFName.of;
 const known=new Set('q Q cm w J j M d ri i gs CS cs SC SCN sc scn G g RG rg K k m l c v y h re S s f F f* B B* b b* n W W* BT ET Tc Tw Tz TL Tf Tr Ts Td TD Tm T* Tj TJ Do BI sh MP DP BMC BDC EMC BX EX'.split(' ').concat(["'",'"']));
 const textOperators=new Set(['Tc','Tw','Tz','TL','Tf','Tr','Ts','Td','TD','Tm','T*','Tj','TJ',"'",'"']);
@@ -98,7 +99,6 @@ async function inspect(instructions,resources,resolveDo,pageIndex,{collect=true,
 const MAX_FORM_DEPTH=4;
 const skippedFormKeys=['StructParent','StructParents','OC','Ref','OPI','Alternates','F','FFilter','FDecodeParms'].map(N);
 const transparencyKeys=new Set(['Type','S','CS','I','K']);
-const transparencyDeviceSpaces=new Set(['DeviceGray','DeviceRGB','DeviceCMYK'].map(N));
 const defaultGroupCallerState=new Map([
  ['gs/Type','/ExtGState'],['gs/BM','/Normal'],['gs/ca','1'],['gs/CA','1'],['gs/SMask','/None'],
 ]);
@@ -110,7 +110,7 @@ function transparencyGroupMode(dict){
  if(group.lookup(N('S'))!==N('Transparency'))return null;
  const isolated=group.lookup(N('I'));
  const knockout=group.lookup(N('K'));
- if(isolated===PDFBool.True&&transparencyDeviceSpaces.has(group.lookup(N('CS')))
+ if(isolated===PDFBool.True&&editableGroupColorSpace(group.lookup(N('CS')))
    &&(!group.has(N('K'))||knockout instanceof PDFBool))return 'isolated';
  if(!group.has(N('CS'))&&(!group.has(N('I'))||isolated===PDFBool.False)){
   if(knockout===PDFBool.True)return 'backdrop';
@@ -159,24 +159,24 @@ export async function analyzeRemovalPdf(bytes,{progress=()=>{},check=()=>{}}={})
   budget.operators+=ops.length;
   if(budget.operators>LIMITS.totalOperators)throw removeError('complex');
  }
- async function readForm(ref){
+ async function readForm(ref,inherited){
   const key=String(ref.raw);
-  if(decodedForms.has(key))return decodedForms.get(key);
-  const local=ref.object.dict.lookup(N('Resources'));
+  const local=ref.object.dict.has(N('Resources'))?ref.object.dict.lookup(N('Resources')):inherited;
   if(!(local instanceof PDFDict))return null;
+  if(decodedForms.has(key))return{...decodedForms.get(key),local};
   const raw=await decodeRemovalStream(ref.object,budget);
-  const result={bytes:raw,ops:parsePdfInstructions(raw),local};
+  const result={bytes:raw,ops:parsePdfInstructions(raw)};
   await validateInlineImageSamples(result.ops,document.context,budget);
   decodedForms.set(key,result);
-  return result;
+  return{...result,local};
  }
  async function resolveDo(resources,name,depth=0){
   if(depth>MAX_FORM_DEPTH)return null;const ref=resource(resources,'XObject',name);if(!ref?.object?.dict)return null;const type=String(ref.object.dict.lookup(N('Subtype')));
   if(type==='/Image'){return{kind:'image',label:'',width:ref.object.dict.lookup(N('Width'))?.asNumber?.()||0,height:ref.object.dict.lookup(N('Height'))?.asNumber?.()||0};}
   if(type!=='/Form'||!(ref.raw instanceof PDFRef)||!(ref.object instanceof PDFRawStream)
      ||!editableFormMatrix(ref.object.dict))return null;
-  const key=ref.key+'@'+depth;if(formCache.has(key))return formCache.get(key);formCache.set(key,null);
-  try{const form=await readForm(ref);if(!form)return null;countOperators(form.ops);
+  const key=ref.key+'@'+depth+':'+objectValue(ref.object.dict.get(N('Resources'))||resources);if(formCache.has(key))return formCache.get(key);formCache.set(key,null);
+  try{const form=await readForm(ref,resources);if(!form)return null;countOperators(form.ops);
    const result=await inspect(form.ops,form.local,(r,n)=>resolveDo(r,n,depth+1),-1,{collect:false});if(result.paints.length!==1||!['text','image','text-form','image-form'].includes(result.paints[0].kind))return null;
    const info={...result.paints[0],kind:result.paints[0].kind.startsWith('text')?'text-form':'image-form'};formCache.set(key,info);return info;
   }catch(error){if(/pdf-remove:(decoded|complex)/.test(String(error)))throw error;return null;}
@@ -204,7 +204,7 @@ export async function analyzeRemovalPdf(bytes,{progress=()=>{},check=()=>{}}={})
   const signature=[refKey,entrySignature,unique?nextPath.map(item=>item.start):null];
   const nextSignatures=[...signatures,unique?[pageIndex,...signature]:signature];
   try {
-   const form=await readForm(ref);
+   const form=await readForm(ref,resources);
    if(!form)return [];
    countOperators(form.ops);
    if(ordinary&&!ordinaryBackdropPaints(form))return [];

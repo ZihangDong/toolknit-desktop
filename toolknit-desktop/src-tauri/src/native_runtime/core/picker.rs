@@ -64,6 +64,14 @@ pub(crate) struct ScreenPickerShortcutInfo {
     pub(crate) value: String,
     pub(crate) default: String,
     pub(crate) enabled: bool,
+    registered: Option<String>,
+    error: bool,
+}
+
+#[derive(Default)]
+pub(crate) struct ScreenPickerShortcutState {
+    registered: std::sync::Mutex<Option<String>>,
+    error: AtomicBool,
 }
 
 pub(crate) fn screen_picker_shortcut_path() -> Result<std::path::PathBuf, String> {
@@ -96,12 +104,13 @@ pub(crate) fn register_screen_picker_shortcut(
     app: &tauri::AppHandle,
     shortcut_str: &str,
 ) -> Result<(), String> {
-    match shortcut_str.parse::<Shortcut>() {
-        Ok(_) => {}
-        Err(error) => return Err(error.to_string()),
+    let shortcut = shortcut_str.parse::<Shortcut>().map_err(|_| "shortcut:invalid")?;
+    super::super::shortcuts::require_registrable(shortcut)?;
+    if app.global_shortcut().is_registered(shortcut) {
+        return Err("shortcut:in-use".into());
     }
     app.global_shortcut()
-        .on_shortcut(shortcut_str, |app, _shortcut, event| {
+        .on_shortcut(shortcut, |app, _shortcut, event| {
             if event.state == ShortcutState::Pressed {
                 let app = app.clone();
                 tauri::async_runtime::spawn(async move {
@@ -109,7 +118,42 @@ pub(crate) fn register_screen_picker_shortcut(
                 });
             }
         })
-        .map_err(|error| error.to_string())
+        .map_err(|_| "shortcut:in-use".into())
+}
+
+pub(crate) fn apply_screen_picker_shortcut(
+    app: &tauri::AppHandle,
+    value: Option<&str>,
+) -> Result<(), String> {
+    let state = app.state::<ScreenPickerShortcutState>();
+    let mut registered = state.registered.lock().map_err(|e| e.to_string())?;
+    let previous = registered.as_deref();
+    if previous == value {
+        state.error.store(false, Ordering::Release);
+        return Ok(());
+    }
+    if let Some(next) = value {
+        register_screen_picker_shortcut(app, next)?;
+    }
+    if let Some(old) = previous {
+        if let Err(error) = app.global_shortcut().unregister(old) {
+            if let Some(next) = value {
+                let _ = app.global_shortcut().unregister(next);
+            }
+            return Err(error.to_string());
+        }
+    }
+    *registered = value.map(str::to_owned);
+    state.error.store(false, Ordering::Release);
+    Ok(())
+}
+
+pub(crate) fn initialize_screen_picker_shortcut(app: &tauri::AppHandle) {
+    let config = load_screen_picker_shortcut_config();
+    let value = if super::super::shortcuts::enabled() { config.shortcut.as_deref() } else { None };
+    if apply_screen_picker_shortcut(app, value).is_err() {
+        app.state::<ScreenPickerShortcutState>().error.store(true, Ordering::Release);
+    }
 }
 
 #[cfg(all(target_os = "windows", debug_assertions))]
@@ -419,7 +463,7 @@ pub(crate) fn close_screen_color_picker(app: tauri::AppHandle) -> Result<(), Str
 }
 
 #[tauri::command]
-pub(crate) fn get_screen_picker_shortcut() -> Result<ScreenPickerShortcutInfo, String> {
+pub(crate) fn get_screen_picker_shortcut(app: tauri::AppHandle) -> Result<ScreenPickerShortcutInfo, String> {
     let config = load_screen_picker_shortcut_config();
     let default = ScreenPickerShortcutConfig::default()
         .shortcut
@@ -428,6 +472,8 @@ pub(crate) fn get_screen_picker_shortcut() -> Result<ScreenPickerShortcutInfo, S
         value: config.shortcut.clone().unwrap_or_default(),
         default,
         enabled: config.shortcut.is_some(),
+        registered: app.state::<ScreenPickerShortcutState>().registered.lock().map_err(|e| e.to_string())?.clone(),
+        error: app.state::<ScreenPickerShortcutState>().error.load(Ordering::Acquire),
     })
 }
 
@@ -435,38 +481,29 @@ pub(crate) fn get_screen_picker_shortcut() -> Result<ScreenPickerShortcutInfo, S
 pub(crate) fn set_screen_picker_shortcut(
     app: tauri::AppHandle,
     shortcut: Option<String>,
+    allow_conflict: Option<bool>,
 ) -> Result<ScreenPickerShortcutInfo, String> {
-    let mut config = load_screen_picker_shortcut_config();
-    let previous = config.shortcut.clone();
-    let value = shortcut.unwrap_or_default().trim().to_string();
-    if previous.as_deref() == Some(value.as_str()) { return get_screen_picker_shortcut(); }
-    if value.is_empty() {
-        config.shortcut = None;
-    } else {
-        register_screen_picker_shortcut(&app, &value)?;
-        config.shortcut = Some(value);
-    }
+    let previous = load_screen_picker_shortcut_config();
+    let config = ScreenPickerShortcutConfig {
+        shortcut: shortcut.map(|value| value.trim().to_owned()).filter(|value| !value.is_empty()),
+    };
+    let enabled = super::super::shortcuts::enabled();
+    if let Some(value) = config.shortcut.as_deref() { super::super::shortcuts::validate(value)?; }
+    let registration = if enabled { apply_screen_picker_shortcut(&app, config.shortcut.as_deref()) }
+        else { config.shortcut.as_deref().map_or(Ok(()), |key| super::super::shortcuts::probe(&app, key)) };
+    let conflict = if let Err(error) = registration {
+        if allow_conflict != Some(true) || !matches!(error.as_str(), "shortcut:in-use" | "shortcut:input-method") {
+            return Err(error);
+        }
+        apply_screen_picker_shortcut(&app, None)?;
+        true
+    } else { false };
     if let Err(error) = save_screen_picker_shortcut_config(&config) {
-        if let Some(new) = config.shortcut.as_deref() { let _ = app.global_shortcut().unregister(new); }
+        if enabled { let _ = apply_screen_picker_shortcut(&app, previous.shortcut.as_deref()); }
         return Err(error);
     }
-    if let Some(old) = previous.as_deref() {
-        if let Err(error) = app.global_shortcut().unregister(old) {
-            if let Some(new) = config.shortcut.as_deref() { let _ = app.global_shortcut().unregister(new); }
-            config.shortcut = previous;
-            let _ = save_screen_picker_shortcut_config(&config);
-            return Err(error.to_string());
-        }
-    }
-    let default = ScreenPickerShortcutConfig::default()
-        .shortcut
-        .unwrap_or_default();
-    let enabled = config.shortcut.is_some();
-    Ok(ScreenPickerShortcutInfo {
-        value: config.shortcut.unwrap_or_default(),
-        default,
-        enabled,
-    })
+    app.state::<ScreenPickerShortcutState>().error.store(conflict, Ordering::Release);
+    get_screen_picker_shortcut(app)
 }
 
 #[cfg(test)]

@@ -6,6 +6,10 @@ import { element, saveText, basename } from './ui.js';
 export function createDocumentComparison({ panel, isTauri, invoke, choose, getOutputDir, tr, local, message, signal }) {
   const q = selector => panel.querySelector(selector);
   let result, worker, busy = false, revision = 0, currentChange = -1;
+  const pendingImports = new Map();
+  function updateCompareButton() {
+    q('[data-wb-action="compare"]').disabled = busy || pendingImports.size > 0;
+  }
   function render() {
     const container = q('[data-diff-result]'); container.replaceChildren();
     if (!result) { container.append(element('p', tr('compareEmpty'), 'productivity-empty'));q('[data-diff-summary]').textContent='';for(const name of ['previous-change','next-change'])q(`[data-wb-action="${name}"]`).disabled=true;return; }
@@ -25,20 +29,35 @@ export function createDocumentComparison({ panel, isTauri, invoke, choose, getOu
     for (const name of ['previous-change','next-change']) q(`[data-wb-action="${name}"]`).disabled = !result.added && !result.removed;
   }
   async function load(side, file) {
-    const token = ++revision;
     if (!file) {
       if (!isTauri) { q(`[data-${side}-file]`).click(); return; }
       const path = await choose({ multiple: false, filters: [{ name: 'Documents', extensions: ['pdf','docx','txt','md','markdown','csv','tsv','json','html','htm'] }] });
       if (!path) return; file = { path, name: basename(path) };
     }
-    const parsed = await readTextDocument(file, { isTauri });
-    if (signal.aborted || revision !== token) return;
-    q(`[data-${side}]`).value = parsed.text; message(`${tr(side)} · ${parsed.name}${parsed.truncated ? ` · ${tr('truncated')}` : ''}`);
-    invalidate();
+    const request = {};
+    pendingImports.set(side, request);
+    updateCompareButton();
+    try {
+      const parsed = await readTextDocument(file, { isTauri, preservePdfLines: true });
+      if (signal.aborted || pendingImports.get(side) !== request) return;
+      q(`[data-${side}]`).value = parsed.text;
+      revision++;
+      invalidate();
+      message(`${tr(side)} · ${parsed.name}${parsed.truncated ? ` · ${tr('truncated')}` : ''}`);
+    } catch (error) {
+      if (!signal.aborted && pendingImports.get(side) === request) throw error;
+    } finally {
+      if (pendingImports.get(side) === request) {
+        pendingImports.delete(side);
+        updateCompareButton();
+      }
+    }
   }
   function invalidate() { result = null; q('[data-wb-action="export-diff"]').disabled = true; render(); }
   async function compare() {
-    if (busy) return; busy = true; q('[data-wb-action="compare"]').disabled = true;
+    if (busy || pendingImports.size) return;
+    busy = true;
+    updateCompareButton();
     const before = q('[data-before]').value, after = q('[data-after]').value, options = { ignoreSpace: q('[data-ignore-space]').checked };
     const token = ++revision;
     const task = taskCenter.begin({ label: tr('compare'), tool: 'document-compare' });
@@ -58,7 +77,7 @@ export function createDocumentComparison({ panel, isTauri, invoke, choose, getOu
       if (token !== revision) { task.finish({ message: local('输入已变化，请重新对比。', 'Inputs changed; compare again.') }); return; }
       result = next; currentChange = -1; render(); q('[data-wb-action="export-diff"]').disabled = false; task.finish();
     } catch (error) { task.fail(error); message(error.message || error, true); }
-    finally { worker?.terminate(); worker = null; busy = false; q('[data-wb-action="compare"]').disabled = false; }
+    finally { worker?.terminate(); worker = null; busy = false; updateCompareButton(); }
   }
   function jump(direction) {
     const rows = [...q('[data-diff-result]').querySelectorAll('[data-kind="add"], [data-kind="delete"]')];
@@ -66,7 +85,12 @@ export function createDocumentComparison({ panel, isTauri, invoke, choose, getOu
   }
   for (const side of ['before','after']) {
     q(`[data-${side}-file]`).addEventListener('change', event => { const file = event.target.files[0]; if (file) void load(side, file).catch(error => message(error.message || error, true)); event.target.value = ''; }, { signal });
-    q(`[data-${side}]`).addEventListener('input', () => { revision++; invalidate(); }, { signal });
+    q(`[data-${side}]`).addEventListener('input', () => {
+      pendingImports.delete(side);
+      updateCompareButton();
+      revision++;
+      invalidate();
+    }, { signal });
   }
   q('[data-changes-only]').addEventListener('change', render, { signal });
   q('[data-ignore-space]').addEventListener('change', () => { revision++; invalidate(); }, { signal });

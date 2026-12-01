@@ -66,7 +66,9 @@ export function createLazyToolRegistry({
 
   async function closeActive({ invalidate = true, transition = true } = {}) {
     if (transition && pageTransition?.run) {
-      return pageTransition.run(() => closeActive({ invalidate, transition: false }));
+      return pageTransition.run(() => closeActive({ invalidate, transition: false }), {
+        animate: specs[activeToolId]?.animatePageTransition
+      });
     }
     if (invalidate) requestRevision += 1;
     const instance = activeInstance;
@@ -87,7 +89,7 @@ export function createLazyToolRegistry({
 
   function closeFromChrome(overlay) {
     // Inner editors/dialogs keep their own Back action. Registered page roots
-    // close once, under the shared veil, preserving a feature's close veto.
+    // close once through the registry, preserving a feature's close veto.
     if (!pageTransition?.run || !activeInstance || instanceOverlays.get(activeInstance) !== overlay) return false;
     void closeActive().catch(error => report(error, activeToolId));
     return true;
@@ -155,11 +157,13 @@ export function createLazyToolRegistry({
         return instance;
       };
       const activated = pageTransition?.run
-        ? await pageTransition.run(activate)
+        ? await pageTransition.run(activate, { animate: spec.animatePageTransition })
         : await activate();
       if (activated !== instance) return null;
       if (disposed || requestId !== requestRevision) {
-        if (activeInstance === instance) await closeActive();
+        // A newer navigation may already be queued while this page's reveal
+        // animation finishes. Its activation owns closing the current page;
+        // invalidating here would cancel that newer handoff.
         return null;
       }
       return instance;

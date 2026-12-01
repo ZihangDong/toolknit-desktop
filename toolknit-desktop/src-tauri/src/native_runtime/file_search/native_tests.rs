@@ -506,6 +506,22 @@ async fn exercise(app: &tauri::AppHandle) -> Result<(), String> {
         .filter(|l| l.starts_with("file-search-"))
         .count();
     assert_eq!(count, 3, "reopen reuses the pair and prewarmed menu");
+    let state = app.state::<FileSearchState>();
+    for _ in 0..3 {
+        lock(&state.inner).preferences.enabled = false;
+        windows::hide(app, false).await?;
+        let deadline = std::time::Instant::now() + Duration::from_secs(3);
+        while [BAR, RESULTS, MENU].iter().any(|label| app.get_webview_window(label).is_some()) {
+            if std::time::Instant::now() > deadline {
+                return Err("disabled:file-search-windows-retained".into());
+            }
+            tokio::time::sleep(Duration::from_millis(15)).await;
+        }
+        assert!(lock(&state.inner).ready.is_empty());
+        lock(&state.inner).preferences.enabled = true;
+        windows::set_expanded(app, false, false).await?;
+        assert!([BAR, RESULTS, MENU].iter().all(|label| app.get_webview_window(label).is_some()));
+    }
     shutdown(app);
     assert!(!allowed(&app.state::<FileSearchState>()));
     Ok(())

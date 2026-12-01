@@ -6,7 +6,7 @@ export function formatDependencyBytes(bytes) {
 }
 
 export function isManagedRuntime(status) {
-  return status?.source === 'managed';
+  return status?.source === 'managed' || status?.source === 'managed-legacy';
 }
 
 export function normalizeLibreOfficeAvailability(value) {
@@ -64,6 +64,7 @@ export function createDependencyHelpers({ translate = key => key, getLanguage = 
       'invalid-architecture': 'officeInvalidArchitecture',
       'timeout': 'officeTimeout',
       'runtime-files': 'officeRuntimeFiles',
+      'kernel-integrity': 'downloadIntegrity',
       'extract': 'officeExtract',
       'extract-stalled': 'officeExtractStalled',
       'extract-timeout': 'officeExtractTimeout',

@@ -871,6 +871,19 @@
   padding: 0;
 }
 
+.pdf-editor-text-segment.is-edited .pdf-editor-text-content {
+  position: absolute;
+  pointer-events: none;
+}
+
+.pdf-editor-text-baseline {
+  display: inline-block;
+  width: 0;
+  height: 0;
+  overflow: hidden;
+  vertical-align: baseline;
+}
+
 .pdf-editor-inserted-text,
 .pdf-editor-inserted-image-wrap,
 .pdf-editor-inserted-shape {

@@ -4,11 +4,11 @@
 
 # ToolKnit Desktop 3.4
 
-> V3.4 is in development and has not been released. Source version: 3.4.0. The current stable release remains V3.3, published November 15, 2026, including Desktop and npm CLI / MCP 3.3.0. Author-owned source uses the MIT License.
+> The current stable desktop release is 3.4.0, available as a lightweight Windows x64 installer. The CLI and MCP are distributed separately through npm. Author-owned source uses the MIT License. [Download and release notes](docs/desktop-update.md)
 
 **One toolbox for the little tasks scattered across your desktop.**
 
-88 desktop tools · 12 categories · 78 CLI / MCP capabilities · Local first
+92 desktop tools · 12 categories · 78 CLI / MCP capabilities · Local first
 
 [MIT source license and attribution](#source-license)
 
@@ -38,7 +38,7 @@ Most need no account. Supported file tasks run locally in your browser. Network 
 
 V3.3 contains **75 desktop tools**. File search and Word to PDF are new, with improvements to local OCR, scanned PDF to Word and screenshots.
 
-Current V3.4 source adds **PDF to PPT**: export selected pages as image-based PPTX at 144, 200 or 300 DPI. Each page is one movable, replaceable picture; original text and tables are not individually editable. Cancellation and local saving are supported. The installer has not been released yet.
+V3.4 adds **PDF to PPT** for exporting selected pages as image-based PPTX at 144, 200 or 300 DPI. Each slide contains a movable, replaceable full-page picture. The tool supports cancellation and local saving.
 
 **Meeting recorder & minutes** supports microphone recording, pause and resume, local playback, and saving. Desktop users can enable local Whisper transcription during recording and receive timestamped segments. Generate sends the current transcript and meeting name to the configured AI while audio stays local. Long transcripts up to 120,000 characters are processed in parts and combined into one draft with source quotes. Edit and export transcripts as TXT and minutes as Markdown.
 
@@ -55,7 +55,7 @@ Enable **one-click recording mode** for startup, clipboard monitoring and floati
 The home page groups **New features** by **V3.3 and V3.2**, newest first.
 See [Get started](#08--get-started) for installation requirements and instructions.
 
-### V3.4 development updates
+### V3.4 updates
 
 - Added a global quick launcher (`Ctrl+Shift+Space`, or `Ctrl+K` inside the app), local document content search, text comparison, an SRT/VTT subtitle workbench, and folder automation that preserves original files. [Usage guide (Chinese)](docs/WORKBENCH.zh-CN.md).
 - PDF Decrypt now supports up to 50 files per queue, shared or individual passwords, per-file results, stopping pending files, and retry through Task Center. Passwords apply to this run only and originals stay unchanged.
@@ -285,7 +285,7 @@ V3.3 exposes **78 CLI / MCP capabilities**, adding Word to PDF. npm 3.3.0 is als
 | File inspection | Read-only scanning, dependency checks and structured JSON results |
 
 Progress, cancellation and explicit errors are supported. Originals and existing outputs stay protected. Unicode paths, long paths and model downloads are improved.
-Window controls, clipboard monitoring and system cleanup remain desktop interactions. The V3.4 source includes 88 desktop tools and 78 CLI / MCP capabilities.
+Window controls, clipboard monitoring and system cleanup remain desktop interactions. V3.4 includes 92 desktop tools and 78 CLI / MCP capabilities.
 
 Use **`@toolknit/cli` 3.3.0 or later**, independently of the desktop app. See the [complete catalog](toolknit-desktop/docs/CLI_CAPABILITIES.md) for the 78 capabilities. Requires Node.js **22.13+**.
 

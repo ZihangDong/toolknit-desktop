@@ -1,23 +1,17 @@
-use std::path::{Path, PathBuf};
+use std::path::Path;
+#[cfg(any(test, all(debug_assertions, target_os = "windows")))]
+use std::path::PathBuf;
 use sha2::{Digest, Sha256};
 
 const PIN: &str = include_str!("../../../../office-kernel/runtime.lock.json");
 
-pub(super) fn candidates() -> Vec<(PathBuf, &'static str)> {
-    if !cfg!(target_os = "windows") { return Vec::new(); }
-    let mut roots = Vec::new();
-    if let Ok(exe) = std::env::current_exe() {
-        if let Some(parent) = exe.parent() {
-            roots.push(parent.join("resources/office-kernel"));
-        }
-    }
-    #[cfg(debug_assertions)]
-    roots.push(Path::new(env!("CARGO_MANIFEST_DIR")).join("resources/office-kernel"));
-    roots.into_iter().map(|root| (root.join("runtime/program/soffice.com"), "bundled")).collect()
+#[cfg(all(debug_assertions, target_os = "windows"))]
+pub(super) fn development_candidate() -> PathBuf {
+    Path::new(env!("CARGO_MANIFEST_DIR")).join("resources/office-kernel/runtime/program/soffice.com")
 }
 
 fn verify(root: &Path, pin: &serde_json::Value) -> Result<(), String> {
-    let fail = || "libreoffice-runtime:bundled-integrity".to_string();
+    let fail = || "libreoffice-runtime:kernel-integrity".to_string();
     let manifest = std::fs::read(root.join("manifest.json")).map_err(|_| fail())?;
     if format!("{:x}", Sha256::digest(&manifest)) != pin["manifestSha256"].as_str().unwrap_or("") {
         return Err(fail());
@@ -35,11 +29,11 @@ fn verify(root: &Path, pin: &serde_json::Value) -> Result<(), String> {
     Ok(())
 }
 
-pub(super) fn validate(command: &Path) -> Result<(), String> {
+pub(in crate::native_runtime) fn validate(command: &Path) -> Result<(), String> {
     let root = command.parent().and_then(Path::parent).and_then(Path::parent)
-        .ok_or("libreoffice-runtime:bundled-path")?;
+        .ok_or("libreoffice-runtime:kernel-integrity")?;
     let pin: serde_json::Value = serde_json::from_str(PIN)
-        .map_err(|_| "libreoffice-runtime:bundled-pin")?;
+        .map_err(|_| "libreoffice-runtime:kernel-integrity")?;
     verify(root, &pin)
 }
 
@@ -70,10 +64,10 @@ mod tests {
 
     #[test]
     #[cfg(target_os = "windows")]
-    fn bundled_runtime_precedes_installed_runtime() {
+    fn downloaded_kernel_precedes_legacy_managed_runtime() {
         let candidates = super::super::libreoffice_candidates();
-        let bundled = candidates.iter().position(|(_, source)| *source == "bundled").unwrap();
         let managed = candidates.iter().position(|(_, source)| *source == "managed").unwrap();
-        assert!(bundled < managed);
+        let legacy = candidates.iter().position(|(_, source)| *source == "managed-legacy").unwrap();
+        assert!(managed < legacy);
     }
 }

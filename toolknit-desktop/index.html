@@ -764,6 +764,7 @@
                     <div class="audio-list-meta" data-i18n="home.toolNames.pdfSplitMeta">页面选择 / 批量导出 / 纯本地处理</div>
                   </div>
                 </div>
+                <div class="audio-list-item" data-tool="pdf-object-remove" role="button" tabindex="0" data-i18n-aria-label="home.toolNames.pdfObjectRemove"><div class="audio-list-icon"><i data-lucide="eraser"></i></div><div class="audio-list-info"><div class="audio-list-title" data-i18n="home.toolNames.pdfObjectRemove">PDF 水印 / 对象移除</div><div class="audio-list-desc" data-i18n="home.toolNames.pdfObjectRemoveDesc">选择独立绘制对象，预览后移除</div></div><div class="audio-list-right"><div class="audio-list-tags"><span class="audio-tag" data-i18n="home.toolNames.pdfCategoryTag">PDF 工具</span><span class="tool-badge badge-new" data-i18n="home.toolNames.badgeNew">新</span></div><div class="audio-list-meta" data-i18n="home.toolNames.pdfObjectRemoveMeta">对象预览 / 精确匹配 / 内容流移除</div></div></div>
                 <div class="audio-list-item" data-tool="pdf-to-ppt" role="button" tabindex="0" data-i18n-aria-label="home.toolNames.pdfPpt">
                   <div class="audio-list-icon"><i data-lucide="presentation"></i></div>
                   <div class="audio-list-info"><div class="audio-list-title" data-i18n="home.toolNames.pdfPpt">PDF 转 PPT</div><div class="audio-list-desc" data-i18n="home.toolNames.pdfPptDesc">选择页面，导出保留外观的图片型 PPTX</div></div>
@@ -917,6 +918,17 @@
                     <div class="audio-list-meta" data-i18n="home.toolNames.wordToPdfMeta">批量转换 / 转入编辑器 / 取消重试</div>
                   </div>
                 </div>
+                <div class="audio-list-item" data-tool="pdf-redact" role="button" tabindex="0" data-i18n-aria-label="home.toolNames.pdfRedact">
+                  <div class="audio-list-icon"><i data-lucide="shield-check"></i></div>
+                  <div class="audio-list-info">
+                    <div class="audio-list-title" data-i18n="home.toolNames.pdfRedact">PDF 脱敏副本</div>
+                    <div class="audio-list-desc" data-i18n="home.toolNames.pdfRedactDesc">按关键词搜索或框选敏感信息，预览并导出图像型 PDF。</div>
+                  </div>
+                  <div class="audio-list-right">
+                    <div class="audio-list-tags"><span class="audio-tag" data-i18n="home.toolNames.pdfCategoryTag">PDF 工具</span><span class="tool-badge badge-new" data-i18n="home.toolNames.badgeNew">新</span></div>
+                    <div class="audio-list-meta" data-i18n="home.toolNames.pdfRedactMeta">本地处理 / 框选脱敏 / 导出检查</div>
+                  </div>
+                </div>
                 <div class="audio-list-item" data-tool="excel-to-pdf" role="button" tabindex="0" data-i18n-aria-label="home.toolNames.excelToPdf">
                   <div class="audio-list-icon"><i data-lucide="sheet"></i></div>
                   <div class="audio-list-info">
@@ -1068,6 +1080,17 @@
               </div>
               <div class="audio-list">
                 <div class="audio-list-item" data-tool="ocr-editor" role="button" tabindex="0" data-i18n-aria-label="home.toolNames.ocrEditor"><div class="audio-list-icon"><i data-lucide="scan-text"></i></div><div class="audio-list-info"><div class="audio-list-title" data-i18n="home.toolNames.ocrEditor">图片 OCR 改字</div><div class="audio-list-desc" data-i18n="home.toolNames.ocrEditorDesc">本地识别文字框、覆盖原字并导出</div></div><div class="audio-list-right"><div class="audio-list-tags"><span class="audio-tag" data-i18n="home.toolNames.imageCategoryTag">图像工具</span><span class="tool-badge badge-new" data-i18n="home.toolNames.badgeNew">新</span></div><div class="audio-list-meta" data-i18n="home.toolNames.ocrEditorMeta">文字框 / 原字覆盖 / PNG / PDF</div></div></div>
+                <div class="audio-list-item" data-tool="table-scan" role="button" tabindex="0" data-i18n-aria-label="home.toolNames.tableScan">
+                  <div class="audio-list-icon"><i data-lucide="table-properties"></i></div>
+                  <div class="audio-list-info">
+                    <div class="audio-list-title" data-i18n="home.toolNames.tableScan">截图 / 扫描表格转 Excel</div>
+                    <div class="audio-list-desc" data-i18n="home.toolNames.tableScanDesc">识别截图和扫描件中的有边框表格，校对后导出 XLSX。</div>
+                  </div>
+                  <div class="audio-list-right">
+                    <div class="audio-list-tags"><span class="audio-tag" data-i18n="home.toolNames.imageCategoryTag">图像工具</span><span class="tool-badge badge-new" data-i18n="home.toolNames.badgeNew">新</span></div>
+                    <div class="audio-list-meta" data-i18n="home.toolNames.tableScanMeta">本地 OCR / 单元格校对 / XLSX</div>
+                  </div>
+                </div>
                 <div class="audio-list-item" data-tool="image-crop" role="button" tabindex="0" data-i18n-aria-label="home.toolNames.imgCrop">
                   <div class="audio-list-icon"><i data-lucide="crop"></i></div>
                   <div class="audio-list-info"><div class="audio-list-title" data-i18n="home.toolNames.imgCrop">图片裁剪</div><div class="audio-list-desc" data-i18n="home.toolNames.imgCropDesc">自由裁剪尺寸</div></div>
@@ -1676,7 +1699,7 @@
               <div class="tools-hero-text">
                 <span class="tools-eyebrow" data-i18n="home.toolNames.hardwareEyebrow">System Inspector</span>
                 <h2 data-i18n="nav.hardware">硬件工具</h2>
-                <p data-i18n="home.hardwareCategoryDesc">本地只读查看整机、核心硬件、存储与设备信息。</p>
+                <p data-i18n="home.hardwareCategoryDesc">查看本机硬件信息，打开系统设置，管理剪贴板历史。</p>
               </div>
               <div class="audio-search tools-search">
                 <input type="text" class="tools-search-input" data-i18n-placeholder="home.searchPlaceholder" placeholder="搜索工具...">
@@ -1690,6 +1713,14 @@
                   <div class="audio-list-icon"><i data-lucide="clipboard-list"></i></div>
                   <div class="audio-list-info"><div class="audio-list-title" data-i18n="home.clipboardHistory.title">剪贴板历史</div><div class="audio-list-desc" data-i18n="home.clipboardHistory.cardDescription">实时记录文字、图片与文件路径</div></div>
                   <div class="audio-list-right"><div class="audio-list-tags"><span class="audio-tag" data-i18n="home.toolNames.hardwareCategoryTag">硬件工具</span><span class="tool-badge badge-new" data-i18n="home.toolNames.badgeNew">新</span></div><div class="audio-list-meta" data-i18n="home.clipboardHistory.cardMeta">Windows / 本地加密 / 时间线</div></div>
+                </div>
+                <div class="audio-list-item" data-tool="taskbar-appearance" role="button" tabindex="0" data-i18n-aria-label="home.systemSettings.title">
+                  <div class="audio-list-icon"><i data-lucide="sliders-horizontal"></i></div>
+                  <div class="audio-list-info">
+                    <div class="audio-list-title" data-i18n="home.systemSettings.title">系统设置</div>
+                    <div class="audio-list-desc" data-i18n="home.systemSettings.cardDescription">在工具箱内调节音量、鼠标速度、电源计划和透明效果</div>
+                  </div>
+                  <div class="audio-list-right"><div class="audio-list-tags"><span class="audio-tag" data-i18n="home.toolNames.hardwareCategoryTag">硬件工具</span></div></div>
                 </div>
                 <div class="audio-list-item" data-tool="hardware-overview" role="button" tabindex="0" data-i18n-aria-label="home.toolNames.hardwareOverview">
                   <div class="audio-list-icon"><i data-lucide="layout-dashboard"></i></div>
@@ -1893,7 +1924,7 @@
             </section>
           </div>
           <section class="release-announcement-updates" data-i18n-aria-label="home.releaseNotice.updatesAria" aria-label="版本更新">
-            <article><h2 data-i18n="home.releaseNotice.v34Title">V3.4 · 统一布局与自由配色</h2><p data-i18n="home.releaseNotice.v34Body">深浅主题共用一套布局，新增八套配色和自选主题色，支持预览、保存与恢复默认。壁纸可独立启用，截图与搜索窗口同步配色；设置左侧隐藏滚动条，圆形色点单行排列，设置项重新排序。</p></article>
+            <article><h2 data-i18n="home.releaseNotice.v34Title">V3.4 · PPT 草稿、文档与 Windows 设置</h2><p data-i18n="home.releaseNotice.v34Body">改进长篇 AI PPT 草稿生成，AI 密钥始终显示掩码。新增 PDF 转 PPT、会议录音与纪要、文档工作台和 Windows 系统设置，扩展 Word 转 PDF 和 OCR 改字。深浅主题支持八套配色及自定义颜色。</p></article>
             <article><h2 data-i18n="home.releaseNotice.v33Title">V3.3 · 转换、搜索与本地识别</h2><p data-i18n="home.releaseNotice.v33Body">新增 Word 转 PDF、文件快速搜索与桌面胶囊；截图支持本地提字和翻译，PDF 转 Word 改进扫描件、表格与文字编辑，并优化大文件预览和导出。</p></article>
           </section>
           <section class="release-announcement-license">

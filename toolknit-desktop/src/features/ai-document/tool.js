@@ -18,6 +18,7 @@ import {
 import { createAiDocumentRequestSession } from './request-session.js';
 import '../ai-workbench/ai-workbench-shared.css';
 import './ai-document.css';
+import './ai-document-appearance.css';
 import './ai-document-editor.css';
 import '../../styles/components/ai-workbench.css';
 

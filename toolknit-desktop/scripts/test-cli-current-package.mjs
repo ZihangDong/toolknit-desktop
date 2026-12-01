@@ -8,6 +8,7 @@ import JSZip from 'jszip';
 import { createCanvas } from '@napi-rs/canvas';
 import { listSourceFiles } from './lib/source-inventory.mjs';
 import { TOOL_DEFINITIONS } from '../cli/lib/tool-definitions.mjs';
+import { LAZY_TOOL_SPECS } from '../src/features/lazy-tools.js';
 import { resolveFfmpeg, runFfmpeg } from '../cli/lib/ffmpeg-runtime.mjs';
 
 // Test current source, including local fixes, without an older HEAD snapshot or
@@ -86,7 +87,31 @@ try {
   await writeFile(path.join(consumer, 'package.json'), JSON.stringify({ private: true, name: 'toolknit-current-consumer' }));
   run(process.execPath, [npmCli, 'install', '--ignore-scripts', '--no-audit', '--no-fund', '--registry=https://registry.npmjs.org', tarball], consumer, true);
   const dependencyTree = JSON.parse(run(process.execPath, [npmCli, 'ls', '--all', '--json'], consumer));
-  assert.deepEqual(dependencyTree.problems ?? [], [], 'Installed dependency tree must be complete.');
+  // npm can leave the optional Sharp WASM branch on native Windows even
+  // though neither of its platform-specific parents is installed.
+  const optionalWasmPaths = new Set([
+    '@img/sharp-wasm32',
+    '@emnapi/runtime',
+    '@emnapi/runtime/node_modules/tslib'
+  ]);
+  const dependencyProblems = (dependencyTree.problems ?? []).filter(problem => {
+    if (process.platform !== 'win32' || !problem.startsWith('extraneous: ')) return true;
+    const moduleRoot = path.join(consumer, 'node_modules') + path.sep;
+    const rootIndex = problem.toLowerCase().indexOf(moduleRoot.toLowerCase());
+    if (rootIndex < 0) return true;
+    const relative = problem.slice(rootIndex + moduleRoot.length).replaceAll('\\', '/');
+    return !optionalWasmPaths.has(relative);
+  });
+  assert.deepEqual(dependencyProblems, [], 'Installed dependency tree must be complete.');
+  if (process.platform === 'win32') {
+    run(process.execPath, ['--input-type=module', '--eval', `
+      import { createRequire } from 'node:module';
+      import { resolve } from 'node:path';
+      const cli = createRequire(resolve('node_modules/@toolknit/cli/toolknit.mjs'));
+      const sharp = cli('sharp');
+      await sharp({ create: { width: 1, height: 1, channels: 3, background: '#fff' } }).png().toBuffer();
+    `], consumer);
+  }
   const audit = JSON.parse(run(process.execPath, [npmCli, 'audit', '--omit=dev', '--json', '--registry=https://registry.npmjs.org'], consumer));
   assert.equal(audit.metadata.vulnerabilities.total, 0, 'Audit the actual consumer install, not only the source lockfile.');
   run(process.execPath, [path.join(snapshot, 'scripts/test-office-archive-dependencies.mjs'), path.join(consumer, 'node_modules/@toolknit/cli')], consumer, true);
@@ -112,7 +137,7 @@ try {
   for (const args of [['--version'], ['help', 'pdf', 'merge'], ['tools', 'coverage', '--json']]) {
     const result = await runNode(entry, args, consumer); assert.equal(result.code, 0, result.stderr); assert.equal(result.stderr.trim(), '');
     if (args[0] === '--version') assert.equal(result.stdout.trim(), pack.version);
-    if (args[0] === 'tools') assert.equal(JSON.parse(result.stdout).desktop_tools, 88);
+    if (args[0] === 'tools') assert.equal(JSON.parse(result.stdout).desktop_tools, Object.keys(LAZY_TOOL_SPECS).length);
   }
   const pdf = await PDFDocument.create(), font = await pdf.embedFont(StandardFonts.Helvetica);
   pdf.addPage([595, 842]).drawText('Installed CLI fixture', { font, x: 50, y: 700, size: 15 });

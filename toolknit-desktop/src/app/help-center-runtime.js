@@ -11,6 +11,7 @@ export function createHelpCenterRuntime({
   onLangChange = () => () => {},
   getHelpContent = () => ({}),
   getLegalContent = () => ({}),
+  openExternalUrl,
   escapeHtml = value => String(value ?? ''),
   settingsOverlay,
   settingsContent,
@@ -309,6 +310,12 @@ export function createHelpCenterRuntime({
   on(feedbackSettings, 'click', () => { void navigateToSettings(feedbackOverlay); });
 
   on(legalBackBtn, 'click', closeLegalOverlay);
+  on(legalContentBody, 'click', event => {
+    const link = event.target.closest?.('a[data-legal-external][href]');
+    if (!link || !openExternalUrl) return;
+    event.preventDefault();
+    void openExternalUrl(link.href);
+  });
   legalNav?.querySelectorAll('.help-nav-item').forEach(item => on(item, 'click', () => {
     if (item.dataset.legalSection) showLegalSection(item.dataset.legalSection);
   }));

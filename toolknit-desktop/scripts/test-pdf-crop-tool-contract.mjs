@@ -106,7 +106,9 @@ for (const [name, source] of [
   ['exporter', exporter],
   ['view', view]
 ]) {
-  assert.ok(source.split(/\r?\n/).length <= 800, `PDF Crop ${name} module exceeds the oversized-module limit`);
+  const lines = source.split(/\r?\n/);
+  if (lines.at(-1) === '') lines.pop();
+  assert.ok(lines.length <= 800, `PDF Crop ${name} module has ${lines.length} lines (limit 800)`);
 }
 
 console.log('PDF Crop lazy-loading, lifecycle, preview, interaction and export contracts passed');

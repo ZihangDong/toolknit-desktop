@@ -145,7 +145,7 @@ export async function assemblePdf({ sources, pages, useObjectStreams = true, onP
   return output.save({ useObjectStreams });
 }
 
-const CJK_TEXT_RE = /[\u2E80-\u2EFF\u3000-\u303F\u3040-\u30FF\u3400-\u4DBF\u4E00-\u9FFF\uF900-\uFAFF\uFF00-\uFFEF]/;
+export const PDF_EDITOR_CJK_TEXT = /[\u2E80-\u2EFF\u3000-\u303F\u3040-\u30FF\u3400-\u4DBF\u4E00-\u9FFF\uF900-\uFAFF\uFF00-\uFFEF]/;
 
 function normalizeTextColor(color) {
   if (Array.isArray(color) && color.length >= 3) {
@@ -304,7 +304,7 @@ export async function assemblePdfWithTextEdits({
   let helveticaOblique = null;
 
   async function ensureFont(text, bold, italic) {
-    if (CJK_TEXT_RE.test(text)) {
+    if (PDF_EDITOR_CJK_TEXT.test(text)) {
       if (bold && fontSemiboldBytes?.length) {
         semiboldFont = semiboldFont || await output.embedFont(fontSemiboldBytes, { subset: true });
         return semiboldFont;

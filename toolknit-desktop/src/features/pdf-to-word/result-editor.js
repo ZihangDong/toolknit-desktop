@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: MIT
 // Copyright 2026 Zihang Dong.
 // Licensed under the MIT License; see LICENSE and NOTICE.
+import { matchesShortcut } from '../../app/shortcuts.js';
 import { createLifecycleScope } from '../../app/tool-lifecycle.js';
 import { createModalSession } from '../../app/modal-runtime.js';
 import { createSnapshotHistory } from '../../shared/snapshot-history.js';
@@ -140,11 +141,11 @@ export function createWordResultEditor({ overlay, byId, tr, enabled, pageNumber,
   scope.event(byId('Redo'), 'click', () => { if (enabled()) history.redo(); });
   scope.event(document, 'keydown', event => {
     if (!enabled() || overlay.inert || event.target.closest?.('input,textarea,[contenteditable="true"]')) return;
-    const command = event.ctrlKey || event.metaKey;
-    if (command && ['z', 'y'].includes(event.key.toLowerCase())) {
+    const command = matchesShortcut(event, 'undo') ? history.undo : matchesShortcut(event, 'redo') ? history.redo : null;
+    if (command) {
       event.preventDefault(); event.stopImmediatePropagation();
-      (event.key.toLowerCase() === 'y' || event.shiftKey ? history.redo : history.undo)();
-    } else if (selected && ['Delete', 'Backspace'].includes(event.key)) { event.preventDefault(); remove(); }
+      command();
+    } else if (selected && matchesShortcut(event, 'remove')) { event.preventDefault(); remove(); }
     else if (selected && event.key === 'Escape') { event.preventDefault(); event.stopImmediatePropagation(); selected = null; render(); }
   }, true);
   return {

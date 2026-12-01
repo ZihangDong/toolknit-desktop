@@ -15,7 +15,6 @@ const [html, main, styles, rust, zh, en] = await Promise.all([
     'platform/dependency_download.rs',
     'platform/runtime_discovery.rs',
     'native_runtime/dependencies/libreoffice_install.rs',
-    'native_runtime/dependencies/libreoffice_extract.rs',
     'native_runtime/office/probe.rs',
     'native_runtime/transcription.rs',
     'native_runtime/pdf.rs',
@@ -121,10 +120,9 @@ for (const locale of [zh, en]) {
 assert.match(main, /updateDependencyProgress\(dependencyGateState, type, progress\)/);
 assert.match(main, /overallDependencyProgress\(state\)/);
 assert.match(rust, /if resume_from < LIBREOFFICE_ARCHIVE_BYTES/);
-assert.match(rust, /IDLE_LIMIT: Duration = Duration::from_secs\(300\)/);
-assert.match(rust, /TOTAL_LIMIT: Duration = Duration::from_secs\(1800\)/);
-assert.match(rust, /"\/L\*v"/);
-assert.doesNotMatch(rust, /\/L\*v!/, 'per-file verbose log flushing must not slow down extraction');
+assert.match(rust, /toolknit-lo-26\.2\.5\.2-cjk\.7-win-x64\.zip/);
+assert.match(rust, /enclosed_name\(\)/, 'Office ZIP extraction must reject unsafe paths');
+assert.match(rust, /validate_office_kernel\(&executable\)/, 'Office ZIP must be verified before startup');
 assert.match(main, /dependencyInstallingDetail\('LibreOffice', libreOfficeRuntimeProgress\)/);
 assert.match(main, /dependencyStatusText\('libreoffice', libreOfficeRuntimeProgress, false\)/);
 assert.doesNotMatch(rust, /PPT runtime validation failed; the downloaded runtime was removed/);

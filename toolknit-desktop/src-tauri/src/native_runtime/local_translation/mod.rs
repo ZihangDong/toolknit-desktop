@@ -83,7 +83,7 @@ struct Progress { phase: String, received: u64, total: u64, source: String }
 enum DownloadSource { #[default] Auto, Official, Accelerated }
 impl DownloadSource {
     fn candidates(self) -> Vec<(&'static str, String)> {
-        vec![("7caiyun", ENGINE_URL.to_string())]
+        crate::platform::dependency_download::resource_candidates("translation/4.0.33/mtranserver.exe")
     }
 }
 #[derive(Default)]
@@ -209,7 +209,8 @@ pub(super) async fn ocr_translation_fixture(dir: &Path, texts: &[String]) -> Res
 mod tests {
     use super::*;
     #[test] fn translation_sources_are_pinned_and_reject_arbitrary_urls() {
-        assert_eq!(DownloadSource::Auto.candidates(),vec![("7caiyun",ENGINE_URL.into())]);
+        assert_eq!(DownloadSource::Auto.candidates(),crate::platform::dependency_download::resource_candidates("translation/4.0.33/mtranserver.exe"));
+        assert_eq!(DownloadSource::Auto.candidates()[0].1, ENGINE_URL);
         assert_eq!(DownloadSource::Official.candidates(), DownloadSource::Auto.candidates());
         assert_eq!(DownloadSource::Accelerated.candidates(), DownloadSource::Auto.candidates());
         assert!(serde_json::from_value::<Request>(serde_json::json!({"action":"install"})).is_ok());

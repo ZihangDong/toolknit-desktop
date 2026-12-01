@@ -32,7 +32,7 @@ try{
     const cards=[...overlay.querySelectorAll('.settings-v2-grid > article')];
     return {horizontal:boxes.every(b=>Math.abs(b.top-boxes[0].top)<1),round:circles.every(n=>getComputedStyle(n).borderRadius==='50%'),
       names:circles.every(n=>n.getAttribute('aria-label')&&n.title),scrollbar:getComputedStyle(sidebar).scrollbarWidth,
-      first:cards.slice(0,3).map(n=>n.querySelector('h2').dataset.i18n),
+      first:cards.slice(0,3).map(n=>n.querySelector('h3').dataset.i18n),
       fullWidth:Math.abs(cards[0].getBoundingClientRect().width-overlay.querySelector('.settings-v2-grid').getBoundingClientRect().width)<1};
   });
   assert.deepEqual(composition,{horizontal:true,round:true,names:true,scrollbar:'none',first:['settings.languageAndTheme','settings.customBackground','settings.soundEffects'],fullWidth:true});
@@ -90,6 +90,27 @@ try{
   await page.evaluate(()=>{window.__themeVideos=[...document.querySelectorAll('video')];});await page.locator('#themeWallpaperToggle').click();
   assert.equal(await page.evaluate(()=>window.__themeVideos.every(v=>v.paused&&!v.getAttribute('src'))),true);
   done('image/video wallpaper works in both modes; disabling releases media and preserves metadata');
+  await page.locator('#themeWallpaperToggle').click();
+  await page.locator('#chooseBackgroundGradient').click();
+  await page.locator('#backgroundGradientStart').fill('#123456');
+  await page.locator('#backgroundGradientEnd').fill('#89abcd');
+  await page.locator('#backgroundGradientAngle').fill('72');
+  await page.locator('#settingsBackgroundGradient [type="submit"]').click();
+  const gradientLayer = page.locator('.home-v2-custom-background-host .toolknit-custom-background-gradient');
+  await gradientLayer.waitFor({ state: 'attached' });
+  assert.match(await gradientLayer.evaluate(element => getComputedStyle(element).backgroundImage), /^linear-gradient\(72deg/);
+  await page.reload();
+  await settle();
+  await gradientLayer.waitFor({ state: 'visible' });
+  await page.locator('#homeV2Settings').click();
+  await settle();
+  await page.locator('#chooseBackgroundGradient').click();
+  assert.equal(await page.locator('#backgroundGradientAngle').inputValue(), '72');
+  await page.locator('#clearCustomBackground').click();
+  await gradientLayer.waitFor({ state: 'detached' });
+  assert.equal(await page.evaluate(() => localStorage.getItem('toolknit.customBackground.v1')), null);
+  await page.locator('#themeWallpaperToggle').click();
+  done('gradient replaces video, persists on reload and clears');
   for(const [width,height]of [[1400,900],[1100,700],[720,640],[480,640]]){
     await page.setViewportSize({width,height});
     for(const language of ['zh','en']){

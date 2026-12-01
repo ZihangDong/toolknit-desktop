@@ -778,13 +778,16 @@ export function createImageCropController({
   listen(canvas, 'pointercancel', finishPointer);
   listen(canvas, 'lostpointercapture', finishPointer);
   listen(canvas, 'keydown', event => {
-    if (!cropRect || busy || !['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown'].includes(event.key)) return;
+    if (!cropRect || busy) return;
+    const direction = Object.entries({ nudgeLeft: [-1, 0], nudgeRight: [1, 0], nudgeUp: [0, -1], nudgeDown: [0, 1] })
+      .find(([action]) => matchesShortcut(event, action));
+    if (!direction) return;
     event.preventDefault();
     const step = event.shiftKey ? 10 : 1;
     cropRect = moveCropRect(
       cropRect,
-      event.key === 'ArrowLeft' ? -step : event.key === 'ArrowRight' ? step : 0,
-      event.key === 'ArrowUp' ? -step : event.key === 'ArrowDown' ? step : 0,
+      direction[1][0] * step,
+      direction[1][1] * step,
       currentSize()
     );
     pushHistory();
@@ -941,3 +944,4 @@ export function createImageCropController({
 
   return api;
 }
+import { matchesShortcut } from '../../app/shortcuts.js';

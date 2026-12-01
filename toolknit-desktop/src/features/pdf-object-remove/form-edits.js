@@ -54,7 +54,7 @@ export function rewriteFormCalls(context, resources, bytes, edits, decodedForms,
       const form = context.lookup(ref);
       const raw = decodedForms.get(refKey)?.bytes;
       if (String(ref) !== refKey || !form?.dict || !raw) throw removeError('selection');
-      const child = rewriteFormCalls(context, form.dict.lookup(N('Resources')), raw, branch, decodedForms, budget, check);
+      const child = rewriteFormCalls(context, form.dict.has(N('Resources')) ? form.dict.lookup(N('Resources')) : resources, raw, branch, decodedForms, budget, check);
       const dictionary = form.dict.clone(context);
       dictionary.delete(N('DecodeParms'));
       dictionary.delete(N('Length'));

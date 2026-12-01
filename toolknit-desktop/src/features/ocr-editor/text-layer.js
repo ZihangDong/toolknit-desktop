@@ -3,7 +3,7 @@ import {
   setTextMatrix, setTextRenderingMode, showText, TextRenderingMode,
 } from 'pdf-lib';
 import fontkit from '../../pdf-lib-fontkit.js';
-import { editError } from './core.js';
+import { editError, paintRegions, readingRows } from './core.js';
 
 const TEXT_LIMIT = 200000;
 const POINTS_PER_PIXEL = 0.5;
@@ -11,30 +11,38 @@ const intersects = (a, b) => a.x < b.x + b.width && b.x < a.x + a.width
   && a.y < b.y + b.height && b.y < a.y + a.height;
 const cleanText = text => text.replace(/[^\S\r\n]+/gu, ' ').trim();
 
-function visibleRegions(regions) {
+function mergedCoverage(region, context, replacementLayout) {
+  if (!region.sourceAreas || region.repair !== 'preserve' || region.angle ||
+    region.direction !== 'horizontal') return [region];
+
+  const covers = region.sourceAreas.map(area => {
+    const x = Math.max(region.x, area.x), y = Math.max(region.y, area.y);
+    return { x, y, width:Math.min(region.x + region.width, area.x + area.width) - x,
+      height:Math.min(region.y + region.height, area.y + area.height) - y };
+  }).filter(area => area.width > 0 && area.height > 0);
+  const layout = replacementLayout(context, region);
+  for (const [index, line] of layout.lines.entries()) {
+    if (!line.trim()) continue;
+    covers.push({ x:region.x, y:region.y + index * layout.lineHeight,
+      width:Math.min(region.width,context.measureText(line.trimEnd()).width), height:layout.lineHeight });
+  }
+  return covers;
+}
+
+function visibleRegions(regions, context, replacementLayout) {
   const covers = regions.filter(region => region.edited);
   const zOrder = new Map(covers.map((region, index) => [region, index]));
+  const coverAreas = covers.map(region => mergedCoverage(region,context,replacementLayout));
   // Even a partial cover makes the old OCR string unreliable as a whole.
   const visible = regions.filter(region => region.text.trim() &&
-    !covers.some((cover, index) => index > (zOrder.get(region) ?? -1) && intersects(region, cover)));
-  visible.sort((a, b) => a.y - b.y || a.x - b.x);
-
-  // Group boxes whose vertical spans share the upper half of a row, then read left to right.
-  for (let first = 0; first < visible.length;) {
-    const anchor = visible[first];
-    let end = first + 1;
-    while (end < visible.length && visible[end].y - anchor.y < Math.min(anchor.height, visible[end].height) / 2) end++;
-    const row = visible.slice(first, end).sort((a, b) => a.x - b.x || a.y - b.y);
-    row.forEach((region, index) => { visible[first + index] = region; });
-    first = end;
-  }
-  return visible;
+    !coverAreas.some((areas, index) => index > (zOrder.get(region) ?? -1) && areas.some(area => intersects(region,area))));
+  return readingRows(visible).flat();
 }
 
 function textRuns(page, replacementLayout) {
   const context = page.source.getContext('2d');
   const runs = [];
-  for (const region of visibleRegions(page.regions)) {
+  for (const region of visibleRegions(paintRegions(page.regions),context,replacementLayout)) {
     if (!region.edited) {
       const text = cleanText(region.text.replace(/[\r\n]+/g, ' '));
       runs.push({ text, x: region.x, y: region.y, width: region.width, height: region.height, angle: 0 });
@@ -43,6 +51,16 @@ function textRuns(page, replacementLayout) {
     const layout = replacementLayout(context, region);
     const angle = region.angle * Math.PI / 180;
     const cos = Math.cos(angle), sin = Math.sin(angle);
+    if (layout.glyphs) {
+      for (const glyph of layout.glyphs) {
+        if (!glyph.text.trim()) continue;
+        const x = layout.x + glyph.x, y = layout.y + glyph.y;
+        runs.push({ text: cleanText(glyph.text), width: context.measureText(glyph.text).width, height: layout.lineHeight, angle,
+          x: region.x + region.width / 2 + x * cos - y * sin,
+          y: region.y + region.height / 2 + x * sin + y * cos });
+      }
+      continue;
+    }
     for (const [index, line] of layout.lines.entries()) {
       const trimmed = line.trim();
       if (!trimmed) continue;

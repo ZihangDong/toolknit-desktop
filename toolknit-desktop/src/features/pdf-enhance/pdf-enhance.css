@@ -21,6 +21,10 @@
   line-height: 1.5;
 }
 
+html:root[data-theme] .pdf-enhance-v2 .pdf-enhance-strength-hint {
+  color: var(--tk-muted);
+}
+
 @media (max-height: 420px) {
   #pdfEnhanceSuccessOverlay {
     box-sizing: border-box;

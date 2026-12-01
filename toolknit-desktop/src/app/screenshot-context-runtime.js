@@ -1,6 +1,7 @@
 import { createScreenshotRuntime } from '../platform/screenshot-runtime.js';
 import { createLifecycleScope } from './tool-lifecycle.js';
 import { getAppliedThemeConfig } from './theme-palette.js';
+import { readFocusShortcuts, SHORTCUTS_CHANGED } from './shortcuts.js';
 // Auxiliary WebViews have isolated storage. Mirror metadata, never credentials.
 export function createScreenshotContextRuntime({ isTauri, getAiPlatformConfig, getLang, onLangChange, notify, translate, onNavigate } = {}) {
   if (!isTauri) return;
@@ -19,12 +20,13 @@ export function createScreenshotContextRuntime({ isTauri, getAiPlatformConfig, g
     timer=setTimeout(()=>{
       if(disposed) return;
       const provider=getAiPlatformConfig();
-      void runtime.call('context',{context:{theme:document.documentElement.dataset.theme || 'light',appearance:getAppliedThemeConfig(document.documentElement),lang:getLang(),provider}}).catch(()=>{});
+      void runtime.call('context',{context:{theme:document.documentElement.dataset.theme || 'light',appearance:getAppliedThemeConfig(document.documentElement),lang:getLang(),provider,shortcuts:readFocusShortcuts()}}).catch(()=>{});
     },100);
   };
   const observer=new MutationObserver(sync); observer.observe(document.documentElement,{attributes:true,attributeFilter:['data-theme','data-theme-config']});
   scope.use(()=>observer.disconnect()); scope.use(onLangChange(sync));
   scope.event(window,'screenshot-provider-changed',sync);
+  scope.event(window,SHORTCUTS_CHANGED,sync);
   scope.event(document,'click',sync); scope.event(window,'storage',sync);
   runtime.listen('screenshot-error',error=>notify(translate(`home.quickScreenshot.${String(error).includes('shortcut')?'shortcutConflict':'failed'}`))).then(unlisten=>scope.use(unlisten));
   runtime.listen('screenshot-navigate',target=>{

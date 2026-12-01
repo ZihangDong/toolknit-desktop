@@ -24,21 +24,43 @@ try {
   const checks = await page.evaluate(async () => {
     document.body.innerHTML = await (await fetch('/src/app/templates/ai-key.html')).text();
     const { createAiSettingsRuntime } = await import('/src/app/ai-settings-runtime.js');
-    let savedKey = '', saves = 0;
+    let savedKey = '', saves = 0, lastRequest, failWith, resolvePending;
     const key = 'local-browser-orca-fixture-credential', checks = [];
     const check = (condition, name) => { if (!condition) throw new Error(name); checks.push(name); };
-    const runtime = createAiSettingsRuntime({ aiKeyStore: {
-      get: async () => savedKey, hasKey: () => Boolean(savedKey), set: async value => { savedKey = value; saves++; }
-    }, onError: error => { throw error; } });
+    const runtime = createAiSettingsRuntime({
+      aiKeyStore: {
+        get: async () => savedKey, hasKey: () => Boolean(savedKey), set: async value => { savedKey = value; saves++; }
+      },
+      nativeModelRequest: async request => {
+        lastRequest = request;
+        if (failWith === 'pending') return new Promise(resolve => { resolvePending = resolve; });
+        if (failWith) throw failWith;
+        return ['openai/gpt-4o-mini', 'deepseek/deepseek-chat', 'openai/gpt-4o-mini'];
+      },
+      onError: error => { throw error; }
+    });
+    const byId = id => document.getElementById(id);
+    const setInput = (id, value) => {
+      byId(id).value = value;
+      byId(id).dispatchEvent(new Event('input', { bubbles: true }));
+    };
+    const tick = () => new Promise(resolve => setTimeout(resolve, 0));
+    const modelRows = () => [...byId('apiKeyModelList').querySelectorAll('input[type=radio]')];
     try {
       for (const url of ['https://api.orcarouter.ai', 'https://api.orcarouter.ai/v1',
         'https://api.orcarouter.ai/v1/', 'https://api.orcarouter.ai/v1/chat/completions']) {
         await runtime.openApiKeySettings(); runtime.setApiKeyPlatform('custom');
-        document.getElementById('apiKeyInput').value = key;
-        document.getElementById('apiKeyCustomUrl').value = url;
-        document.getElementById('apiKeyCustomModel').value = 'openai/gpt-4o-mini';
-        document.getElementById('apiKeySave').click();
-        await new Promise(resolve => setTimeout(resolve, 0));
+        setInput('apiKeyInput', key);
+        setInput('apiKeyCustomUrl', url);
+        byId('apiKeySave').click();
+        check(byId('apiKeyStatus').textContent === 'apiKey.fetchFirst', 'requires a model for changed or new credentials');
+        byId('apiKeyFetchModels').click();
+        await tick();
+        check(lastRequest.url === 'https://api.orcarouter.ai/v1/models' && lastRequest.apiKey === key,
+          `authenticated model list ${new URL(url).pathname}`);
+        check(modelRows().length === 2 && modelRows()[0].checked, 'fetched IDs filled in and first model selected');
+        byId('apiKeySave').click();
+        await tick();
         const config = runtime.getAiPlatformConfig();
         check(config.url === 'https://api.orcarouter.ai/v1/chat/completions'
           && config.model === 'openai/gpt-4o-mini' && !config.allowPrivateHttp, `custom save ${new URL(url).pathname}`);
@@ -46,15 +68,43 @@ try {
       check(savedKey === key && saves === 4, 'key passed to dedicated store');
       check(!JSON.stringify({ ...localStorage }).includes(key), 'key absent from configuration storage');
       await runtime.openApiKeySettings();
-      check(document.getElementById('apiKeyCustomModel').value === 'openai/gpt-4o-mini'
-        && document.getElementById('apiKeyCustomUrl').value.endsWith('/v1/chat/completions'), 'custom settings restored');
-      document.getElementById('apiKeyCustomUrl').value = 'http://api.orcarouter.ai/v1';
-      document.getElementById('apiKeySave').click(); await new Promise(resolve => setTimeout(resolve, 0));
-      check(saves === 4 && document.getElementById('apiKeyStatus').classList.contains('error'), 'public HTTP rejected before key save');
-      document.getElementById('apiKeyCustomUrl').value = 'https://api.orcarouter.ai/v1';
-      document.getElementById('apiKeyCustomModel').value = '';
-      document.getElementById('apiKeySave').click(); await new Promise(resolve => setTimeout(resolve, 0));
-      check(saves === 4, 'missing model rejected before key save');
+      check(modelRows().length === 2 && modelRows()[0].checked
+        && byId('apiKeyCustomUrl').value.endsWith('/v1/chat/completions'), 'saved model list and default restored');
+      setInput('apiKeyCustomUrl', 'http://api.orcarouter.ai/v1');
+      byId('apiKeySave').click(); await tick();
+      check(saves === 4 && byId('apiKeyStatus').textContent === 'apiKey.errInsecureHttp', 'public HTTP rejected before key save');
+      setInput('apiKeyCustomUrl', 'https://api.orcarouter.ai/v1');
+      failWith = 'ai-provider:http_error:401';
+      byId('apiKeyFetchModels').click();
+      await tick();
+      check(modelRows().length === 0 && byId('apiKeyStatus').textContent === 'apiKey.errModelAuth',
+        'authentication failure leaves the list empty and displays the cause');
+      failWith = 'pending';
+      byId('apiKeyFetchModels').click();
+      setInput('apiKeyInput', key + '-changed');
+      resolvePending(['stale/model']);
+      await tick();
+      check(modelRows().length === 0 && !byId('apiKeyFetchModels').disabled, 'changed key invalidates an in-flight model list');
+      byId('apiKeyManualToggle').click();
+      check(!byId('apiKeyManualModelWrap').hidden && document.activeElement === byId('apiKeyCustomModel'), 'manual entry opens and receives focus');
+      setInput('apiKeyCustomModel', 'provider/manual-model');
+      byId('apiKeyAddModel').click();
+      check(modelRows().length === 1 && modelRows()[0].checked, 'manual model added and selected');
+      failWith = '';
+      byId('apiKeyFetchModels').click();
+      await tick();
+      check(modelRows().length === 3 && modelRows()[0].checked, 'fetch adds models and preserves a manual selection');
+      byId('apiKeyModelList').querySelector('button').click();
+      check(modelRows().length === 2 && modelRows()[0].checked, 'removing the default selects the next remaining model');
+      modelRows()[1].click();
+      byId('apiKeySave').click(); await tick();
+      check(runtime.getAiPlatformConfig().model === 'deepseek/deepseek-chat', 'selected radio model becomes the provider model');
+      await runtime.openApiKeySettings();
+      runtime.setApiKeyPlatform('openai');
+      byId('apiKeyManualToggle').click();
+      setInput('apiKeyCustomModel', 'gpt-custom');
+      byId('apiKeySave').click(); await tick();
+      check(runtime.getAiPlatformConfig().model === 'gpt-custom', 'manual entry can be saved directly for a preset platform');
       return checks;
     } finally { runtime.dispose(); localStorage.clear(); }
   });

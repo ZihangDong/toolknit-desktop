@@ -23,6 +23,7 @@ pub fn run() {
         })
         .manage(WindowCornerRadiusState::default())
         .manage(AutostartState::default())
+        .manage(ScreenPickerShortcutState::default())
         .manage(workbench::FolderState::default())
         .manage(workbench::LauncherState::default())
         .manage(quick_screenshot::ScreenshotState::default())
@@ -40,6 +41,9 @@ pub fn run() {
             workbench::document_content_index,
             workbench::folder_automation,
             workbench::launcher_settings,
+            shortcuts::shortcut_registration_status,
+            shortcuts::set_global_shortcuts_enabled,
+            shortcuts::check_global_shortcut,
             batch_rename::batch_rename_files,
             batch_rename::recover_batch_rename,
             batch_rename::undo_batch_rename,
@@ -49,10 +53,14 @@ pub fn run() {
             local_translation::local_translation,
             local_ocr::runtime::local_ocr,
             disk_space::disk_space,
+            system_settings::system_settings,
+            taskbar_appearance::advanced::advanced_taskbar,
+            system_settings::brightness::system_brightness,
             crate::clipboard_history::clipboard_history,
             crate::clipboard_history::copy_sensitive_text,
             open_url,
             ai_provider::request_private_ai_completion,
+            ai_provider::list_ai_provider_models,
             ai_provider::cancel_private_ai_completion,
             store_ai_api_key,
             load_ai_api_key,
@@ -331,13 +339,7 @@ pub fn run() {
                 }
             }
 
-            // 注册屏幕取色全局快捷键（如果用户已配置）。
-            let shortcut_config = load_screen_picker_shortcut_config();
-            if let Some(shortcut) = shortcut_config.shortcut.as_deref() {
-                if !shortcut.trim().is_empty() {
-                    let _ = register_screen_picker_shortcut(app.handle(), shortcut);
-                }
-            }
+            initialize_screen_picker_shortcut(app.handle());
 
             quick_screenshot::initialize(app.handle());
             file_search::initialize(app.handle());
@@ -348,6 +350,8 @@ pub fn run() {
         .expect("error while building tauri application")
         .run(|app, event| {
             if matches!(event, tauri::RunEvent::Exit) {
+                system_settings::shutdown();
+                taskbar_appearance::advanced::shutdown();
                 file_search::shutdown(app);
                 workbench::shutdown(app);
                 local_translation::shutdown(app);

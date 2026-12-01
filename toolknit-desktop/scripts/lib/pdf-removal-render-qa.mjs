@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { mkdir, readFile, writeFile } from 'node:fs/promises';
+import { mkdir, readFile, writeFile, readdir } from 'node:fs/promises';
 import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
 import path from 'node:path';
@@ -41,9 +41,15 @@ export async function pdfRemovalRenderQa(directory) {
   async function compare(actual, expected, pages, { allPdfjsPages = false } = {}) {
     if (nativeChecksSkipped) return;
     await render(actual); await render(expected);
+    async function pageImage(file, page) {
+      const base = path.basename(file, '.pdf') + '-';
+      const matches = (await readdir(path.dirname(file))).filter(name => name.startsWith(base) && /^\d+\.png$/.test(name.slice(base.length)) && Number(name.slice(base.length, -4)) === page);
+      assert.equal(matches.length, 1, 'Exactly one rendered page must exist');
+      return path.join(path.dirname(file), matches[0]);
+    }
     for (let page = 1; page <= pages; page++) {
-      const a = await sharp(actual.slice(0, -4) + `-${page}.png`).raw().toBuffer();
-      const b = await sharp(expected.slice(0, -4) + `-${page}.png`).raw().toBuffer();
+      const a = await sharp(await pageImage(actual, page)).raw().toBuffer();
+      const b = await sharp(await pageImage(expected, page)).raw().toBuffer();
       assert.ok(a.equals(b), `Poppler ${path.basename(actual)} page ${page}`); pixelChecks++;
     }
     const pageCount = allPdfjsPages ? pages : 1;

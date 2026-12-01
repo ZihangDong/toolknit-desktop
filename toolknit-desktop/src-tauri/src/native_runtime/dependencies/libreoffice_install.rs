@@ -1,7 +1,20 @@
-use super::super::office::{libreoffice_io_error, probe_libreoffice_detailed};
-#[cfg(target_os = "windows")]
-use super::libreoffice_extract::{extract_msi, ExtractionProgress};
+use super::super::office::{
+    libreoffice_io_error, probe_libreoffice_detailed, validate_office_kernel,
+};
 use super::*;
+use std::io::{Read, Write};
+use std::path::{Component, Path};
+use std::time::{Duration, Instant};
+
+const MAX_UNPACKED_BYTES: u64 = 600 * 1024 * 1024;
+const MAX_ZIP_ENTRIES: usize = 10_000;
+
+#[derive(Clone, Default, serde::Serialize)]
+pub(super) struct ExtractionProgress {
+    pub elapsed_seconds: u64,
+    pub extracted_files: u64,
+    pub extracted_bytes: u64,
+}
 
 // These x64 DLLs are shipped in the pinned, SHA-256-verified MSI. Administrative
 // extraction leaves them in System64; Windows loads app-local DLLs from program.
@@ -88,11 +101,8 @@ pub(super) fn ensure_app_local_libraries(runtime: &std::path::Path) -> Result<()
 pub(super) fn publish_validated_runtime(
     staged: &std::path::Path,
     destination: &std::path::Path,
-    validate: impl FnOnce(&std::path::Path) -> Result<(), String>,
     cancelled: impl Fn() -> bool,
 ) -> Result<(), String> {
-    ensure_app_local_libraries(staged)?;
-    validate(&staged.join("program/soffice.com"))?;
     if cancelled() {
         return Err("dependency-download:cancelled".into());
     }
@@ -120,46 +130,113 @@ pub(super) fn publish_validated_runtime(
     Ok(())
 }
 
-#[cfg(target_os = "windows")]
+fn extract_zip(
+    archive: &Path,
+    staged: &Path,
+    cancelled: impl Fn() -> bool,
+    mut report: impl FnMut(ExtractionProgress),
+) -> Result<ExtractionProgress, String> {
+    let zip_error = |_| "libreoffice-runtime:extract:zip".to_string();
+    let io_error = |error| libreoffice_io_error("extract", &error);
+    let unsafe_entry = || "libreoffice-runtime:extract:entry".to_string();
+    let size_error = || "libreoffice-runtime:extract:size".to_string();
+    let file = std::fs::File::open(archive).map_err(io_error)?;
+    let mut zip = zip::ZipArchive::new(file).map_err(zip_error)?;
+    if zip.len() > MAX_ZIP_ENTRIES {
+        return Err(size_error());
+    }
+
+    let started = Instant::now();
+    let mut last_report = started;
+    let mut progress = ExtractionProgress::default();
+    let mut buffer = vec![0_u8; 128 * 1024];
+    for index in 0..zip.len() {
+        if cancelled() {
+            return Err("dependency-download:cancelled".into());
+        }
+        let mut entry = zip.by_index(index).map_err(zip_error)?;
+        let relative = entry.enclosed_name().ok_or_else(unsafe_entry)?;
+        if entry.is_symlink() || relative.as_os_str().is_empty() || relative.components().any(|part| {
+            match part {
+                Component::Normal(name) => {
+                    let name = name.to_string_lossy();
+                    name.contains([':', '\\']) || name.ends_with(['.', ' '])
+                }
+                _ => true,
+            }
+        }) {
+            return Err(unsafe_entry());
+        }
+        let path = staged.join(relative);
+        if entry.is_dir() {
+            std::fs::create_dir_all(&path).map_err(io_error)?;
+            continue;
+        }
+        let expected = entry.size();
+        if expected > MAX_UNPACKED_BYTES - progress.extracted_bytes {
+            return Err(size_error());
+        }
+        std::fs::create_dir_all(path.parent().ok_or_else(unsafe_entry)?).map_err(io_error)?;
+        let mut output = std::fs::OpenOptions::new()
+            .write(true)
+            .create_new(true)
+            .open(&path)
+            .map_err(io_error)?;
+        let mut copied = 0;
+        loop {
+            if cancelled() {
+                return Err("dependency-download:cancelled".into());
+            }
+            let count = entry.read(&mut buffer).map_err(io_error)?;
+            if count == 0 {
+                break;
+            }
+            copied += count as u64;
+            if copied > expected {
+                return Err(size_error());
+            }
+            output.write_all(&buffer[..count]).map_err(io_error)?;
+        }
+        if copied != expected {
+            return Err(size_error());
+        }
+        progress.extracted_files += 1;
+        progress.extracted_bytes += copied;
+        if last_report.elapsed() >= Duration::from_millis(250) {
+            progress.elapsed_seconds = started.elapsed().as_secs();
+            report(progress.clone());
+            last_report = Instant::now();
+        }
+    }
+    progress.elapsed_seconds = started.elapsed().as_secs();
+    report(progress.clone());
+    Ok(progress)
+}
+
 pub(super) fn extract_and_validate(
-    archive: &std::path::Path,
-    destination: &std::path::Path,
+    archive: &Path,
+    destination: &Path,
     mut report: impl FnMut(&str, ExtractionProgress),
 ) -> Result<(), String> {
-    // A service-side MSI operation can outlive its client on cancellation.
-    // Never reuse/delete its directory while retrying a different session.
     let staged = destination.with_file_name(format!(
-        "{}.installing-{}-{}",
-        destination
-            .file_name()
-            .ok_or("libreoffice-runtime:extract:path")?
-            .to_string_lossy(),
+        "{LIBREOFFICE_KERNEL_ID}.installing-{}-{}",
         std::process::id(),
         std::time::SystemTime::now()
             .duration_since(std::time::UNIX_EPOCH)
             .unwrap_or_default()
             .as_nanos()
     ));
-    std::fs::create_dir(&staged).map_err(|e| libreoffice_io_error("extract", &e))?;
+    std::fs::create_dir(&staged).map_err(|error| libreoffice_io_error("extract", &error))?;
     let result = (|| {
         let cancelled = || CANCEL_LIBREOFFICE_DOWNLOAD.load(Ordering::SeqCst);
-        if cancelled() {
-            return Err("dependency-download:cancelled".into());
-        }
-        let mut last_progress = ExtractionProgress::default();
-        extract_msi(archive, &staged, cancelled, |progress| {
-            last_progress = progress.clone();
+        let progress = extract_zip(archive, &staged, cancelled, |progress| {
             report("installing", progress);
         })?;
-        publish_validated_runtime(
-            &staged,
-            destination,
-            |executable| {
-                report("verifying", last_progress);
-                probe_libreoffice_detailed(executable, "managed", 30_000, cancelled).map(|_| ())
-            },
-            cancelled,
-        )
+        report("verifying", progress);
+        let executable = staged.join("runtime/program/soffice.com");
+        validate_office_kernel(&executable)?;
+        probe_libreoffice_detailed(&executable, "managed", 30_000, cancelled)?;
+        publish_validated_runtime(&staged, destination, cancelled)
     })();
     if result.is_err() {
         let _ = std::fs::remove_dir_all(&staged);

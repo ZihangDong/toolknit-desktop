@@ -26,7 +26,7 @@ function readFilters(dict) {
   const filter = dict.lookup(N('Filter'));
   let stages = [];
   if (filter instanceof PDFArray) {
-    if (filter.size() < 1 || filter.size() > 2) throw removeError('filter');
+    if (filter.size() < 1 || filter.size() > 4) throw removeError('filter');
     stages = filter.asArray().map(value => filter.context.lookup(value));
   } else if (filter !== undefined && filter !== PDFNull) {
     stages = [filter];
@@ -35,9 +35,8 @@ function readFilters(dict) {
   }
   if (stages.some(value => !(value instanceof PDFName))) throw removeError('filter');
   const names = stages.map(value => value.decodeText());
-  const [first, second] = names;
-  if (names.length === 2 ? !asciiFilters.has(first) || ![FLATE, RUN_LENGTH, LZW].includes(second)
-    : names.length === 1 && ![FLATE, RUN_LENGTH, LZW].includes(first) && !asciiFilters.has(first)) throw removeError('filter');
+  if (names.some((name, index) => !asciiFilters.has(name)
+    && !(index === names.length - 1 && [FLATE, RUN_LENGTH, LZW].includes(name)))) throw removeError('filter');
 
   const parameters = dict.lookup(N('DecodeParms'));
   let settings = names.map(() => PDFNull);

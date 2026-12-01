@@ -1,6 +1,7 @@
 import { createLifecycleScope } from '../../app/tool-lifecycle.js';
 import { bindGlobalToolPageChrome } from '../../shared/tool-page-shell.js';
 import { clamp } from './core.js';
+import { matchesShortcut } from '../../app/shortcuts.js';
 export async function createController({runtime,tr,q,notify,save,getCurrentWindow},data){
   const scope=createLifecycleScope(), image=q('ViewImage'),stage=q('ViewerStage');
   const native=getCurrentWindow();let zoom=1,x=0,y=0,drag=null,frame=0,busy=false,disposed=false;
@@ -22,7 +23,13 @@ export async function createController({runtime,tr,q,notify,save,getCurrentWindo
   scope.event(stage,'pointerdown',e=>{drag={px:e.clientX,py:e.clientY,x,y};stage.setPointerCapture(e.pointerId);});
   scope.event(stage,'pointermove',e=>{if(!drag)return;x=drag.x+e.clientX-drag.px;y=drag.y+e.clientY-drag.py;if(!frame)frame=requestAnimationFrame(()=>{frame=0;render();});});
   scope.event(stage,'pointerup',()=>{drag=null;});scope.event(stage,'pointercancel',()=>{drag=null;});
-  scope.event(document,'keydown',e=>{if(q('Dialog')?.classList.contains('visible'))return;if(e.key==='Escape')close();if((e.ctrlKey||e.metaKey)&&['s','c'].includes(e.key.toLowerCase())){e.preventDefault();void action(e.key.toLowerCase()==='s'?'save':'copy');}});
+  scope.event(document,'keydown',event=>{
+    if(q('Dialog')?.classList.contains('visible'))return;
+    if(event.key==='Escape')close();
+    const bindings=data.context?.shortcuts;
+    const command=matchesShortcut(event,'saveScreenshot',bindings)?'save':matchesShortcut(event,'copyScreenshot',bindings)?'copy':null;
+    if(command){event.preventDefault();void action(command);}
+  });
   const observer=new ResizeObserver(fit);observer.observe(stage);scope.use(()=>observer.disconnect());fit();
-  return {dispose(){disposed=true;scope.dispose();cancelAnimationFrame(frame);image.removeAttribute('src');}};
+  return {contextChanged(next){data.context=next;},dispose(){disposed=true;scope.dispose();cancelAnimationFrame(frame);image.removeAttribute('src');}};
 }

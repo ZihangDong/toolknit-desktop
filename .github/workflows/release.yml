@@ -140,11 +140,6 @@ jobs:
       - name: Install dependencies
         run: npm ci
 
-      - name: Prepare locked Office kernel
-        env:
-          TOOLKNIT_OFFICE_KERNEL_URL: ${{ vars.TOOLKNIT_OFFICE_KERNEL_URL }}
-        run: npm run prepare:release-office-kernel
-
       - name: Build frontend
         run: npm run build
 
@@ -217,6 +212,7 @@ jobs:
           files: |
             toolknit-desktop/src-tauri/target/release/bundle/nsis/*.exe
             toolknit-desktop/src-tauri/target/release/bundle/nsis/*.exe.sha256
+            toolknit-desktop/src-tauri/resources/taskbar-appearance/TranslucentTB-2026.4-source.zip
           draft: true
           prerelease: false
           generate_release_notes: true

@@ -733,12 +733,15 @@ pub async fn download_matting_model(
         .unwrap_or_else(|| "auto".to_string())
         .trim()
         .to_ascii_lowercase();
-    let candidates: Vec<&str> = match requested.as_str() {
-        "china" | "official" | "auto" | "auto-china" | "auto-official" | "7caiyun" => vec!["7caiyun"],
+    let candidates = match requested.as_str() {
+        "china" | "official" | "auto" | "auto-china" | "auto-official" | "7caiyun" => vec![dependency_download::MATTING_URL, dependency_download::MATTING_MIRROR_URL],
         _ => return Err("matting:unknown-source".into()),
     };
     let mut last_error = String::from("matting:download-failed");
-    for candidate in candidates {
+    let mut candidates = candidates.into_iter();
+    let mut retry = None;
+    let mut checksum_retries = std::collections::HashSet::new();
+    while let Some(candidate) = retry.take().or_else(|| candidates.next()) {
         if MATTING_DOWNLOAD_CANCEL.load(Ordering::SeqCst) {
             return Err("dependency-download:cancelled".to_string());
         }
@@ -752,8 +755,7 @@ pub async fn download_matting_model(
             let _ = std::fs::remove_file(&partial);
             resume_from = 0;
         }
-        let url = matting_model_source(Some(candidate))?;
-        let mut request = client.get(url);
+        let mut request = client.get(candidate);
         if resume_from > 0 {
             request = request.header(reqwest::header::RANGE, format!("bytes={resume_from}-"));
         }
@@ -845,6 +847,7 @@ pub async fn download_matting_model(
                 break;
             }
             last_error = "dependency-download:verify".into();
+            if checksum_retries.insert(candidate) { retry = Some(candidate); }
         } else {
             last_error = "dependency-download:size".into();
         }

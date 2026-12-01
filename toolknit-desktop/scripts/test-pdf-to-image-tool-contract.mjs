@@ -35,7 +35,7 @@ assert.match(specs, /'pdf-to-image':\s*Object\.freeze\(\{[\s\S]*?import\('\.\/pd
 assert.doesNotMatch(main, /from ['"].*pdf-to-image-ui\.js['"]|initPdfToImageTool/);
 const toastInitIndex = runtime.indexOf('const toastManager = createToastManager');
 const customBackgroundRuntimeIndex = runtime.indexOf('customBackgroundSettingsRuntime = createCustomBackgroundSettingsRuntime');
-const screenPickerRuntimeIndex = runtime.indexOf('const screenPickerSettingsRuntime = createScreenPickerSettingsRuntime');
+const screenPickerRuntimeIndex = runtime.indexOf('createShortcutSettingsRuntime({');
 assert.ok(toastInitIndex >= 0, 'startup must initialize Toast');
 assert.ok(customBackgroundRuntimeIndex > toastInitIndex, 'Toast must initialize before custom background settings');
 assert.ok(screenPickerRuntimeIndex > toastInitIndex, 'Toast must initialize before screen picker settings');

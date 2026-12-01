@@ -4121,6 +4121,24 @@
       "note": "Visual OCR boxes, pixel replacement and export require the desktop editor."
     },
     {
+      "desktop": "pdf-redact",
+      "scope": "desktop-only",
+      "tools": [],
+      "note": "PDF page selection, visual redaction and verification require the desktop editor."
+    },
+    {
+      "desktop": "table-scan",
+      "scope": "desktop-only",
+      "tools": [],
+      "note": "Local OCR and interactive table review require the desktop workbench."
+    },
+    {
+      "desktop": "pdf-object-remove",
+      "scope": "desktop-only",
+      "tools": [],
+      "note": "Per-object review and mandatory before/after preview have no CLI/MCP entry."
+    },
+    {
       "desktop": "pdf-to-ppt",
       "scope": "desktop-only",
       "tools": [],
@@ -4535,6 +4553,12 @@
         "toolknit_image_icons"
       ],
       "note": ""
+    },
+    {
+      "desktop": "taskbar-appearance",
+      "scope": "desktop-only",
+      "tools": [],
+      "note": "Windows system settings and taskbar appearance controls require the interactive desktop app."
     },
     {
       "desktop": "hardware-overview",

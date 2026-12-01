@@ -9,6 +9,7 @@ use tauri::Manager;
 
 pub(crate) use folders::FolderState;
 pub(crate) use launcher::LauncherState;
+pub(crate) use launcher::{bootstrap as register_launcher_shortcut, unregister as unregister_launcher_shortcut};
 pub(crate) fn bootstrap(app: &tauri::AppHandle) {
     launcher::bootstrap(app);
     folders::bootstrap(app);

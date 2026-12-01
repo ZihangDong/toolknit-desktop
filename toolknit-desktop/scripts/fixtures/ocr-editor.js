@@ -1,11 +1,13 @@
 import markup from '../../src/features/ocr-editor/template.js';
 import { initOcrEditorTool } from '../../src/features/ocr-editor/tool.js';
 import { createTaskCenter } from '../../src/app/task-center.js';
+import { createToastManager } from '../../src/app/toast-manager.js';
 import { applyTheme } from '../../src/app/theme-palette.js';
 import { setLangWithoutFade } from '../../src/i18n.js';
 import { createIcons, icons } from 'lucide';
 const params=new URLSearchParams(location.search);applyTheme(document.documentElement,{mode:params.get('theme')||'light'});setLangWithoutFade(params.get('lang')||'zh');
-document.body.insertAdjacentHTML('beforeend',markup);
+document.body.insertAdjacentHTML('beforeend','<div class="toast-container" id="toastContainer"></div>'+markup);
+window.showToast=createToastManager({getLanguage:()=>document.documentElement.lang}).show;
 const state=window.ocrEditTest={mode:'normal',holdSave:false,failSave:false,calls:[],center:createTaskCenter({storage:localStorage}),native:params.has('native')};
 const wait=ms=>new Promise(resolve=>setTimeout(resolve,ms));
 if(params.has('adapter')) window.__TAURI_INTERNALS__={invoke:async(command,args)=>{

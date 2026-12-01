@@ -657,15 +657,30 @@ pub(crate) fn custom_background_server_port(root: std::path::PathBuf) -> Result<
     Ok(*CUSTOM_BACKGROUND_SERVER_PORT.get().unwrap_or(&port))
 }
 
+fn canonicalize_background_path(
+    path: &std::path::Path,
+    description: &str,
+) -> Result<Option<std::path::PathBuf>, String> {
+    match path.canonicalize() {
+        Ok(path) => Ok(Some(path)),
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(None),
+        Err(error) => Err(format!("Cannot access {description}: {error}")),
+    }
+}
+
 #[tauri::command]
-pub(crate) fn get_custom_background_media_url(app: tauri::AppHandle, path: String) -> Result<String, String> {
-    let root = custom_background_dir(&app)?;
-    let root = root
-        .canonicalize()
-        .map_err(|error| format!("Cannot access background folder: {error}"))?;
-    let file = std::path::PathBuf::from(path)
-        .canonicalize()
-        .map_err(|error| format!("Cannot access imported background: {error}"))?;
+pub(crate) fn get_custom_background_media_url(
+    app: tauri::AppHandle,
+    path: String,
+) -> Result<Option<String>, String> {
+    let Some(root) = canonicalize_background_path(&custom_background_dir(&app)?, "background folder")?
+    else {
+        return Ok(None);
+    };
+    let Some(file) = canonicalize_background_path(std::path::Path::new(&path), "imported background")?
+    else {
+        return Ok(None);
+    };
     if !file.starts_with(&root) || !file.is_file() {
         return Err("Custom background path is not permitted".to_string());
     }
@@ -676,15 +691,44 @@ pub(crate) fn get_custom_background_media_url(app: tauri::AppHandle, path: Strin
         .ok_or("Invalid imported background file")?;
     let port = custom_background_server_port(root)?;
     let access_token = custom_background_server_token()?;
-    Ok(format!(
+    Ok(Some(format!(
         "http://127.0.0.1:{port}/custom-background/{access_token}/{filename}"
-    ))
+    )))
 }
 
 #[cfg(test)]
 mod custom_background_media_tests {
     use super::*;
     use std::io::{Read, Write};
+
+    #[test]
+    fn reports_when_the_stored_background_or_its_folder_is_missing() {
+        let root = std::env::temp_dir().join(format!(
+            "toolknit-missing-background-test-{}",
+            std::process::id()
+        ));
+        let folder = root.join("custom-background");
+        let file = folder.join("background-42.jpg");
+        assert_eq!(
+            canonicalize_background_path(&folder, "background folder").unwrap(),
+            None
+        );
+
+        std::fs::create_dir_all(&folder).unwrap();
+        assert_eq!(
+            canonicalize_background_path(&file, "imported background").unwrap(),
+            None
+        );
+        std::fs::write(&file, b"test").unwrap();
+        assert_eq!(
+            canonicalize_background_path(&file, "imported background").unwrap(),
+            Some(file.canonicalize().unwrap())
+        );
+
+        std::fs::remove_file(file).unwrap();
+        std::fs::remove_dir(folder).unwrap();
+        std::fs::remove_dir(root).unwrap();
+    }
 
     #[test]
     fn background_temp_path_keeps_the_real_media_extension() {

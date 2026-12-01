@@ -44,9 +44,11 @@ assert.match(tool, /REQUEST_TIMEOUT_MS = AI_PROVIDER_LIMITS\.maxTimeoutMs/);
 assert.match(tool, /timeoutMs: REQUEST_TIMEOUT_MS, reasoningEffort: 'low'/);
 assert.match(tool, /error instanceof AiProviderError/);
 assert.match(tool, /error\.code === 'timeout'/);
-assert.match(tool, /import '\.\.\/ai-workbench\/ai-workbench-shared\.css'/);
-assert.match(tool, /import '\.\/ai-table\.css'/);
-assert.match(tool, /import '\.\/ai-table\.css';\s*import '\.\.\/\.\.\/styles\/components\/ai-workbench\.css'/);
+assert.deepEqual(Array.from(tool.matchAll(/^\s*import\s+['"]([^'"]+\.css)['"]/gm), match => match[1]), [
+  '../ai-workbench/ai-workbench-shared.css',
+  './ai-table.css',
+  '../../styles/components/ai-workbench.css'
+], 'AI Table styles must load once in cascade order');
 assert.match(tool, /requests\.cancel\(\)/);
 assert.match(tool, /owner\.use\(\(\) => requests\.cancel\(request\.id\)\)/);
 assert.match(tool, /releaseRequest\(\)/);

@@ -348,29 +348,51 @@ html:root[data-theme] .settings-overlay.v2-settings .settings-v2-poster-meta str
 }
 
 html:root[data-theme] .settings-overlay.v2-settings .settings-v2-poster-list { gap: 10px; }
-html:root[data-theme] .settings-overlay.v2-settings .settings-v2-poster-list span {
+html:root[data-theme] .settings-overlay.v2-settings .settings-v2-poster-list button {
   max-width: 100%;
-  border: 0;
-  color: var(--ink);
-  background: transparent;
-  letter-spacing: 0;
-  -webkit-mask-image: none;
-  mask-image: none;
-}
-html:root[data-theme] .settings-overlay.v2-settings .settings-v2-poster-list > span {
   min-height: 36px;
   padding: 8px 14px;
+  border: 0;
   border-radius: var(--settings-light-control-radius);
+  color: var(--ink);
   background: var(--tk-page-bg);
+  letter-spacing: 0;
 }
-html:root[data-theme] .settings-overlay.v2-settings .settings-v2-poster-list > span > span { min-width: 0; padding: 0; border-radius: 0; }
+html:root[data-theme] .settings-overlay.v2-settings .settings-v2-poster-list button:hover {
+  background: var(--tk-home-icon-bg);
+}
+html:root[data-theme] .settings-overlay.v2-settings .settings-v2-poster-list button:focus-visible {
+  outline: 2px solid var(--tk-border-strong);
+  outline-offset: 2px;
+}
+html:root[data-theme] .settings-overlay.v2-settings .settings-v2-poster-list button span { min-width: 0; }
 html:root[data-theme] .settings-overlay.v2-settings .settings-v2-poster-list svg { flex: 0 0 14px; }
 
-html:root[data-theme] .settings-overlay.v2-settings .settings-v2-grid { gap: 16px; }
+#settingsOverlay :is(h2, h3)[id^="settings-section-"] {
+  scroll-margin-block-start: 24px;
+}
+
+html:root[data-theme] .settings-overlay.v2-settings .settings-v2-grid {
+  min-width: 0;
+  gap: 12px;
+}
+
+.settings-v2-section-heading {
+  grid-column: 1 / -1;
+  margin: 12px 0 0;
+  padding: 0 0 8px;
+  border-bottom: 1px solid var(--line);
+  color: var(--ink);
+  font-size: 18px;
+  font-weight: 600;
+  line-height: 1.4;
+}
+
+.settings-v2-section-heading:first-child { margin-top: 0; }
 
 html:root[data-theme] .settings-overlay.v2-settings .settings-v2-card {
-  padding: 22px;
-  border-radius: var(--settings-light-panel-radius);
+  padding: 18px 20px;
+  border-radius: 18px;
   background: var(--tk-home-card-bg);
 }
 
@@ -378,11 +400,7 @@ html:root[data-theme] .settings-overlay.v2-settings .settings-v2-card.span-4 { g
 html:root[data-theme] .settings-overlay.v2-settings .settings-v2-card.span-6 { grid-column: span 6; }
 html:root[data-theme] .settings-overlay.v2-settings .settings-v2-card.span-12 { grid-column: 1 / -1; }
 
-html:root[data-theme] .settings-overlay.v2-settings .settings-v2-head { margin-bottom: 16px; }
-html:root[data-theme] .settings-overlay.v2-settings .settings-v2-head h2 {
-  margin: 0;
-  line-height: 1.4;
-}
+html:root[data-theme] .settings-overlay.v2-settings .settings-v2-head { margin-bottom: 12px; }
 
 html:root[data-theme] .settings-overlay.v2-settings :is(.settings-v2-hint, .settings-theme-hint, .settings-v2-toggle-copy span, .settings-v2-background-summary, .settings-v2-background-preview-copy, .settings-v2-font-slot-copy span, .settings-v2-font-slot.is-custom .settings-v2-font-slot-copy span) {
   color: var(--muted);
@@ -391,9 +409,9 @@ html:root[data-theme] .settings-overlay.v2-settings :is(.settings-v2-hint, .sett
 
 html:root[data-theme] .settings-overlay.v2-settings :is(.settings-v2-sound-style-label, .settings-v2-radius-value) { letter-spacing: 0; }
 html:root[data-theme] .settings-overlay.v2-settings .settings-theme-options { border-color: var(--line); }
-html:root[data-theme] .settings-overlay.v2-settings .settings-v2-row { margin-top: 0; }
+html:root[data-theme] .settings-overlay.v2-settings .settings-v2-row { margin-top: 0; gap: 8px 12px; }
 html:root[data-theme] .settings-overlay.v2-settings .settings-v2-path {
-  flex-basis: 100%;
+  flex-basis: 200px;
   padding: 0;
   border: 0;
   border-radius: 0;
@@ -401,6 +419,8 @@ html:root[data-theme] .settings-overlay.v2-settings .settings-v2-path {
   color: var(--muted);
   line-height: 1.7;
 }
+html:root[data-theme] .settings-overlay.v2-settings .settings-v2-storage-card .settings-v2-path { flex-basis: 100%; }
+html:root[data-theme] .settings-overlay.v2-settings .settings-v2-card .settings-v2-hint { margin-top: 8px; }
 
 html:root[data-theme] .settings-overlay.v2-settings .settings-v2-choice-row { margin-top: 0; }
 html:root[data-theme] .settings-overlay.v2-settings .settings-v2-choice-row.settings-row { padding: 0; border: 0; }
@@ -490,6 +510,28 @@ html:root[data-theme] .settings-overlay.v2-settings .settings-v2-background-prev
 }
 html:root[data-theme] .settings-overlay.v2-settings .settings-v2-background-preview-grid { display: none; }
 html:root[data-theme] .settings-overlay.v2-settings .settings-v2-background-actions { margin-top: 12px; }
+html:root[data-theme] .settings-overlay.v2-settings .settings-v2-background-actions .settings-v2-btn { flex: 0 1 auto; }
+.settings-v2-background-gradient {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: end;
+  gap: 12px 16px;
+  margin-top: 14px;
+}
+.settings-v2-background-gradient[hidden] { display: none; }
+.settings-v2-background-gradient label {
+  display: grid;
+  justify-items: start;
+  gap: 6px;
+  color: var(--ink);
+  font-size: 13px;
+}
+html:root[data-theme] .v2-settings .settings-v2-background-gradient .settings-theme-hex {
+  width: 84px;
+  padding-inline: 10px;
+  border-radius: 8px;
+}
+html:root[data-theme] .v2-settings .settings-v2-background-gradient .settings-v2-btn { min-height: 40px; }
 html:root[data-theme] .settings-overlay.v2-settings .settings-v2-background-import {
   border: 0;
   border-radius: var(--settings-light-panel-radius);
@@ -517,7 +559,8 @@ html:root[data-theme] .settings-overlay.v2-settings .settings-v2-background-impo
 }
 
 @media (max-width: 480px) {
-  html:root[data-theme] .settings-overlay.v2-settings :is(.settings-v2-card, .settings-v2-poster) { padding: 22px; }
+  html:root[data-theme] .settings-overlay.v2-settings .settings-v2-poster { padding: 22px; }
+  html:root[data-theme] .settings-overlay.v2-settings .settings-v2-card { padding: 16px; }
   html:root[data-theme] .settings-overlay.v2-settings .settings-v2-font-slot { flex-wrap: wrap; }
   html:root[data-theme] .settings-overlay.v2-settings .settings-v2-link-grid { grid-template-columns: minmax(0, 1fr); }
 }
@@ -525,4 +568,97 @@ html:root[data-theme] .settings-overlay.v2-settings .settings-v2-background-impo
 @media (prefers-reduced-motion: reduce) {
   html:root[data-theme] .settings-overlay.v2-settings .settings-v2-card :is(button, input),
   html:root[data-theme] .settings-overlay.v2-settings .settings-v2-switch::before { transition: none; }
+}
+.settings-shortcut-section-title {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin: 14px 0 4px;
+}
+
+.settings-shortcut-section-title h4 {
+  margin: 0;
+}
+
+.settings-shortcut-row {
+  display: grid;
+  grid-template-columns: minmax(120px, 1fr) minmax(0, 2fr);
+  gap: 8px 16px;
+  align-items: start;
+  padding: 12px 0;
+  border-top: 1px solid var(--tk-border);
+}
+
+.settings-shortcut-copy {
+  display: grid;
+  gap: 4px;
+}
+
+.settings-shortcut-copy label {
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.settings-shortcut-actions {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.settings-shortcut-actions input {
+  flex: 1 1 108px;
+  min-width: 100px;
+  min-height: 34px;
+  padding: 5px 8px;
+  border: 1px solid var(--tk-border-strong);
+  border-radius: 7px;
+  background: var(--tk-page-bg);
+  color: var(--tk-ink);
+  font: inherit;
+  font-size: 13px;
+}
+
+.settings-shortcut-actions .settings-v2-btn {
+  padding-inline: 10px;
+}
+
+.settings-shortcut-actions button[aria-pressed="true"] {
+  border-color: var(--tk-accent);
+}
+
+.settings-shortcut-status, .settings-shortcut-message {
+  color: var(--tk-muted);
+  font-size: 12px;
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+}
+
+.settings-shortcut-message {
+  margin: 0 0 8px;
+}
+
+.settings-shortcut-message:empty, .settings-shortcut-status:empty {
+  display: none;
+}
+
+.settings-shortcut-status[data-warning="true"], .settings-shortcut-message[data-warning="true"] {
+  color: var(--tk-danger);
+}
+
+.settings-focus-shortcuts {
+  padding-top: 12px;
+  border-top: 1px solid var(--tk-border);
+}
+
+.settings-focus-shortcuts summary {
+  font-weight: 600;
+  cursor: pointer;
+}
+
+@media (max-width: 1080px) {
+  .settings-shortcut-row {
+    grid-template-columns: minmax(0, 1fr);
+  }
 }

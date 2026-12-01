@@ -113,7 +113,13 @@ pub(super) async fn verify(app: &tauri::AppHandle) -> Result<(), String> {
     .await?;
     drop(guard);
     settle(app).await?;
-    visible(app, false, false).await?;
+    windows::on_main(app, |host| {
+        if [BAR, RESULTS, MENU].iter().any(|label| host.get_webview_window(label).is_some()) {
+            return Err("capture:disabled-window-retained".into());
+        }
+        Ok(())
+    })
+    .await?;
     assert!(
         !lock(&app.state::<FileSearchState>().inner)
             .preferences

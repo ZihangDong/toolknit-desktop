@@ -36,6 +36,25 @@ assert.match(messages[0].content, /party\/government/);
 assert.match(messages[0].content, /literary or biography/);
 assert.match(messages[1].content, /ToolKnit 2\.0/);
 
+const longDraftRequest = { ...request, slide_count: 20 };
+const compactMessages = buildPptOutlineMessages(longDraftRequest, { compact: true });
+assert.match(compactMessages[0].content, /exactly 20 slides/);
+assert.match(compactMessages[0].content, /"speaker_note"/);
+assert.doesNotMatch(compactMessages[0].content, /"quality_check"|"asset_slots"/);
+assert.match(compactMessages[1].content, /ToolKnit 2\.0/);
+const compactOutline = normalizePptOutlineResult({
+  ready: true,
+  slides: Array.from({ length: 20 }, (_, index) => ({
+    title: `结论 ${index + 1}`,
+    body: ['第一项', '第二项'],
+    layout_intent: { kind: 'comparison' },
+    speaker_note: '请说明差异'
+  }))
+}, longDraftRequest);
+assert.equal(compactOutline.slides.length, 20);
+assert.equal(compactOutline.slides[19].layout_intent.kind, 'comparison');
+assert.equal(compactOutline.slides[19].speaker_note, '请说明差异');
+
 const payload = {
   ready: true,
   title: 'ToolKnit 2.0 发布演示',

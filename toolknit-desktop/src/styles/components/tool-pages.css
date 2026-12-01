@@ -301,7 +301,7 @@ html:root[data-theme] :is(.pdf-merge-v2, .excel-to-pdf-overlay, .tool-page-v2-li
   color: var(--tk-ink);
 }
 
-html:root[data-theme] :is(.pdf-merge-v2, .excel-to-pdf-overlay, .tool-page-v2-light) :is(.pdf-merge-v2-subtitle, .pdf-merge-v2-upload p, .pdf-merge-v2-section-head p, .pdf-merge-v2-actions > span, .pdf-merge-v2-poster-note strong, .pdf-merge-v2-step strong, .pdf-merge-info-item, .pdf-enhance-strength-hint) {
+html:root[data-theme] :is(.pdf-merge-v2, .excel-to-pdf-overlay, .tool-page-v2-light) :is(.pdf-merge-v2-subtitle, .pdf-merge-v2-upload p, .pdf-merge-v2-section-head p, .pdf-merge-v2-actions > span, .pdf-merge-v2-poster-note strong, .pdf-merge-v2-step strong, .pdf-merge-info-item) {
   color: var(--tk-muted);
 }
 

@@ -385,6 +385,20 @@ export function buildPptOutlineMessages(requestValue, options = {}) {
     `页数：${request.slide_count}`,
     `输出语言：${language}`
   ].filter(Boolean).join('\n');
+  if (options.compact) {
+    return [
+      {
+        role: 'system',
+        content: `Write a concise, editable presentation draft in ${language}.
+Deck type: ${deckTypeLabel}. ${deckTypeGuidance(request.deck_type)}
+Return one compact JSON object with exactly ${request.slide_count} slides in presentation order. Fill this shape:
+{"ready":true,"deck_type":"${request.deck_type}","title":"","subtitle":"","narrative":{"central_takeaway":""},"fact_bank":{"missing_facts":[]},"slides":[{"role":"","title":"","claim":"","body":["",""],"layout_intent":{"kind":""},"visual_suggestion":"","speaker_note":""}]}
+If the requested type is auto, choose one of: ${PPT_OUTLINE_DECK_TYPES.filter(item => item !== 'auto').join(', ')}.
+Choose slide roles from ${roleEnum} and layouts from ${layoutEnum}. Open with a cover and end with a clear next step. Give each slide a distinct takeaway, two brief bullets, one concrete visual suggestion, and one short presenter note. Keep the claim to one short sentence. Keep titles and bullets short enough for a 16:9 slide. Put facts needing confirmation in missing_facts. Do not invent facts, metrics, sources, or assets. Output only the indicated keys and omit empty optional values. No code fences or extra commentary.`
+      },
+      { role: 'user', content: userFacts }
+    ];
+  }
   return [
     {
       role: 'system',

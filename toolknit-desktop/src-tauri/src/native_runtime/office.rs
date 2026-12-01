@@ -9,6 +9,7 @@ pub(super) mod ppt {
 pub(super) use ppt::*;
 mod probe;
 mod bundled;
+pub(super) use bundled::validate as validate_office_kernel;
 pub(super) use probe::*;
 pub(super) mod excel {
     use super::*;

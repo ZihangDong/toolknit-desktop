@@ -6,6 +6,7 @@ html:root[data-theme] :is(.quick-screenshot,.shot-capture,.shot-viewer,.shot-his
   --shot-bg: var(--tk-page-bg); --shot-fg: var(--tk-ink); --shot-muted: var(--tk-muted); --shot-panel: var(--tk-inset); --shot-line: var(--tk-border);
 }
 .quick-screenshot { background: var(--shot-bg); }
+.pdf-merge-overlay.quick-screenshot { transition: none; }
 :is(.quick-screenshot,.shot-capture,.shot-viewer,.shot-history,.shot-dialog) [hidden] { display: none; }
 :is(.quick-screenshot,.shot-capture,.shot-viewer,.shot-history,.shot-dialog) button { cursor: pointer; }
 :is(.quick-screenshot,.shot-capture,.shot-viewer,.shot-history,.shot-dialog) button:disabled { opacity: .38; cursor: default; }

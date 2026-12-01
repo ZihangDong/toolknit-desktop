@@ -126,10 +126,12 @@ export async function checkSecondaryTheme(browser, url, output) {
       await click('#apiKeyPrivateHttpSwitch');
       assert.equal(await page.locator('#apiKeyPrivateHttpSwitch').getAttribute('aria-checked'), 'true');
       await click('#apiKeyPrivateHttpSwitch');
-      await page.locator('#apiKeyInput').fill('test-only-not-a-real-key');
-      await click('#apiKeyToggle');
-      assert.equal(await page.locator('#apiKeyInput').getAttribute('type'), 'text');
-      await click('#apiKeyToggle');
+      const testApiKey = 'test-only-not-a-real-key';
+      const keyInput = page.locator('#apiKeyInput');
+      await keyInput.fill(testApiKey);
+      assert.equal(await keyInput.getAttribute('type'), 'password');
+      assert.equal(await page.locator('.api-key-input-wrap button').count(), 0);
+      await capture('api-key-masked');
       await page.locator('#apiKeyCustomUrl').fill('https://example.com/v1/chat/completions');
       await page.locator('#apiKeyCustomModel').fill('fixture-model');
       await click('#apiKeySave');
@@ -137,6 +139,8 @@ export async function checkSecondaryTheme(browser, url, output) {
       assert.equal(await style('#apiKeyStatus', 'color'), 'rgb(27, 99, 61)');
       await closed('#apiKeyOverlay');
       await openKey();
+      assert.equal(await keyInput.getAttribute('type'), 'password');
+      assert.equal(await keyInput.inputValue(), testApiKey);
       assert.equal(await page.locator('#apiKeyCustomModel').inputValue(), 'fixture-model');
       await click('#apiKeyClear');
       await closed('#apiKeyOverlay');

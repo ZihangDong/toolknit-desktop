@@ -2,6 +2,20 @@ import pdfWorkerUrl from 'pdfjs-dist/legacy/build/pdf.worker.mjs?url';
 import { pdfjsDocumentOptions, destroyPdfDocument } from '../../shared/pdfjs-options.js';
 import { readRasterDimensions } from '../../core/image-dimensions.js';
 import { OCR_EDIT_LIMITS, editError, validateEditInput, validateEditDimensions, createEditHistory } from './core.js';
+
+const rasterTypes = [['png', 'image/png'], ['jpg', 'image/jpeg'], ['webp', 'image/webp'], ['bmp', 'image/bmp']];
+
+async function decodeRaster(bytes) {
+  for (const [format, mime] of rasterTypes) {
+    const dimensions = readRasterDimensions(bytes, format);
+    if (!dimensions) continue;
+    validateEditDimensions(dimensions.width, dimensions.height);
+    return createImageBitmap(new Blob([bytes], { type: mime }), { imageOrientation: 'from-image' })
+      .catch(() => { throw editError('decode'); });
+  }
+  throw editError('decode');
+}
+
 export function releaseEditPages(pages) { for (const page of pages) { page.source.width = page.source.height = 1; } }
 export async function loadEditPages(file, { invoke, check = () => {}, operation, progress = () => {} } = {}) {
   let pdf, task; const pages = []; let total = 0;
@@ -25,9 +39,7 @@ export async function loadEditPages(file, { invoke, check = () => {}, operation,
         await renderTask.promise; check(); sheet.cleanup(); progress(pages.length / pdf.numPages * 90);
       }
     } else {
-      const dimensions = readRasterDimensions(bytes,file.name.split('.').pop().toLowerCase()); if (!dimensions) throw editError('decode');
-      validateEditDimensions(dimensions.width,dimensions.height);
-      const bitmap = await createImageBitmap(new Blob([bytes]),{ imageOrientation:'from-image' });
+      const bitmap = await decodeRaster(bytes);
       try { check(); validateEditDimensions(bitmap.width,bitmap.height,total); const canvas = document.createElement('canvas'); canvas.width = bitmap.width; canvas.height = bitmap.height; add(canvas); const ctx = canvas.getContext('2d'); ctx.fillStyle = '#ffffff'; ctx.fillRect(0,0,canvas.width,canvas.height); ctx.drawImage(bitmap,0,0); } finally { bitmap.close(); }
     }
     check(); return pages;

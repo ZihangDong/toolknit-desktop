@@ -1,3 +1,4 @@
+import { matchesShortcut } from '../../app/shortcuts.js';
 import { createLifecycleScope } from '../../app/tool-lifecycle.js';
 import {
   AI_DOC_LIMITS,
@@ -864,14 +865,13 @@ export function createAiDocumentEditor({
     scroll.scrollLeft = 0;
     session.event(document, 'keydown', event => {
       if (!overlay.classList.contains('visible') || event.target?.getAttribute?.('contenteditable') === 'true') return;
-      const modifier = event.ctrlKey || event.metaKey;
-      if (modifier && event.key.toLowerCase() === 'z') {
+      if (matchesShortcut(event, 'undo')) {
         event.preventDefault();
-        if (event.shiftKey) redo(); else undo();
-      } else if (modifier && event.key.toLowerCase() === 'y') {
+        undo();
+      } else if (matchesShortcut(event, 'redo')) {
         event.preventDefault();
         redo();
-      } else if (event.key === 'Delete' || event.key === 'Backspace') {
+      } else if (matchesShortcut(event, 'remove')) {
         event.preventDefault();
         deleteSelected();
       }
