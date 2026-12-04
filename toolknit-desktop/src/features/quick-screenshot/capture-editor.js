@@ -15,7 +15,7 @@ import { loadCaptureSource, waitForCaptureStage } from './capture-source.js';
 export async function createController(services, data) {
   const { runtime, tr, q, notify, showDialog, getContext } = services;
   const scope = createLifecycleScope(), canvas = q('Canvas'), source = q('Desktop');
-  const toolbar = q('Toolbar');
+  const toolbar = q('Toolbar'), toolbarGrip = q('ToolbarGrip');
   const regionMode = data.recordingRegion === true;
   const sampler = document.createElement('canvas'), scratch = createPaintScratch();
   scope.use(()=>{sampler.width=sampler.height=scratch.pixels.width=scratch.pixels.height=scratch.mask.width=scratch.mask.height=1;});
@@ -23,6 +23,7 @@ export async function createController(services, data) {
   const state = { width: data.desktop.bounds.width, height: data.desktop.bounds.height, crop: null, candidate: null, items: [], selected: null, original: false };
   let disposed = false, closing = false, tool = 'select', drag = null, frame = 0, nextId = 0, busy = false, taskRevision = 0, abort = null, pointer = null;
   let canvasBounds, pendingHover, capturedPointer = null, originalPointer = null, originalButton, lastActions;
+  let toolbarPosition = null, toolbarDrag = null;
   let ocrCache = null, activeAiProvider = null;
   const localTranslation = createLocalTranslationRuntime({isTauri: services.isTauri, session: data.session});
   const localOcr = createLocalOcrRuntime({isTauri: services.isTauri, session: data.session});
@@ -77,17 +78,19 @@ export async function createController(services, data) {
     const { x, y, width, height } = state.crop;
     return { x: x + width / 2, y: y + height / 2 };
   }
-  function positionToolbar(area) {
+  function positionToolbar(cropArea) {
     const r = state.crop;
+    const area = toolbarPosition ? monitorArea(toolbarPosition.monitorPoint) : (cropArea ?? monitorArea(cropCenter()));
     const sx = innerWidth / state.width, sy = innerHeight / state.height;
     toolbar.style.maxWidth = `${Math.max(160, area.width - 16)}px`;
     const w = toolbar.offsetWidth, h = toolbar.offsetHeight;
     const below = (r.y + r.height) * sy + 12;
     const defaultTop = below + h < area.y + area.height ? below : r.y * sy - h - 12;
-    const x = clamp(r.x * sx, area.x + 8, Math.max(area.x + 8, area.x + area.width - w - 8));
-    const y = clamp(defaultTop, area.y + 8, Math.max(area.y + 8, area.y + area.height - h - 8));
+    const x = clamp(toolbarPosition?.x ?? r.x * sx, area.x + 8, Math.max(area.x + 8, area.x + area.width - w - 8));
+    const y = clamp(toolbarPosition?.y ?? defaultTop, area.y + 8, Math.max(area.y + 8, area.y + area.height - h - 8));
     toolbar.style.left = `${x}px`;
     toolbar.style.top = `${y}px`;
+    if (toolbarPosition) Object.assign(toolbarPosition, { x, y });
   }
   function positionTools() {
     const r = state.crop; toolbar.hidden = !r;
@@ -161,7 +164,7 @@ export async function createController(services, data) {
     }});requestAnimationFrame(()=>input.focus());
   }
   function down(e) {
-    if(disposed||closing||busy||e.button!==0||state.original)return;
+    if(disposed||closing||busy||toolbarDrag||e.button!==0||state.original)return;
     pendingHover=null;
     canvas.focus();const p=currentPoint(e);pointer=p;
     canvas.setPointerCapture(e.pointerId);capturedPointer=e.pointerId;
@@ -214,6 +217,7 @@ export async function createController(services, data) {
     drag=null;if(canvas.hasPointerCapture(e.pointerId))canvas.releasePointerCapture(e.pointerId);capturedPointer=null;commit();
   }
   function releasePointers() {
+    endToolbarDrag();
     for(const [target,id] of [[canvas,capturedPointer],[originalButton,originalPointer]]) {
       if(id!==null&&target?.hasPointerCapture(id))target.releasePointerCapture(id);
     }
@@ -251,7 +255,7 @@ export async function createController(services, data) {
       catch {if(!disposed){closing=false;busy=false;abort=null;activeAiProvider=null;draw();notify(tr('failed'));}}
       return;
     }
-    if(busy||drag)return;
+    if(busy||drag||toolbarDrag)return;
     if (regionMode) {
       if (action !== 'confirm-recording-region' || !state.crop) return;
       const crop = state.crop;
@@ -338,9 +342,46 @@ export async function createController(services, data) {
   scope.event(canvas,'pointerdown',down);scope.event(canvas,'pointermove',move);scope.event(canvas,'pointerup',up);scope.event(canvas,'pointercancel',rollbackDrag);
   scope.event(canvas,'lostpointercapture',()=>{capturedPointer=null;rollbackDrag();});
   scope.event(window,'blur',rollbackDrag);
+  function endToolbarDrag(event) {
+    if (!toolbarDrag || (event && event.pointerId !== toolbarDrag.pointerId)) return;
+    const { pointerId } = toolbarDrag;
+    toolbarDrag = null;
+    toolbarGrip.removeAttribute('data-dragging');
+    if (toolbarGrip.hasPointerCapture(pointerId)) toolbarGrip.releasePointerCapture(pointerId);
+  }
+  scope.event(toolbarGrip, 'pointerdown', e => {
+    if (e.button !== 0 || !state.crop || closing || busy || drag || toolbarDrag || state.original) return;
+    const { left, top } = toolbar.getBoundingClientRect();
+    toolbarGrip.setPointerCapture(e.pointerId);
+    toolbarDrag = { pointerId: e.pointerId, offsetX: e.clientX - left, offsetY: e.clientY - top };
+    toolbarGrip.setAttribute('data-dragging', '');
+    e.preventDefault();
+  });
+  scope.event(toolbarGrip, 'pointermove', e => {
+    if (e.pointerId !== toolbarDrag?.pointerId) return;
+    toolbarPosition = { x: e.clientX - toolbarDrag.offsetX, y: e.clientY - toolbarDrag.offsetY, monitorPoint: currentPoint(e) };
+    positionToolbar();
+  });
+  for (const type of ['pointerup', 'pointercancel', 'lostpointercapture']) scope.event(toolbarGrip, type, endToolbarDrag);
+  scope.event(window, 'blur', () => endToolbarDrag());
+  scope.event(toolbarGrip, 'keydown', e => {
+    const direction = { ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, -1], ArrowDown: [0, 1] }[e.key];
+    if (!direction) return;
+    e.preventDefault();
+    e.stopPropagation();
+    if (!state.crop || closing || busy || drag || toolbarDrag || state.original) return;
+    const { left, top } = toolbar.getBoundingClientRect();
+    const step = e.shiftKey ? 1 : 16;
+    toolbarPosition = {
+      x: left + direction[0] * step,
+      y: top + direction[1] * step,
+      monitorPoint: toolbarPosition?.monitorPoint ?? cropCenter()
+    };
+    positionToolbar();
+  });
   scope.event(canvas,'dblclick',e=>{if(tool!=='select'||busy||!state.crop)return;const item=[...state.items].reverse().find(a=>a.kind==='text'&&contains(a,currentPoint(e)));if(item)editText(item);});
   originalButton=q('Toolbar').querySelector('[data-shot-action="original"]');
-  function startOriginal() {if(!disposed&&!busy&&!drag&&state.crop){state.original=true;draw();}}
+  function startOriginal() {if(!disposed&&!busy&&!drag&&!toolbarDrag&&state.crop){state.original=true;draw();}}
   function endOriginal() {if(state.original){state.original=false;if(!disposed)draw();}}
   scope.event(originalButton,'pointerdown',e=>{if(e.button!==0||originalButton.disabled)return;e.preventDefault();originalButton.focus();originalButton.setPointerCapture(e.pointerId);originalPointer=e.pointerId;startOriginal();});
   scope.event(window,'pointerup',endOriginal);scope.event(window,'pointercancel',endOriginal);
@@ -362,10 +403,11 @@ export async function createController(services, data) {
   scope.event(q('Abort'),'click',()=>{abort?.abort();taskRevision++;busy=false;abort=null;activeAiProvider=null;draw();notify(tr('cancelled'));});
   scope.event(document,'keydown',e=>{
     if(e.target===originalButton&&(e.key===' '||e.key==='Enter')){e.preventDefault();startOriginal();return;}
+    if(e.target===toolbarGrip&&(e.key===' '||e.key==='Enter'))return;
     if(q('Dialog').classList.contains('visible')||e.target.closest('input, textarea, select, .tool-custom-select, .tool-custom-select-menu, [contenteditable="true"]'))return;
     if(e.key==='Escape'){e.preventDefault();void run('cancel');return;}
     if(state.original){e.preventDefault();return;}
-    if(busy)return;
+    if(busy||toolbarDrag)return;
     const matches=id=>matchesShortcut(e,id,data.context?.shortcuts);
     if (regionMode && e.key === 'Enter' && !e.target.closest('button')) {
       e.preventDefault();

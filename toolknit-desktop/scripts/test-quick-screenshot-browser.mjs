@@ -203,6 +203,26 @@ try{
     const toolbar = await page.locator('#shotToolbar').boundingBox();
     assert.ok(toolbar && toolbar.x >= 708 && toolbar.x + toolbar.width <= 1392
       && toolbar.y >= 78 && toolbar.y + toolbar.height <= 812, JSON.stringify(toolbar));
+    const grip = page.locator('#shotToolbarGrip');
+    const handle = await grip.boundingBox();
+    await page.mouse.move(handle.x + handle.width / 2, handle.y + handle.height / 2);
+    await page.mouse.down();
+    await page.mouse.move(110, 190, { steps: 12 });
+    await page.mouse.up();
+    const moved = await page.locator('#shotToolbar').boundingBox();
+    assert.ok(moved.x >= 8 && moved.x + moved.width <= 692 && moved.y < toolbar.y, JSON.stringify(moved));
+    assert.equal(await grip.getAttribute('data-dragging'), null);
+    assert.equal(await page.locator('#shotDimensions').textContent(), '490 × 165');
+    assert.equal(await page.evaluate(({ x, y }) => document.elementFromPoint(x, y).id, {
+      x: handle.x + handle.width / 2, y: handle.y + handle.height / 2
+    }), 'shotCanvas');
+    await grip.focus();
+    await page.keyboard.press('ArrowDown');
+    const nudged = await page.locator('#shotToolbar').boundingBox();
+    assert.equal(nudged.y, moved.y + 16);
+    await page.locator('[data-shot-action="rectangle"]').click();
+    assert.equal(await page.locator('[data-shot-action="rectangle"]').getAttribute('aria-pressed'), 'true');
+    assert.deepEqual(await page.locator('#shotToolbar').boundingBox(), nudged);
     await page.keyboard.press('Control+c');
     await page.waitForFunction(() => window.__shotCalls.some(call => call.args?.request?.action === 'confirm'));
     const request = await page.evaluate(() =>
@@ -215,7 +235,7 @@ try{
     for (const x of [650, 1000]) {
       assert.deepEqual(cropped.getImageData(x - 610, 40, 1, 1).data, ctx.getImageData(x, 330, 1, 1).data);
     }
-    results.push('simulated offset monitors at DPR 1.25: cross-monitor crop, toolbar bounds and exported pixels');
+    results.push('simulated offset monitors at DPR 1.25: drag and nudge the toolbar, preserve its position and the exported crop');
     await context.close();
   }
   for(const [theme,width,height,dpr]of [['light',1400,900,1],['dark',1400,900,1],['light',740,480,2],['dark',740,480,2]]){
@@ -239,7 +259,7 @@ try{
     assert.ok(box.x>=8&&box.y>=8&&box.x+box.width<=width-7&&box.y+box.height<=height-7,JSON.stringify(box));
     if(width===1400)assert.ok(box.width<1000,'toolbar must fit its contents instead of stretching to the screen edge');
     assert.ok(await page.locator('#shotToolbar').evaluate(el=>{
-      const bounds=el.getBoundingClientRect();return [...el.querySelectorAll('button,input')].every(control=>{
+      const bounds=el.getBoundingClientRect();return [...el.querySelectorAll('button,input')].filter(control=>control.getClientRects().length).every(control=>{
         const r=control.getBoundingClientRect();return r.left>=bounds.left&&r.right<=bounds.right&&r.bottom<=bounds.bottom;
       });
     }),'toolbar controls wrap within the available width');

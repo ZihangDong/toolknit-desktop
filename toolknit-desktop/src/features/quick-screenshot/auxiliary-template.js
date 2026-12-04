@@ -7,6 +7,7 @@ export const captureMarkup=`<section class="shot-capture" id="shotEditor"><img i
 <div id="shotMagnifier" class="shot-magnifier" hidden><canvas id="shotPixels" width="126" height="126"></canvas><span id="shotPixelInfo"></span></div>
 <div id="shotDimensions" class="shot-dimensions" hidden></div>
 <div id="shotToolbar" class="shot-toolbar" role="toolbar" hidden>
+<div id="shotToolbarGrip" class="shot-toolbar-grip" role="group" tabindex="0" aria-keyshortcuts="ArrowLeft ArrowRight ArrowUp ArrowDown" data-i18n-title="home.quickScreenshot.moveToolbar" data-i18n-aria-label="home.quickScreenshot.moveToolbar"><i data-lucide="grip-vertical" aria-hidden="true"></i></div>
 <div id="shotRegionActions" class="shot-tool-actions" hidden>
 <button type="button" data-shot-action="confirm-recording-region" data-i18n="home.screenRecording.confirmRegion"></button>${button('cancel-recording-region','x','cancel')}
 </div>

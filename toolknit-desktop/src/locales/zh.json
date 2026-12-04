@@ -2940,6 +2940,7 @@
       "desktopOnly": "请在 Windows 桌面程序中使用截图",
       "settingsSaved": "截图设置已更新",
       "annotations": "截图标注",
+      "moveToolbar": "拖动或用方向键移动截图工具栏",
       "select": "选择",
       "rectangle": "矩形",
       "ellipse": "圆形",

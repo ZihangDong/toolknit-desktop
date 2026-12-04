@@ -2940,6 +2940,7 @@
       "desktopOnly": "Use screenshot capture in the Windows desktop app",
       "settingsSaved": "Screenshot settings updated",
       "annotations": "Screenshot annotations",
+      "moveToolbar": "Drag or use the arrow keys to move the screenshot toolbar",
       "select": "Select",
       "rectangle": "Rectangle",
       "ellipse": "Ellipse",
