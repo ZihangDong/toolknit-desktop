@@ -1238,7 +1238,7 @@
               <div class="tools-hero-text">
                 <span class="tools-eyebrow" data-i18n="home.toolNames.videoEyebrow">Frame Studio</span>
                 <h2 data-i18n="nav.videoTools">视频工具</h2>
-                <p data-i18n="home.videoCategoryDesc">视频格式转换、高清单帧图与最长 30 秒 GIF。</p>
+                <p data-i18n="home.videoCategoryDesc">屏幕录制、视频格式转换、高清单帧图与 GIF。</p>
               </div>
               <div class="audio-search tools-search">
                 <input type="text" class="tools-search-input" data-i18n-placeholder="home.searchPlaceholder" placeholder="搜索工具...">
@@ -1248,6 +1248,16 @@
                 <button class="audio-clear-btn tools-clear-btn" data-i18n="home.clearSearch" style="display:none;">清除搜索结果</button>
               </div>
               <div class="audio-list">
+                <div class="audio-list-item" data-tool="screen-recording" role="button" tabindex="0" data-i18n-aria-label="home.toolNames.screenRecording">
+                  <div class="audio-list-icon"><i data-lucide="monitor"></i></div>
+                  <div class="audio-list-info">
+                    <div class="audio-list-title" data-i18n="home.toolNames.screenRecording">屏幕录制</div>
+                    <div class="audio-list-desc" data-i18n="home.toolNames.screenRecordingDesc">录制显示器或应用窗口，保存为 MP4</div>
+                  </div>
+                  <div class="audio-list-right">
+                    <div class="audio-list-tags"><span class="audio-tag" data-i18n="home.toolNames.videoCategoryTag">视频工具</span></div>
+                  </div>
+                </div>
                 <div class="audio-list-item" data-tool="video-convert" role="button" tabindex="0" data-i18n-aria-label="home.toolNames.videoConvert">
                   <div class="audio-list-icon"><i data-lucide="repeat"></i></div>
                   <div class="audio-list-info">

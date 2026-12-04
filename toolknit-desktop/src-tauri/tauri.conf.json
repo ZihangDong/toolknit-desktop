@@ -30,8 +30,8 @@
       }
     ],
     "security": {
-      "capabilities": ["default", "screenshot-windows", "desktop-feedback", "file-search-windows"],
-      "csp": "default-src 'self'; base-uri 'none'; object-src 'none'; frame-src 'none'; frame-ancestors 'none'; form-action 'none'; img-src 'self' blob: data: http://127.0.0.1:*; media-src 'self' blob: data: http://127.0.0.1:*; style-src 'self' 'unsafe-inline'; script-src 'self'; connect-src 'self' ipc: http://ipc.localhost https: http://localhost:* http://127.0.0.1:*; font-src 'self' data: asset: http://asset.localhost https://asset.localhost",
+      "capabilities": ["default", "screenshot-windows", "desktop-feedback", "file-search-windows", "recording-toolbar"],
+      "csp": "default-src 'self'; base-uri 'none'; object-src 'none'; frame-src 'none'; frame-ancestors 'none'; form-action 'none'; img-src 'self' blob: data: http://127.0.0.1:*; media-src 'self' blob: data: http://127.0.0.1:* asset: http://asset.localhost https://asset.localhost; style-src 'self' 'unsafe-inline'; script-src 'self'; connect-src 'self' ipc: http://ipc.localhost https: http://localhost:* http://127.0.0.1:*; font-src 'self' data: asset: http://asset.localhost https://asset.localhost",
       "dangerousDisableAssetCspModification": ["style-src"],
       "assetProtocol": {
         "enable": true,
@@ -49,6 +49,7 @@
       "../LICENSE",
       "../NOTICE",
       "../LICENSES/Local-OCR-Dependencies.txt",
+      "../LICENSES/Screen-Recording-Dependencies.txt",
       "../LICENSES/Material-Icon-Theme.txt",
       "vendor/tauri-runtime-wry/LICENSE-MIT",
       "vendor/tauri-runtime-wry/LICENSE-APACHE-2.0",

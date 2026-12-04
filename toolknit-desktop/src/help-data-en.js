@@ -810,6 +810,11 @@ toolknit ppt draft --outline-file outline.json --output-dir out --theme minimal-
     </div>`
   },
 
+  'screen-recording': {
+    title: 'Screen Recording',
+    html: `<div class="help-doc"><h2>Screen Recording</h2><p>Record a display, app window, or custom region to a local MP4. Requires Windows 10 version 2004 or later.</p><h3>How to use</h3><ol class="help-steps"><li>Open Screen Recording in Video Tools and choose a source. For a custom region, drag within one display and confirm the selection.</li><li>Choose a save location. System sound and microphone are off by default and can be turned on independently. System sound includes other apps playing on the default Windows output device, even when recording a window or region.</li><li>Pause and resume during a recording. The exported video skips the picture and sound from the paused interval.</li><li>Select Stop and Save in the tool or stop recording from the system tray.</li></ol></div>`
+  },
+
   'video-convert': {
     title: 'Video Convert',
     html: `<div class="help-doc">

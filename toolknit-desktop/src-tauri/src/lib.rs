@@ -18,6 +18,16 @@ mod teleprompter_whisper;
 
 pub use native_runtime::run;
 
+#[cfg(test)]
+fn test_temp_dir() -> std::path::PathBuf {
+    let desktop = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+        .parent()
+        .expect("desktop project directory");
+    let directory = desktop.join("tmp").join("test-runs");
+    std::fs::create_dir_all(&directory).expect("create project test directory");
+    directory
+}
+
 // Compatibility wrappers keep the public crate-level security contract stable
 // while the implementation lives in the platform boundary.
 #[allow(dead_code)]

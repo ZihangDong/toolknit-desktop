@@ -1,4 +1,4 @@
-//! These small auxiliary HWNDs own their CSS animation and have no system frame.
+//! Auxiliary HWNDs with a custom WebView surface and no system frame.
 //! Tao retains caption styles for normal borderless windows; active filter focus
 //! can otherwise ask Windows/DWM to paint that frame during a transparent fade.
 use std::mem::size_of;
@@ -31,22 +31,24 @@ unsafe extern "system" fn procedure(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM
     }
     DefSubclassProc(hwnd, msg, wp, lp)
 }
-pub(super) fn configure(hwnd: HWND) -> Result<(), String> {
+pub(crate) fn configure(hwnd: HWND) -> Result<(), String> {
     unsafe {
-        if !SetWindowSubclass(hwnd, Some(procedure), ID, 0).as_bool() { return Err("file-search:window".into()); }
+        if !SetWindowSubclass(hwnd, Some(procedure), ID, 0).as_bool() {
+            return Err("Could not remove the Windows window frame".into());
+        }
         if DwmIsCompositionEnabled().unwrap_or(BOOL(0)).as_bool() {
             let disabled = BOOL(1);
             DwmSetWindowAttribute(hwnd, DWMWA_TRANSITIONS_FORCEDISABLED, (&disabled as *const BOOL).cast(), size_of::<BOOL>() as u32)
-                .map_err(|_| "file-search:window")?;
+                .map_err(|error| error.to_string())?;
             let policy = DWMNCRP_DISABLED.0;
             DwmSetWindowAttribute(hwnd, DWMWA_NCRENDERING_POLICY, (&policy as *const i32).cast(), size_of::<i32>() as u32)
-                .map_err(|_| "file-search:window")?;
+                .map_err(|error| error.to_string())?;
         }
         SetWindowLongW(hwnd, GWL_STYLE, style(GetWindowLongW(hwnd, GWL_STYLE) as u32) as i32);
         SetWindowLongW(hwnd, GWL_EXSTYLE, ex_style(GetWindowLongW(hwnd, GWL_EXSTYLE) as u32) as i32);
         SetWindowPos(hwnd, HWND::default(), 0, 0, 0, 0,
             SWP_NOACTIVATE | SWP_NOZORDER | SWP_NOMOVE | SWP_NOSIZE | SWP_FRAMECHANGED)
-            .map_err(|_| "file-search:window")?;
+            .map_err(|error| error.to_string())?;
     }
     Ok(())
 }

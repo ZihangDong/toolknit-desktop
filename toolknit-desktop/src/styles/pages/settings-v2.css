@@ -569,16 +569,41 @@ html:root[data-theme] .settings-overlay.v2-settings .settings-v2-background-impo
   html:root[data-theme] .settings-overlay.v2-settings .settings-v2-card :is(button, input),
   html:root[data-theme] .settings-overlay.v2-settings .settings-v2-switch::before { transition: none; }
 }
+html:root[data-theme] .settings-overlay.v2-settings .settings-v2-layout[hidden] {
+  display: none;
+}
+
+html:root[data-theme] .settings-overlay.v2-settings .settings-shortcut-sidebar h1 {
+  margin: 0 0 18px;
+  font-size: clamp(22px, 2.5vw, 28px);
+}
+
+@media (min-width: 901px) {
+  html:root[data-theme] .settings-overlay.v2-settings .settings-shortcut-sidebar nav button {
+    width: 100%;
+    justify-content: flex-start;
+  }
+}
+
+html:root[data-theme] .settings-overlay.v2-settings .settings-shortcut-sidebar button[aria-pressed="true"],
+html:root[data-theme] .settings-overlay.v2-settings .settings-shortcuts [data-shortcut-toggle][aria-pressed="true"] {
+  background: var(--tk-accent);
+  color: var(--tk-on-accent);
+}
+
 .settings-shortcut-section-title {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 12px;
-  margin: 14px 0 4px;
+  flex-wrap: wrap;
+  gap: 8px 16px;
+  margin: 0 0 10px;
 }
 
-.settings-shortcut-section-title h4 {
+.settings-shortcut-section-title h2 {
   margin: 0;
+  font-size: 18px;
+  line-height: 1.4;
 }
 
 .settings-shortcut-row {
@@ -624,6 +649,17 @@ html:root[data-theme] .settings-overlay.v2-settings .settings-v2-background-impo
   padding-inline: 10px;
 }
 
+.settings-shortcut-fixed-scope,
+.settings-shortcut-actions [data-shortcut-toggle] {
+  min-inline-size: 4.5rem;
+  text-align: center;
+}
+
+.settings-shortcut-fixed-scope {
+  color: var(--tk-muted);
+  font-size: 12px;
+}
+
 .settings-shortcut-actions button[aria-pressed="true"] {
   border-color: var(--tk-accent);
 }
@@ -645,16 +681,6 @@ html:root[data-theme] .settings-overlay.v2-settings .settings-v2-background-impo
 
 .settings-shortcut-status[data-warning="true"], .settings-shortcut-message[data-warning="true"] {
   color: var(--tk-danger);
-}
-
-.settings-focus-shortcuts {
-  padding-top: 12px;
-  border-top: 1px solid var(--tk-border);
-}
-
-.settings-focus-shortcuts summary {
-  font-weight: 600;
-  cursor: pointer;
 }
 
 @media (max-width: 1080px) {

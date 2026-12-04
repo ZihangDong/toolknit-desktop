@@ -1,0 +1,606 @@
+.screen-recording {
+  --rec-bg: var(--tk-page-bg, #101010);
+  --rec-panel: var(--tk-surface, #1b1b1b);
+  --rec-inset: var(--tk-inset, #272727);
+  --rec-line: var(--tk-border, #484848);
+  --rec-text: var(--tk-ink, #f4f4f4);
+  --rec-muted: var(--tk-muted, #a7a7a7);
+  color: var(--rec-text);
+  font-family: var(--tk-font-ui, sans-serif);
+}
+
+.screen-recording [hidden],
+.screen-recording [data-rec-postprocess][hidden],
+.screen-recording .tool-page-v2-tag:empty {
+  display: none;
+}
+
+.screen-recording-workbench {
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+  padding: clamp(20px, 4vw, 48px);
+}
+
+.screen-recording-workbench h1 {
+  max-width: 980px;
+  margin: 0 auto 20px;
+  font-size: 26px;
+}
+
+.screen-recording-layout {
+  display: grid;
+  grid-template-columns: minmax(0, 1.15fr) minmax(0, 1fr);
+  align-items: start;
+  gap: 16px;
+  max-width: 980px;
+  margin-inline: auto;
+}
+
+.screen-recording-controls,
+.screen-recording-session,
+.screen-recording-profile-panel {
+  min-width: 0;
+  padding: clamp(16px, 2.5vw, 26px);
+  border-radius: 10px;
+  background: var(--rec-panel);
+}
+
+.screen-recording-sidebar {
+  display: grid;
+  gap: 16px;
+  min-width: 0;
+}
+
+@media (min-width: 661px) and (min-height: 760px) {
+  .screen-recording-sidebar {
+    position: sticky;
+    top: 0;
+  }
+}
+
+.screen-recording-field + .screen-recording-field {
+  margin-top: 22px;
+}
+
+.screen-recording-field > label,
+.screen-recording-field > span,
+.screen-recording-audio legend,
+.screen-recording-session h2 {
+  display: block;
+  margin: 0 0 8px;
+  font-size: 15px;
+  font-weight: 600;
+}
+
+.screen-recording-audio {
+  display: grid;
+  margin: 0;
+  min-width: 0;
+  padding: 0;
+  border: 0;
+}
+
+.screen-recording-audio > label {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: fit-content;
+  min-height: 34px;
+  margin: 0;
+  font-size: 14px;
+  font-weight: 400;
+}
+
+.screen-recording-audio input {
+  width: 16px;
+  height: 16px;
+  margin: 0;
+  accent-color: var(--rec-text);
+}
+
+.screen-recording-audio label:has(input:enabled),
+.screen-recording-audio input:enabled {
+  cursor: pointer;
+}
+
+.screen-recording-workbench .screen-recording-audio p {
+  margin: 0 0 5px 24px;
+}
+
+.screen-recording-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 8px;
+}
+
+.screen-recording-workbench :is(select, output, button) {
+  min-width: 0;
+  min-height: 40px;
+  padding: 8px 12px;
+  border: 1px solid var(--rec-line);
+  border-radius: 6px;
+  background: var(--rec-inset);
+  color: var(--rec-text);
+  font: inherit;
+  font-size: 14px;
+}
+
+.screen-recording-row output {
+  overflow: hidden;
+  align-content: center;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.screen-recording-region {
+  margin-top: 8px;
+}
+
+.screen-recording-workbench :is(button, select):enabled {
+  cursor: pointer;
+}
+
+.screen-recording-workbench :is(button, select):disabled {
+  opacity: .54;
+}
+
+.screen-recording-workbench :is(button, select):focus-visible {
+  outline: 2px solid var(--rec-text);
+  outline-offset: 2px;
+}
+
+.screen-recording-workbench button:not(.screen-recording-primary):enabled:hover {
+  border-color: var(--rec-muted);
+}
+
+.screen-recording-workbench .screen-recording-primary {
+  padding-inline: 16px;
+  border-radius: 999px;
+  background: var(--rec-text);
+  color: var(--rec-bg);
+  font-weight: 600;
+}
+
+.screen-recording-primary:enabled:hover {
+  opacity: .85;
+}
+
+.screen-recording-indicator {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 25px;
+  color: var(--rec-muted);
+  font-size: 14px;
+}
+
+.screen-recording-session-header {
+  flex-wrap: wrap;
+  margin-block-end: 8px;
+}
+
+.screen-recording-session .screen-recording-session-header h2 {
+  margin: 0;
+}
+
+.screen-recording-indicator [data-rec-indicator] {
+  flex: 0 0 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: currentColor;
+}
+
+.screen-recording-indicator .is-recording {
+  background: #e04444;
+}
+
+.screen-recording-clock {
+  display: block;
+  margin: 4px 0 18px;
+  font-size: clamp(28px, 4vw, 40px);
+  font-variant-numeric: tabular-nums;
+}
+
+.screen-recording-actions {
+  display: flex;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.screen-recording-workbench p {
+  margin: 9px 0 0;
+  font-size: 14px;
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+}
+
+.screen-recording-meta {
+  color: var(--rec-muted);
+}
+
+.screen-recording-path {
+  user-select: text;
+}
+
+.screen-recording-markers {
+  margin-block-start: 20px;
+  padding-block-start: 16px;
+  border-top: 1px solid var(--rec-line);
+}
+
+.screen-recording-markers h3,
+.screen-recording-profile legend {
+  margin: 0;
+  font-size: 15px;
+  font-weight: 600;
+}
+
+.screen-recording-profile legend {
+  padding: 0;
+}
+
+.screen-recording-markers ol {
+  max-block-size: 146px;
+  overflow-y: auto;
+  margin: 10px 0 0;
+  padding: 0;
+  list-style: none;
+}
+
+.screen-recording-markers ol:focus-visible {
+  outline: 2px solid var(--rec-text);
+  outline-offset: 2px;
+}
+
+.screen-recording-markers li {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  gap: 12px;
+  padding: 8px 2px;
+  border-top: 1px solid var(--rec-line);
+  font-size: 14px;
+}
+
+.screen-recording-markers li:first-child {
+  font-weight: 600;
+}
+
+.screen-recording-markers time {
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.screen-recording-history {
+  box-sizing: border-box;
+  max-width: 980px;
+  margin: 16px auto 0;
+  padding: clamp(16px, 2.5vw, 26px);
+  border-radius: 10px;
+  background: var(--rec-panel);
+}
+
+.screen-recording-history-header,
+.screen-recording-history li {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.screen-recording-history h2 {
+  margin: 0;
+  font-size: 15px;
+  font-weight: 600;
+}
+
+.screen-recording-history ul {
+  margin: 8px 0 0;
+  padding: 0;
+  list-style: none;
+}
+
+.screen-recording-history li {
+  padding-block: 10px;
+  border-top: 1px solid var(--rec-line);
+}
+
+.screen-recording-history-file {
+  display: grid;
+  min-width: 0;
+  gap: 4px;
+  overflow-wrap: anywhere;
+  font-size: 14px;
+}
+
+.screen-recording-history .screen-recording-actions {
+  flex-shrink: 0;
+  max-width: 100%;
+}
+
+.screen-recording-history [data-history-action="deleteHistory"] {
+  color: var(--tk-danger);
+}
+
+.screen-recording-history [data-history-action="deleteHistory"][aria-disabled="true"] {
+  cursor: progress;
+  opacity: .54;
+}
+
+@media (max-width: 660px) {
+  .screen-recording-layout {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .screen-recording-workbench :is(select, button) {
+    min-height: 44px;
+  }
+  .screen-recording-history li {
+    flex-direction: column;
+    align-items: flex-start;
+  }
+}
+.screen-recording-preview-button {
+  margin-block-start: 10px;
+}
+
+.screen-recording [data-rec-source-image] {
+  position: relative;
+  width: fit-content;
+  max-width: 100%;
+  margin-block-start: 10px;
+}
+
+.screen-recording [data-rec-source-image].is-drawing {
+  cursor: crosshair;
+  touch-action: none;
+}
+
+.screen-recording-mask {
+  position: absolute;
+  pointer-events: none;
+  background: #000;
+  outline: 1px solid #e3ae45;
+}
+
+.screen-recording-profile {
+  display: grid;
+  gap: 8px;
+  min-width: 0;
+  padding: 0;
+  border: 0;
+  margin-inline: 0;
+}
+
+.screen-recording-profile label {
+  display: grid;
+  gap: 5px;
+}
+
+.screen-recording-profile > button {
+  justify-self: start;
+}
+
+.screen-recording-profile .screen-recording-actions {
+  margin: 0;
+}
+
+.screen-recording-profile input {
+  min-width: 0;
+  padding: 8px;
+  border: 1px solid var(--rec-line);
+  border-radius: 5px;
+  background: var(--rec-inset);
+  color: var(--rec-text);
+}
+
+.screen-recording-camera-control {
+  margin-block-start: 14px;
+}
+
+.screen-recording-camera-control label {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.screen-recording-camera-stage {
+  position: relative;
+  width: min(100%, 260px);
+  aspect-ratio: 16 / 9;
+  margin-block-start: 8px;
+  border: 1px solid var(--rec-line);
+  border-radius: 6px;
+  background: var(--rec-inset);
+}
+
+.screen-recording-camera-stage button {
+  position: absolute;
+  min-height: 0;
+  padding: 0;
+  touch-action: none;
+  cursor: grab;
+  font-size: 0;
+  background: var(--tk-accent-soft, #8eceff);
+  border: 2px solid var(--tk-accent, #2473bd);
+}
+
+.screen-recording-source-image {
+  display: block;
+  max-width: 100%;
+  max-height: 180px;
+  margin: 0;
+  border-radius: 6px;
+  object-fit: contain;
+}
+
+.screen-recording .screen-recording-audio .screen-recording-device:not([hidden]),
+.screen-recording-options label {
+  display: grid;
+  gap: 6px;
+  min-width: 0;
+}
+
+.screen-recording .screen-recording-audio .screen-recording-device {
+  width: 100%;
+}
+
+.screen-recording-audio meter {
+  width: 100%;
+  height: 12px;
+  margin-block-end: 8px;
+}
+
+.screen-recording-options {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  min-width: 0;
+  gap: 12px;
+  padding: 0;
+  border: 0;
+  margin-inline: 0;
+}
+
+.screen-recording-options legend {
+  margin-block-end: 8px;
+  font-size: 15px;
+  font-weight: 600;
+}
+
+.screen-recording-options .screen-recording-recovery-option {
+  display: flex;
+  grid-column: 1 / -1;
+  align-items: flex-start;
+}
+
+.screen-recording-size {
+  grid-column: 1 / -1;
+  border-block-start: 1px solid var(--rec-line);
+  padding-block-start: 10px;
+}
+
+.screen-recording-workbench .screen-recording-size p {
+  margin: 0;
+}
+
+.screen-recording-workbench .screen-recording-size p + p:not([hidden]) {
+  margin-block-start: 4px;
+}
+
+.screen-recording-size [data-rec-size-estimate] {
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+
+.screen-recording-options select,
+.screen-recording-device select {
+  width: 100%;
+  min-width: 0;
+}
+
+.screen-recording-review {
+  max-width: 980px;
+  margin: 16px auto 0;
+  padding: clamp(16px, 2.5vw, 26px);
+  border-radius: 10px;
+  background: var(--rec-panel);
+}
+
+.screen-recording-review h2 {
+  margin: 0;
+  font-size: 17px;
+}
+
+.screen-recording-review .screen-recording-history-header {
+  margin-block-end: 12px;
+}
+
+.screen-recording-review video {
+  display: block;
+  width: 100%;
+  max-height: 54vh;
+  min-height: 144px;
+  background: #171717;
+  border-radius: 6px;
+}
+
+.screen-recording-review-marks {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  max-height: 106px;
+  overflow: auto;
+  margin-block-start: 12px;
+}
+
+.screen-recording-chapter {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  gap: 8px;
+  flex: 1 1 240px;
+  align-items: center;
+}
+
+.screen-recording-chapter input {
+  width: 100%;
+  min-width: 0;
+  min-height: 36px;
+  box-sizing: border-box;
+  border: 1px solid var(--rec-line);
+  border-radius: 5px;
+  padding: 6px 9px;
+  background: var(--rec-inset);
+  color: var(--rec-text);
+}
+
+.screen-recording-target {
+  margin-top: 12px;
+}
+
+.screen-recording-options input[type="number"],
+.screen-recording-target input[type="number"] {
+  box-sizing: border-box;
+  width: 8ch;
+  min-width: 75px;
+}
+
+.screen-recording-target label {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.screen-recording-target [data-rec-target-result] {
+  margin-top: 8px;
+}
+
+.screen-recording-trim-controls {
+  margin-block-start: 16px;
+}
+
+.screen-recording-trim-controls label {
+  display: grid;
+  flex: 1 1 180px;
+  align-items: center;
+  grid-template-columns: 1fr auto;
+  column-gap: 8px;
+}
+
+.screen-recording-trim-controls input {
+  grid-area: 2 / 1 / 3 / -1;
+  width: 100%;
+  margin: 4px 0;
+  accent-color: var(--tk-accent, #000);
+}
+
+.screen-recording-trim-controls output,
+.screen-recording-review-marks button {
+  font-variant-numeric: tabular-nums;
+}
+
+@media (max-width: 440px) {
+  .screen-recording-options {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}

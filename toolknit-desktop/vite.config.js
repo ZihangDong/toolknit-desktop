@@ -38,6 +38,7 @@ export default defineConfig(async ({ mode }) => ({
         main: "index.html",
         screenshot: "screenshot.html",
         fileSearch: "file-search.html",
+        recordingToolbar: "recording-toolbar.html",
       },
     },
   },

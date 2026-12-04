@@ -1,0 +1,230 @@
+:root {
+  color-scheme: light;
+  font: 13px "Segoe UI", "Microsoft YaHei UI", sans-serif;
+  --surface: #fff;
+  --ink: #20242a;
+  --muted: #555e6a;
+  --line: #e1e4e9;
+  --hover: #eef1f5;
+  --selected: #e8f0ff;
+  --accent: #2053a0;
+  --danger: #ad262e;
+  --danger-surface: #fff0ee;
+  --warning: #80540c;
+  --button-size: clamp(20px, 6.5vw, 36px);
+  background: transparent;
+  color: var(--ink);
+}
+
+body {
+  margin: 0;
+  overflow: hidden;
+  user-select: none;
+}
+
+main {
+  box-sizing: border-box;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  height: calc(100vh - 4px);
+  margin: 1px 2px 3px;
+  padding: 0 7px 0 5px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: var(--surface);
+  box-shadow: 0 1px 2px #17223126;
+}
+
+.recording-toolbar-grip,
+.recording-toolbar-status,
+.recording-toolbar-tools,
+.recording-toolbar-audio,
+.recording-toolbar-controls {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+}
+
+.recording-toolbar-grip {
+  align-self: stretch;
+  flex: 1 1 auto;
+  min-width: 0;
+  gap: 6px;
+  cursor: grab;
+  touch-action: none;
+}
+
+.recording-toolbar-grip > svg {
+  flex: none;
+  width: 17px;
+  color: var(--muted);
+}
+
+.recording-toolbar-grip:active {
+  cursor: grabbing;
+}
+
+.recording-toolbar-status {
+  min-width: 0;
+  gap: 6px;
+}
+
+.recording-toolbar-dot {
+  flex: none;
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: #78818d;
+}
+
+body[data-phase="recording"] .recording-toolbar-dot {
+  background: #d3343d;
+}
+
+body.is-low-space .recording-toolbar-dot {
+  background: var(--warning);
+}
+
+time {
+  font-weight: 650;
+  font-variant-numeric: tabular-nums;
+}
+
+#recordingToolbarPhase {
+  overflow: hidden;
+  color: var(--muted);
+  font-size: 11px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+body.has-audio-warning .recording-toolbar-status {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  row-gap: 0;
+  width: 100%;
+}
+
+body.has-audio-warning #recordingToolbarPhase {
+  grid-column: 2;
+}
+
+body.is-marked #recordingToolbarPhase {
+  color: var(--accent);
+}
+
+body.is-low-space #recordingToolbarPhase {
+  color: var(--warning);
+}
+
+.recording-toolbar-tools,
+.recording-toolbar-audio,
+.recording-toolbar-controls {
+  flex: none;
+  padding-inline-start: 8px;
+  border-inline-start: 1px solid var(--line);
+}
+
+button {
+  display: grid;
+  place-items: center;
+  box-sizing: border-box;
+  width: var(--button-size);
+  height: 34px;
+  padding: 0;
+  border: 1px solid transparent;
+  border-radius: 6px;
+  background: transparent;
+  color: inherit;
+}
+
+.recording-toolbar-audio[hidden] {
+  display: none;
+}
+
+.recording-toolbar-audio button {
+  position: relative;
+}
+
+.recording-toolbar-audio button::after {
+  position: absolute;
+  inset: auto 5px 3px;
+  height: 2px;
+  border-radius: 2px;
+  background: linear-gradient(to right, var(--accent) calc(100% * var(--audio-level, 0)), var(--line) 0);
+  content: "";
+}
+
+.recording-toolbar-audio button[data-disconnected="true"] {
+  background: var(--danger-surface);
+  color: var(--danger);
+  opacity: 1;
+}
+
+button:enabled {
+  cursor: pointer;
+}
+
+button:enabled:hover {
+  background: var(--hover);
+}
+
+button:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: -2px;
+}
+
+button:disabled {
+  opacity: .45;
+}
+
+button[hidden] {
+  display: none;
+}
+
+button[aria-pressed="true"] {
+  border-color: #cddfff;
+  background: var(--selected);
+  color: var(--accent);
+}
+
+#recordingToolbarStop {
+  margin-inline-start: 3px;
+  background: var(--danger-surface);
+  color: var(--danger);
+}
+
+#recordingToolbarStop:enabled:hover {
+  background: #ffe0dc;
+}
+
+svg {
+  width: 17px;
+  height: 17px;
+  pointer-events: none;
+}
+
+.visually-hidden {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  margin: -1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
+@media (max-width: 480px) {
+  main {
+    gap: 4px;
+  }
+
+  .recording-toolbar-tools,
+  .recording-toolbar-audio,
+  .recording-toolbar-controls {
+    gap: 0;
+    padding-inline-start: 4px;
+  }
+}

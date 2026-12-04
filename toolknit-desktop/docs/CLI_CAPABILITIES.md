@@ -91,7 +91,7 @@
 
 ## 桌面覆盖
 
-92 个桌面工具：61 项支持、6 项按明确范围部分支持、25 项保留桌面。MCP 另有 PDF 检查、模型管理和工程编辑等辅助接口，因此数量与桌面卡片数不同。
+93 个桌面工具：61 项支持、6 项按明确范围部分支持、26 项保留桌面。MCP 另有 PDF 检查、模型管理和工程编辑等辅助接口，因此数量与桌面卡片数不同。
 
 | 桌面工具 ID | 覆盖 | MCP 接口 / 说明 |
 | --- | --- | --- |
@@ -114,6 +114,7 @@
 | `xml-tools` | 保留桌面 |  XML formatting and error feedback currently use the developer toolbox UI. |
 | `file-search` | 保留桌面 |  Personal persistent filename index, optional NTFS acceleration, floating windows and Explorer selection use explicit desktop scope controls. |
 | `quick-screenshot` | 保留桌面 |  Interactive selection, annotations and pinned windows require a visible desktop session. |
+| `screen-recording` | 保留桌面 |  Selecting and recording a display or app window requires an interactive Windows desktop session. |
 | `clipboard-history` | 保留桌面 |  Background monitoring and encrypted personal history stay behind the desktop user controls. |
 | `excel-to-pdf` | 部分支持 | `toolknit_excel_to_pdf` XLSX only; uses LibreOffice and workbook print layout. Legacy XLS, desktop parameter UI and external workbook connections are excluded. |
 | `pdf-rotate` | 支持 | `toolknit_pdf_rotate` |

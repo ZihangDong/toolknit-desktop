@@ -1,0 +1,1222 @@
+use super::{edit_annotations, request_stop, toggle_pause, Annotation, Phase, RecordingState};
+use crate::native_runtime::quick_screenshot;
+#[cfg(windows)]
+use crate::native_runtime::shortcuts;
+use serde::{Deserialize, Serialize};
+use std::{
+    sync::{
+        atomic::{AtomicBool, Ordering},
+        Arc,
+    },
+    time::Duration,
+};
+use tauri::{AppHandle, Manager, WebviewUrl, WebviewWindow, WebviewWindowBuilder};
+#[cfg(windows)]
+use windows::Win32::{
+    Foundation::{HWND, RECT},
+    UI::WindowsAndMessaging::{
+        GetWindowDisplayAffinity, GetWindowRect, IsIconic, IsWindowVisible,
+        SetWindowDisplayAffinity, SetWindowPos, ShowWindow, HWND_TOPMOST, SWP_NOACTIVATE,
+        SWP_SHOWWINDOW, SW_SHOWNOACTIVATE, WDA_EXCLUDEFROMCAPTURE, WDA_NONE,
+        WINDOW_DISPLAY_AFFINITY,
+    },
+};
+
+const LABEL: &str = "screen-recording-toolbar";
+const WIDTH: f64 = 744.0;
+const HEIGHT: f64 = 52.0;
+
+#[derive(Default)]
+pub(crate) struct ToolbarState {
+    ready: AtomicBool,
+    reveal_requested: AtomicBool,
+}
+
+pub(super) fn request_reveal(app: &AppHandle) {
+    app.state::<ToolbarState>()
+        .reveal_requested
+        .store(true, Ordering::Release);
+}
+
+#[cfg(windows)]
+fn hwnd(window: &WebviewWindow) -> Result<HWND, String> {
+    window
+        .hwnd()
+        .map(|handle| HWND(handle.0 as isize))
+        .map_err(|error| error.to_string())
+}
+
+#[cfg(windows)]
+pub(super) fn protect(window: HWND) -> Result<(), String> {
+    set_affinity(window, WDA_EXCLUDEFROMCAPTURE)
+}
+
+#[cfg(windows)]
+fn set_affinity(window: HWND, requested: WINDOW_DISPLAY_AFFINITY) -> Result<(), String> {
+    let mut mode = 0;
+    unsafe {
+        SetWindowDisplayAffinity(window, requested)
+            .and_then(|()| GetWindowDisplayAffinity(window, &mut mode))
+            .map_err(|error| error.to_string())?;
+    }
+    if mode != requested.0 {
+        return Err("Windows did not exclude the window from capture".into());
+    }
+    Ok(())
+}
+
+#[cfg(windows)]
+fn wanted(app: &AppHandle, stop: &Arc<AtomicBool>) -> bool {
+    let state = app.state::<RecordingState>();
+    let recording = state.lock();
+    recording
+        .stop
+        .as_ref()
+        .is_some_and(|current| Arc::ptr_eq(current, stop))
+        && matches!(recording.phase, Phase::Recording | Phase::Paused)
+        && !stop.load(Ordering::Acquire)
+}
+
+#[cfg(windows)]
+fn hide(app: &AppHandle) {
+    if let Some(toolbar) = app.get_webview_window(LABEL) {
+        if hwnd(&toolbar).is_ok_and(|window| unsafe { IsWindowVisible(window).as_bool() }) {
+            let _ =
+                crate::platform::window_visibility::hide_on_main_thread(&toolbar.as_ref().window());
+        }
+    }
+}
+
+#[cfg(windows)]
+fn within_work_area(window: &WebviewWindow) -> bool {
+    let Ok(Some(monitor)) = window.current_monitor() else {
+        return false;
+    };
+    let Ok(handle) = hwnd(window) else {
+        return false;
+    };
+    let mut bounds = RECT::default();
+    if unsafe { GetWindowRect(handle, &mut bounds) }.is_err() {
+        return false;
+    }
+    let area = monitor.work_area();
+    bounds.left >= area.position.x
+        && bounds.top >= area.position.y
+        && bounds.right <= area.position.x + area.size.width as i32
+        && bounds.bottom <= area.position.y + area.size.height as i32
+}
+
+#[cfg(windows)]
+fn show(
+    app: &AppHandle,
+    toolbar: &WebviewWindow,
+    source_center: Option<(i32, i32)>,
+    reveal: bool,
+    include_toolbar: bool,
+) -> Result<(), String> {
+    let window = hwnd(toolbar)?;
+    if let Some(controls) = &app.state::<RecordingState>().lock().controls {
+        if let Ok(mut controls) = controls.lock() {
+            controls.toolbar_window = window;
+        }
+    }
+    let minimized = unsafe { IsIconic(window).as_bool() };
+    let visible = unsafe { IsWindowVisible(window).as_bool() };
+    if reveal || !visible {
+        let result = if include_toolbar {
+            set_affinity(window, WDA_NONE)
+        } else {
+            protect(window)
+        };
+        app.state::<RecordingState>()
+            .lock()
+            .toolbar_exclusion_failed = result.is_err();
+        if result.is_err() {
+            hide(app);
+        }
+        result?;
+    } else if !minimized && within_work_area(toolbar) {
+        return Ok(());
+    }
+    let monitor = source_center
+        .and_then(|(x, y)| {
+            toolbar
+                .monitor_from_point(f64::from(x), f64::from(y))
+                .ok()
+                .flatten()
+        })
+        .or_else(|| {
+            app.get_webview_window("main")?
+                .current_monitor()
+                .ok()
+                .flatten()
+        })
+        .or_else(|| app.primary_monitor().ok().flatten())
+        .ok_or("No monitor available for the recording toolbar")?;
+    let area = monitor.work_area();
+    let scale = monitor.scale_factor();
+    let padding = (16.0 * scale).round() as i32;
+    let width = ((WIDTH * scale).round() as u32).min(area.size.width);
+    let height = ((HEIGHT * scale).round() as u32).min(area.size.height);
+    let horizontal_space = (area.size.width - width) as i32;
+    let vertical_space = (area.size.height - height) as i32;
+    let x = area.position.x + (horizontal_space - padding).max(0);
+    let y = area.position.y + vertical_space.min(padding);
+    unsafe {
+        if minimized {
+            let _ = ShowWindow(window, SW_SHOWNOACTIVATE);
+        }
+        SetWindowPos(
+            window,
+            HWND_TOPMOST,
+            x,
+            y,
+            width as i32,
+            height as i32,
+            SWP_NOACTIVATE | SWP_SHOWWINDOW,
+        )
+    }
+    .map_err(|error| error.to_string())
+}
+
+#[cfg(windows)]
+pub(super) fn watch(
+    app: &AppHandle,
+    stop: Arc<AtomicBool>,
+    source: Option<String>,
+    include_toolbar: bool,
+) {
+    // Reposition the toolbar when a new recording starts.
+    app.state::<ToolbarState>()
+        .reveal_requested
+        .store(true, Ordering::Release);
+    let app = app.clone();
+    tauri::async_runtime::spawn(async move {
+        let mut created = false;
+        let center = source
+            .as_deref()
+            .and_then(super::windows_capture::source_center);
+        loop {
+            let owner = stop.clone();
+            let visible = shortcuts::on_main_thread(&app, move |app| {
+                if app
+                    .state::<RecordingState>()
+                    .lock()
+                    .stop
+                    .as_ref()
+                    .is_some_and(|current| !Arc::ptr_eq(current, &owner))
+                {
+                    return Ok((false, true));
+                }
+                let finished = owner.load(Ordering::Acquire);
+                let show_toolbar =
+                    !finished && wanted(app, &owner) && !quick_screenshot::capture_active(app);
+                if !show_toolbar {
+                    hide(app);
+                } else if app.state::<ToolbarState>().ready.load(Ordering::Acquire) {
+                    if let Some(toolbar) = app.get_webview_window(LABEL) {
+                        let reveal = app
+                            .state::<ToolbarState>()
+                            .reveal_requested
+                            .swap(false, Ordering::AcqRel);
+                        if let Err(error) = show(app, &toolbar, center, reveal, include_toolbar) {
+                            log::warn!("Could not position the recording toolbar: {error}");
+                        }
+                    }
+                }
+                Ok((show_toolbar, finished))
+            })
+            .await;
+            match visible {
+                Err(error) => {
+                    log::warn!("Could not show the recording toolbar: {error}");
+                    break;
+                }
+                Ok((_, true)) => break,
+                Ok((true, false))
+                    if app.get_webview_window(LABEL).is_none()
+                        && (!created
+                            || app
+                                .state::<ToolbarState>()
+                                .reveal_requested
+                                .load(Ordering::Acquire)) =>
+                {
+                    app.state::<ToolbarState>()
+                        .ready
+                        .store(false, Ordering::Release);
+                    let directory = match app.path().app_config_dir() {
+                        Ok(path) => path.join("recording-toolbar-webview"),
+                        Err(error) => {
+                            log::warn!("Could not resolve the recording toolbar profile: {error}");
+                            break;
+                        }
+                    };
+                    let window = shortcuts::on_main_thread(&app, move |app| {
+                        let window = WebviewWindowBuilder::new(
+                            app,
+                            LABEL,
+                            WebviewUrl::App("recording-toolbar.html".into()),
+                        )
+                        .title("ToolKnit Recording Toolbar")
+                        .data_directory(directory)
+                        .inner_size(WIDTH, HEIGHT)
+                        .always_on_top(true)
+                        .decorations(false)
+                        .transparent(true)
+                        .resizable(false)
+                        .skip_taskbar(true)
+                        .shadow(false)
+                        .visible(false)
+                        .focused(false)
+                        .build()
+                        .map_err(|error| error.to_string())?;
+                        if let Err(error) =
+                            hwnd(&window).and_then(crate::platform::window_chrome::configure)
+                        {
+                            let _ = window.destroy();
+                            return Err(error);
+                        }
+                        Ok(())
+                    })
+                    .await;
+                    if let Err(error) = window {
+                        log::warn!("Could not create the recording toolbar: {error}");
+                        app.state::<ToolbarState>()
+                            .reveal_requested
+                            .store(false, Ordering::Release);
+                    }
+                    created = true;
+                }
+                _ => {}
+            }
+            tokio::time::sleep(Duration::from_millis(200)).await;
+        }
+    });
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub(crate) enum Action {
+    Ready,
+    Status,
+    TogglePause,
+    Stop,
+    Mark,
+    CycleAnnotation,
+    SetAnnotation,
+    ClearAnnotations,
+    UndoAnnotation,
+    ToggleMicrophone,
+    ToggleSystemSound,
+    ToggleCamera,
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub(crate) struct ToolbarStatus {
+    phase: Phase,
+    elapsed_ms: u64,
+    lang: &'static str,
+    low_space: bool,
+    marker_count: usize,
+    last_marker_ms: Option<u64>,
+    annotation: super::Annotation,
+    camera_configured: bool,
+    camera_visible: bool,
+    annotation_count: usize,
+    microphone: super::AudioStatus,
+    system_sound: super::AudioStatus,
+}
+
+#[tauri::command]
+pub(crate) fn screen_recording_toolbar(
+    app: AppHandle,
+    window: WebviewWindow,
+    action: Action,
+    annotation: Option<Annotation>,
+) -> Result<ToolbarStatus, &'static str> {
+    if window.label() != LABEL {
+        return Err("unavailable");
+    }
+    match action {
+        Action::Ready => app
+            .state::<ToolbarState>()
+            .ready
+            .store(true, Ordering::Release),
+        Action::Status => {}
+        Action::TogglePause => toggle_pause(&app),
+        Action::Stop => request_stop(&app),
+        Action::Mark => super::mark(&app),
+        Action::CycleAnnotation => super::cycle_annotation(&app),
+        Action::SetAnnotation => {
+            let annotation = annotation.ok_or("invalidVisuals")?;
+            edit_annotations(&app, |controls| controls.annotation = annotation);
+        }
+        Action::ClearAnnotations => {
+            edit_annotations(&app, |controls| {
+                controls.clear_annotations = true;
+                controls.undo_annotations = 0;
+            });
+        }
+        Action::UndoAnnotation => edit_annotations(&app, |controls| {
+            controls.undo_annotations =
+                (controls.undo_annotations + 1).min(controls.annotation_count);
+        }),
+        Action::ToggleMicrophone | Action::ToggleSystemSound => {
+            let state = app.state::<RecordingState>();
+            let recording = state.lock();
+            if matches!(recording.phase, Phase::Recording | Phase::Paused) {
+                if let Some(mut controls) = recording
+                    .controls
+                    .as_ref()
+                    .and_then(|value| value.lock().ok())
+                {
+                    let audio = if matches!(action, Action::ToggleMicrophone) {
+                        &mut controls.microphone
+                    } else {
+                        &mut controls.system_sound
+                    };
+                    if audio.enabled && !audio.disconnected {
+                        audio.muted = !audio.muted;
+                        audio.changed_at = Some(std::time::Instant::now());
+                        audio.level = 0.0;
+                    }
+                }
+            }
+        }
+        Action::ToggleCamera => super::toggle_camera(&app),
+    }
+    let state = app.state::<RecordingState>();
+    let lang = quick_screenshot::auxiliary_language(&app);
+    let recording = state.lock();
+    let status = recording.status();
+    let controls = recording
+        .controls
+        .as_ref()
+        .and_then(|value| value.lock().ok());
+    Ok(ToolbarStatus {
+        phase: recording.phase,
+        elapsed_ms: status.elapsed_ms,
+        lang,
+        low_space: recording.low_space(),
+        marker_count: status.marker_count,
+        last_marker_ms: status.markers.last().copied(),
+        annotation: status.annotation,
+        camera_configured: status.camera_configured,
+        camera_visible: status.camera_visible,
+        annotation_count: controls.as_ref().map_or(0, |value| value.annotation_count),
+        microphone: controls
+            .as_ref()
+            .map_or_else(Default::default, |value| value.microphone),
+        system_sound: controls
+            .as_ref()
+            .map_or_else(Default::default, |value| value.system_sound),
+    })
+}
+
+#[cfg(all(test, windows))]
+mod tests {
+    use super::*;
+    use std::time::Instant;
+    use windows::Win32::UI::WindowsAndMessaging::{
+        GetClientRect, GetWindowLongW, GWL_STYLE, SWP_NOMOVE, SWP_NOSIZE, SW_MINIMIZE, WDA_NONE,
+        WS_CAPTION, WS_SYSMENU,
+    };
+
+    #[test]
+    #[ignore = "requires an interactive Windows desktop and WebView2"]
+    fn native_toolbar_visibility_and_capture() {
+        let mut context = tauri::generate_context!();
+        context.config_mut().identifier =
+            format!("com.toolknit.recording-toolbar-test-{}", std::process::id());
+        context.config_mut().app.windows[0].visible = false;
+        let test = tauri::Builder::default()
+            .any_thread()
+            .plugin(tauri_plugin_log::Builder::default().build())
+            .manage(RecordingState::default())
+            .manage(ToolbarState::default())
+            .invoke_handler(tauri::generate_handler![screen_recording_toolbar])
+            .setup(|app| {
+                let app = app.handle().clone();
+                let main = app.get_webview_window("main").unwrap();
+                let stop = Arc::new(AtomicBool::new(false));
+                {
+                    let state = app.state::<RecordingState>();
+                    let mut recording = state.lock();
+                    recording.stop = Some(stop.clone());
+                    recording.timeline.lock().start(Instant::now());
+                    recording.phase = Phase::Recording;
+                    recording.controls = Some(Arc::new(std::sync::Mutex::new(Default::default())));
+                }
+                watch(&app, stop.clone(), None, true);
+                tauri::async_runtime::spawn(async move {
+                    let result = async {
+                        let target = wait_for_visibility(&app, true).await?;
+                        let handle = hwnd(&target)?;
+                        let mut client = RECT::default();
+                        unsafe { GetClientRect(handle, &mut client) }
+                            .map_err(|error| error.to_string())?;
+                        let style = unsafe { GetWindowLongW(handle, GWL_STYLE) } as u32;
+                        if style & (WS_CAPTION.0 | WS_SYSMENU.0) != 0
+                            || client.right < 8 * client.bottom
+                        {
+                            return Err("The recording toolbar still has a system frame or is not horizontal".into());
+                        }
+                        let mut affinity = 0;
+                        unsafe { GetWindowDisplayAffinity(hwnd(&target)?, &mut affinity) }
+                            .map_err(|error| error.to_string())?;
+                        if affinity != WDA_NONE.0 {
+                            return Err("The recording toolbar is missing from desktop capture".into());
+                        }
+                        if let Some(ffmpeg) = std::env::var_os("TOOLKNIT_RECORDING_TEST_FFMPEG") {
+                            verify_export(&app, &target, ffmpeg).await?;
+                        }
+                        for mode in [
+                            Annotation::Rectangle,
+                            Annotation::Ellipse,
+                            Annotation::Arrow,
+                            Annotation::Pointer,
+                            Annotation::Eraser,
+                            Annotation::Move,
+                            Annotation::Off,
+                        ] {
+                            let status = screen_recording_toolbar(
+                                app.clone(),
+                                target.clone(),
+                                Action::SetAnnotation,
+                                Some(mode),
+                            )?;
+                            if status.annotation != mode {
+                                return Err(
+                                    "The toolbar did not select the requested annotation".into()
+                                );
+                            }
+                        }
+                        screen_recording_toolbar(
+                            app.clone(),
+                            target.clone(),
+                            Action::ClearAnnotations,
+                            None,
+                        )?;
+                        let pause = screen_recording_toolbar(
+                            app.clone(),
+                            target.clone(),
+                            Action::TogglePause,
+                            None,
+                        )?;
+                        if pause.phase != Phase::Paused {
+                            return Err("The toolbar failed to pause".into());
+                        }
+                        main.show().map_err(|error| error.to_string())?;
+                        wait_for_visibility(&app, true).await?;
+                        let window = hwnd(&target)?.0;
+                        shortcuts::on_main_thread(&app, move |_| {
+                            unsafe {
+                                SetWindowPos(
+                                    HWND(window),
+                                    HWND::default(),
+                                    -32000,
+                                    -32000,
+                                    0,
+                                    0,
+                                    SWP_NOACTIVATE
+                                        | SWP_NOSIZE
+                                        | windows::Win32::UI::WindowsAndMessaging::SWP_NOZORDER,
+                                )
+                            }
+                            .map_err(|error| error.to_string())
+                        })
+                        .await?;
+                        wait_for_visibility(&app, true).await?;
+                        shortcuts::on_main_thread(&app, move |_| {
+                            unsafe { ShowWindow(HWND(window), SW_MINIMIZE) };
+                            if !unsafe { IsIconic(HWND(window)).as_bool() } {
+                                return Err("Could not minimize the toolbar fixture".into());
+                            }
+                            Ok(())
+                        })
+                        .await?;
+                        request_reveal(&app);
+                        wait_for_visibility(&app, true).await?;
+                        shortcuts::on_main_thread(&app, move |_| {
+                            use windows::Win32::{
+                                Foundation::POINT,
+                                UI::WindowsAndMessaging::{GetAncestor, WindowFromPoint, GA_ROOT},
+                            };
+                            let mut toolbar_bounds = RECT::default();
+                            unsafe {
+                                GetWindowRect(HWND(window), &mut toolbar_bounds)
+                                    .map_err(|error| error.to_string())?;
+                            }
+                            let point = POINT {
+                                x: (toolbar_bounds.left + toolbar_bounds.right) / 2,
+                                y: (toolbar_bounds.top + toolbar_bounds.bottom) / 2,
+                            };
+                            if unsafe { GetAncestor(WindowFromPoint(point), GA_ROOT) }
+                                != HWND(window)
+                            {
+                                return Err("Another window covers the recording toolbar".into());
+                            }
+                            Ok(())
+                        })
+                        .await?;
+                        main.hide().map_err(|error| error.to_string())?;
+                        wait_for_visibility(&app, true).await?;
+                        let stopped =
+                            screen_recording_toolbar(app.clone(), target, Action::Stop, None)?;
+                        if stopped.phase != Phase::Saving || !stop.load(Ordering::Acquire) {
+                            return Err("The toolbar failed to stop".into());
+                        }
+                        wait_for_visibility(&app, false).await?;
+                        Ok::<_, String>(())
+                    }
+                    .await;
+                    if let Err(error) = result {
+                        eprintln!("Recording toolbar integration test failed: {error}");
+                        app.exit(1);
+                    } else {
+                        app.exit(0);
+                    }
+                });
+                Ok(())
+            })
+            .build(context)
+            .unwrap();
+        assert_eq!(test.run_return(|_, _| {}), 0);
+    }
+
+    async fn wait_for_visibility(app: &AppHandle, visible: bool) -> Result<WebviewWindow, String> {
+        tokio::time::timeout(Duration::from_secs(8), async {
+            loop {
+                if let Some(window) = app.get_webview_window(LABEL) {
+                    let handle = hwnd(&window)?;
+                    let shown = unsafe { IsWindowVisible(handle).as_bool() };
+                    if (visible && shown && !unsafe { IsIconic(handle).as_bool() } && within_work_area(&window))
+                        || (!visible && !shown)
+                    {
+                        return Ok(window);
+                    }
+                }
+                tokio::time::sleep(Duration::from_millis(30)).await;
+            }
+        })
+        .await
+        .map_err(|_| {
+            let ready = app.state::<ToolbarState>().ready.load(Ordering::Acquire);
+            let exists = app.get_webview_window(LABEL).is_some();
+            format!("Timed out waiting for toolbar visibility={visible}, ready={ready}, exists={exists}")
+        })?
+    }
+
+    async fn verify_export(
+        app: &AppHandle,
+        toolbar: &WebviewWindow,
+        ffmpeg: std::ffi::OsString,
+    ) -> Result<(), String> {
+        use crate::native_runtime::screen_recording::windows_capture;
+        use crate::native_runtime::screen_recording::{AudioOptions, RecordingTimeline, Rect};
+        use windows::{
+            core::w,
+            Win32::{
+                Foundation::RECT,
+                Graphics::Dwm::DwmFlush,
+                UI::WindowsAndMessaging::{
+                    CreateWindowExW, DestroyWindow, GetWindowRect, WDA_NONE, WINDOW_STYLE,
+                    WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW, WS_EX_TOPMOST, WS_POPUP,
+                },
+            },
+        };
+
+        let target = hwnd(toolbar)?.0;
+        let (backdrop, area) = shortcuts::on_main_thread(app, move |_| {
+            let target = HWND(target);
+            let mut bounds = RECT::default();
+            unsafe { GetWindowRect(target, &mut bounds) }.map_err(|error| error.to_string())?;
+            let (width, height) = (bounds.right - bounds.left, bounds.bottom - bounds.top);
+            if width <= 32 || height <= 32 {
+                return Err("Toolbar is too small for the recording fixture".into());
+            }
+            const SS_WHITERECT: WINDOW_STYLE = WINDOW_STYLE(0x6);
+            // Cover the entire sampled area before recording any pixels.
+            let backdrop = unsafe {
+                CreateWindowExW(
+                    WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE | WS_EX_TOPMOST,
+                    w!("STATIC"),
+                    w!("ToolKnit recording test backdrop"),
+                    WS_POPUP | SS_WHITERECT,
+                    bounds.left,
+                    bounds.top,
+                    width,
+                    height,
+                    None,
+                    None,
+                    None,
+                    None,
+                )
+            };
+            if backdrop.0 == 0 {
+                return Err("Could not create the white test backdrop".into());
+            }
+            if let Err(error) = unsafe {
+                SetWindowPos(
+                    backdrop,
+                    target,
+                    0,
+                    0,
+                    0,
+                    0,
+                    SWP_NOACTIVATE | SWP_NOMOVE | SWP_NOSIZE | SWP_SHOWWINDOW,
+                )
+            } {
+                let _ = unsafe { DestroyWindow(backdrop) };
+                return Err(error.to_string());
+            }
+            // Sample only the interior, away from any system-drawn window edge.
+            Ok((
+                backdrop.0,
+                Rect {
+                    x: bounds.left + 8,
+                    y: bounds.top + 8,
+                    width: (width as u32 - 16) & !1,
+                    height: (height as u32 - 16) & !1,
+                },
+            ))
+        })
+        .await?;
+
+        let result = async {
+            let relative = Rect {
+                x: 0,
+                y: 0,
+                width: area.width,
+                height: area.height,
+            };
+            let region = windows_capture::select_region(&area, &relative)?;
+            for excluded in [false, true] {
+                let toolbar = toolbar.clone();
+                shortcuts::on_main_thread(app, move |app| {
+                    show(app, &toolbar, None, true, !excluded)?;
+                    let mut affinity = 0;
+                    let requested = if excluded {
+                        WDA_EXCLUDEFROMCAPTURE
+                    } else {
+                        WDA_NONE
+                    };
+                    let window = hwnd(&toolbar)?;
+                    unsafe { GetWindowDisplayAffinity(window, &mut affinity) }
+                        .map_err(|error| error.to_string())?;
+                    if affinity != requested.0 {
+                        return Err("Toolbar affinity did not match the recording setting".into());
+                    }
+                    unsafe { DwmFlush() }.map_err(|error| error.to_string())
+                })
+                .await?;
+                tokio::time::sleep(Duration::from_millis(180)).await;
+                let target_region = region.clone();
+                let decoder = ffmpeg.clone();
+                tauri::async_runtime::spawn_blocking(move || {
+                    let mut nonce = [0; 8];
+                    getrandom::getrandom(&mut nonce).map_err(|error| error.to_string())?;
+                    let path = std::env::temp_dir()
+                        .join(format!("toolknit-toolbar-{}.mp4", hex::encode(nonce)));
+                    let stop = AtomicBool::new(false);
+                    let timeline = Arc::new(RecordingTimeline::default());
+                    let recording = std::thread::scope(|scope| {
+                        windows_capture::record(
+                            &stop,
+                            &timeline,
+                            &target_region.display,
+                            path.to_str().ok_or("Invalid test output path")?,
+                            AudioOptions::default(),
+                            &super::super::RecordingOptions::default(),
+                            Some(&target_region),
+                            &std::sync::atomic::AtomicU64::new(u64::MAX),
+                            || {
+                                scope.spawn(|| {
+                                    std::thread::sleep(Duration::from_millis(650));
+                                    stop.store(true, Ordering::Release);
+                                });
+                            },
+                            || {},
+                        )
+                    });
+                    let result = recording
+                        .and_then(|saved| match saved {
+                            Some((_, None)) => Ok(()),
+                            _ => Err("Toolbar test recording was interrupted"),
+                        })
+                        .map_err(str::to_string)
+                        .and_then(|()| {
+                            verify_frames(
+                                &decoder,
+                                &path,
+                                relative.width,
+                                relative.height,
+                                excluded,
+                            )
+                        });
+                    let _ = std::fs::remove_file(path);
+                    result
+                })
+                .await
+                .map_err(|error| error.to_string())??;
+            }
+            let (x, y) = (area.x - 8, area.y + area.height as i32 + 24);
+            shortcuts::on_main_thread(app, move |_| {
+                unsafe {
+                    SetWindowPos(
+                        HWND(target),
+                        HWND_TOPMOST,
+                        x,
+                        y,
+                        0,
+                        0,
+                        SWP_NOACTIVATE | SWP_NOSIZE,
+                    )
+                }
+                .map_err(|error| error.to_string())
+            })
+            .await?;
+            let controls = Arc::new(std::sync::Mutex::new(super::super::LiveControls {
+                toolbar_window: HWND(target),
+                ..Default::default()
+            }));
+            app.state::<RecordingState>().lock().controls = Some(controls.clone());
+            for full_screen in [false, true] {
+                let app = app.clone();
+                let toolbar = toolbar.clone();
+                let controls = controls.clone();
+                let decoder = ffmpeg.clone();
+                let region = region.clone();
+                let area = area.clone();
+                tauri::async_runtime::spawn_blocking(move || {
+                    verify_annotations(
+                        &app,
+                        &toolbar,
+                        &decoder,
+                        &area,
+                        &region,
+                        controls,
+                        full_screen,
+                    )
+                })
+                .await
+                .map_err(|error| error.to_string())??;
+            }
+            Ok::<_, String>(())
+        }
+        .await;
+
+        let _ = shortcuts::on_main_thread(app, move |_| {
+            unsafe { SetWindowDisplayAffinity(HWND(target), WDA_NONE) }
+                .map_err(|error| error.to_string())?;
+            unsafe { DestroyWindow(HWND(backdrop)) }.map_err(|error| error.to_string())
+        })
+        .await;
+        result
+    }
+
+    fn verify_annotations(
+        app: &AppHandle,
+        toolbar: &WebviewWindow,
+        ffmpeg: &std::ffi::OsStr,
+        area: &super::super::Rect,
+        region: &super::super::Region,
+        controls: Arc<std::sync::Mutex<super::super::LiveControls>>,
+        full_screen: bool,
+    ) -> Result<(), String> {
+        use super::super::{windows_capture, AudioOptions, RecordingOptions, RecordingTimeline};
+        use windows::Win32::{
+            Foundation::POINT,
+            Graphics::{
+                Dwm::DwmFlush,
+                Gdi::{GetDC, GetPixel, ReleaseDC},
+            },
+            UI::{
+                Input::KeyboardAndMouse::{
+                    mouse_event, MOUSEEVENTF_ABSOLUTE, MOUSEEVENTF_LEFTDOWN, MOUSEEVENTF_LEFTUP,
+                    MOUSEEVENTF_MOVE, MOUSEEVENTF_VIRTUALDESK,
+                },
+                WindowsAndMessaging::{
+                    GetCursorPos, GetSystemMetrics, SetCursorPos, SM_CXVIRTUALSCREEN,
+                    SM_CYVIRTUALSCREEN, SM_XVIRTUALSCREEN, SM_YVIRTUALSCREEN,
+                },
+            },
+        };
+
+        let pause = |ms| std::thread::sleep(Duration::from_millis(ms));
+        let desktop_pixel = |x, y| unsafe {
+            DwmFlush().map_err(|error| error.to_string())?;
+            let desktop = GetDC(None);
+            let pixel = GetPixel(desktop, x, y).0;
+            ReleaseDC(None, desktop);
+            Ok::<_, String>(pixel)
+        };
+        let exercise = || {
+            let mut original = POINT::default();
+            unsafe { GetCursorPos(&mut original) }.map_err(|error| error.to_string())?;
+            let input = (|| {
+                let draw = |kind, index: i32| {
+                    screen_recording_toolbar(
+                        app.clone(),
+                        toolbar.clone(),
+                        Action::SetAnnotation,
+                        Some(kind),
+                    )?;
+                    let x = area.x + area.width as i32 * index / 4 + 20;
+                    let y = area.y + 5;
+                    unsafe { SetCursorPos(x, y) }.map_err(|error| error.to_string())?;
+                    pause(110);
+                    unsafe { mouse_event(MOUSEEVENTF_LEFTDOWN, 0, 0, 0, 0) };
+                    pause(100);
+                    unsafe { SetCursorPos(x + 48, y + 20) }.map_err(|error| error.to_string())?;
+                    pause(150);
+                    let stroke_y = if kind == Annotation::Arrow { y + 10 } else { y };
+                    let pixel = desktop_pixel(x + 24, stroke_y)?;
+                    if pixel != 0x20caff {
+                        return Err(format!(
+                            "The desktop preview during drag {index} returned pixel #{pixel:08x}"
+                        ));
+                    }
+                    let before = screen_recording_toolbar(
+                        app.clone(),
+                        toolbar.clone(),
+                        Action::Status,
+                        None,
+                    )?
+                    .annotation_count;
+                    unsafe { mouse_event(MOUSEEVENTF_LEFTUP, 0, 0, 0, 0) };
+                    pause(220);
+                    let status = screen_recording_toolbar(
+                        app.clone(),
+                        toolbar.clone(),
+                        Action::Status,
+                        None,
+                    )?;
+                    if status.annotation_count != before + 1 {
+                        let mut actual = POINT::default();
+                        unsafe { GetCursorPos(&mut actual) }.map_err(|error| error.to_string())?;
+                        return Err(format!("No stroke reached the compositor, cursor={actual:?}, intended=({}, {})", x + 48, y + 20));
+                    }
+                    Ok::<_, String>(())
+                };
+                pause(150);
+                draw(Annotation::Arrow, 0)?;
+                draw(Annotation::Rectangle, 1)?;
+                draw(Annotation::Ellipse, 2)?;
+                pause(3400);
+                let count = || {
+                    Ok::<_, String>(
+                        screen_recording_toolbar(
+                            app.clone(),
+                            toolbar.clone(),
+                            Action::Status,
+                            None,
+                        )?
+                        .annotation_count,
+                    )
+                };
+                if count()? != 3 {
+                    return Err("Annotations disappeared before an explicit erase".into());
+                }
+                screen_recording_toolbar(
+                    app.clone(),
+                    toolbar.clone(),
+                    Action::SetAnnotation,
+                    Some(Annotation::Move),
+                )?;
+                pause(110);
+                let old_x = area.x + area.width as i32 / 4 + 44;
+                let x = old_x + area.width as i32 / 2;
+                let old_y = area.y + 5;
+                let y = old_y + 8;
+                unsafe { SetCursorPos(old_x, old_y) }.map_err(|error| error.to_string())?;
+                unsafe { mouse_event(MOUSEEVENTF_LEFTDOWN, 0, 0, 0, 0) };
+                pause(120);
+                unsafe { SetCursorPos(x, y) }.map_err(|error| error.to_string())?;
+                pause(220);
+                if desktop_pixel(x - 12, y)? != 0x20caff
+                    || desktop_pixel(old_x - 12, old_y)? == 0x20caff
+                {
+                    return Err("The annotation did not follow the drag on the desktop".into());
+                }
+                unsafe { mouse_event(MOUSEEVENTF_LEFTUP, 0, 0, 0, 0) };
+                pause(220);
+                if count()? != 3
+                    || desktop_pixel(x - 12, y)? != 0x20caff
+                    || desktop_pixel(x - 12, y + 20)? != 0x20caff
+                {
+                    return Err("The moved annotation did not keep its size and position".into());
+                }
+                screen_recording_toolbar(
+                    app.clone(),
+                    toolbar.clone(),
+                    Action::SetAnnotation,
+                    Some(Annotation::Eraser),
+                )?;
+                pause(110);
+                let click = |y| {
+                    unsafe { SetCursorPos(x, y) }.map_err(|error| error.to_string())?;
+                    unsafe {
+                        mouse_event(MOUSEEVENTF_LEFTDOWN, 0, 0, 0, 0);
+                        mouse_event(MOUSEEVENTF_LEFTUP, 0, 0, 0, 0);
+                    }
+                    pause(220);
+                    Ok::<_, String>(())
+                };
+                click(y + 10)?;
+                if count()? != 3 {
+                    return Err(
+                        "An eraser click in the empty rectangle interior removed an annotation"
+                            .into(),
+                    );
+                }
+                click(y)?;
+                if count()? != 2 {
+                    return Err("An eraser click on the rectangle outline must remove exactly one annotation".into());
+                }
+                draw(Annotation::Rectangle, 3)?;
+                screen_recording_toolbar(
+                    app.clone(),
+                    toolbar.clone(),
+                    Action::SetAnnotation,
+                    Some(Annotation::Eraser),
+                )?;
+                pause(110);
+                let erase_y = old_y + 10;
+                unsafe { SetCursorPos(old_x, erase_y) }.map_err(|error| error.to_string())?;
+                unsafe { mouse_event(MOUSEEVENTF_LEFTDOWN, 0, 0, 0, 0) };
+                pause(120);
+                // Inject a mouse move so the low-level hook sees the eraser gesture.
+                unsafe {
+                    let x = (x + 40 - GetSystemMetrics(SM_XVIRTUALSCREEN)) * 65536
+                        / GetSystemMetrics(SM_CXVIRTUALSCREEN)
+                        + 1;
+                    let y = (erase_y - GetSystemMetrics(SM_YVIRTUALSCREEN)) * 65536
+                        / GetSystemMetrics(SM_CYVIRTUALSCREEN)
+                        + 1;
+                    mouse_event(
+                        MOUSEEVENTF_MOVE | MOUSEEVENTF_ABSOLUTE | MOUSEEVENTF_VIRTUALDESK,
+                        x,
+                        y,
+                        0,
+                        0,
+                    );
+                }
+                pause(220);
+                let middle = area.x + area.width as i32 / 2 + 44;
+                if count()? != 1
+                    || desktop_pixel(middle, old_y)? == 0x20caff
+                    || desktop_pixel(x, old_y)? == 0x20caff
+                    || desktop_pixel(area.x + 44, erase_y)? != 0x20caff
+                {
+                    return Err(
+                        "The eraser sweep must remove both crossed shapes before mouse-up".into(),
+                    );
+                }
+                unsafe { mouse_event(MOUSEEVENTF_LEFTUP, 0, 0, 0, 0) };
+                draw(Annotation::Ellipse, 2)?;
+                screen_recording_toolbar(
+                    app.clone(),
+                    toolbar.clone(),
+                    Action::UndoAnnotation,
+                    None,
+                )?;
+                pause(420);
+                screen_recording_toolbar(
+                    app.clone(),
+                    toolbar.clone(),
+                    Action::ClearAnnotations,
+                    None,
+                )?;
+                pause(420);
+                Ok::<_, String>(())
+            })();
+            unsafe {
+                mouse_event(MOUSEEVENTF_LEFTUP, 0, 0, 0, 0);
+                let _ = SetCursorPos(original.x, original.y);
+            }
+            input
+        };
+
+        let mut nonce = [0; 8];
+        getrandom::getrandom(&mut nonce).map_err(|error| error.to_string())?;
+        let path = std::env::temp_dir().join(format!("annotations-{}.mp4", hex::encode(nonce)));
+        let timeline = Arc::new(RecordingTimeline::default());
+        let stop = AtomicBool::new(false);
+        let options = RecordingOptions {
+            include_toolbar: false,
+            stop_after_seconds: 11,
+            ..Default::default()
+        };
+        let (action_result, completed) = std::sync::mpsc::channel();
+        let result = std::thread::scope(|scope| {
+            windows_capture::record_with_controls(
+                &stop,
+                &timeline,
+                &region.display,
+                path.to_str().ok_or("Invalid output path")?,
+                AudioOptions::default(),
+                &options,
+                (!full_screen).then_some(region),
+                &std::sync::atomic::AtomicU64::new(u64::MAX),
+                controls,
+                |_, _, _| {},
+                || {
+                    let result_sender = action_result.clone();
+                    let exercise = &exercise;
+                    let stop = &stop;
+                    scope.spawn(move || {
+                        let result = exercise();
+                        if result.is_err() {
+                            stop.store(true, Ordering::Release);
+                        }
+                        let _ = result_sender.send(result);
+                    });
+                },
+                || {},
+            )
+        });
+        let result = (|| {
+            match result? {
+                Some((_, None)) => {}
+                _ => return Err("Annotation capture was interrupted".into()),
+            }
+            completed
+                .try_recv()
+                .map_err(|_| "Recording never started")??;
+            let (mut width, mut height) = windows_capture::output_size((area.width, area.height));
+            let mut area_width = area.width;
+            let crop = full_screen.then(|| {
+                // Decode just the test backdrop from the full monitor recording.
+                let source = (region.bounds.width, region.bounds.height);
+                let encoded = windows_capture::output_size(source);
+                let (w, h) = windows_capture::fit_size(source, encoded);
+                let x = (encoded.0 - w) / 2 + region.crop.x as u32 * w / source.0;
+                let y = (encoded.1 - h) / 2 + region.crop.y as u32 * h / source.1;
+                width = (area.width * w / source.0).max(1);
+                height = (area.height * h / source.1).max(1);
+                area_width = width;
+                format!("crop={width}:{height}:{x}:{y}:exact=1")
+            });
+            let pixels = decode(ffmpeg, &path, crop.as_deref())?;
+            let frame_bytes = width as usize * height as usize * 3;
+            let states: Vec<u8> = pixels
+                .chunks_exact(frame_bytes)
+                .map(|frame| {
+                    let mut counts = [0; 4];
+                    for (i, color) in frame.chunks_exact(3).enumerate() {
+                        let x = (i % width as usize)
+                            .saturating_sub(((width - area_width) / 2) as usize);
+                        let column = x * 4 / area_width as usize;
+                        if column < counts.len()
+                            && color[0] > 200
+                            && color[1] > 140
+                            && color[2] < 110
+                        {
+                            counts[column] += 1;
+                        }
+                    }
+                    counts
+                        .into_iter()
+                        .enumerate()
+                        .fold(0, |mask, (i, count)| mask | (u8::from(count > 10) << i))
+                })
+                .collect();
+            let duration = timeline.lock().elapsed(Instant::now());
+            if duration.abs_diff(Duration::from_secs(u64::from(options.stop_after_seconds)))
+                > Duration::from_millis(300)
+            {
+                return Err(format!("Unexpected duration {duration:?} for timed stop"));
+            }
+            let expected: &[u8] = &[0, 1, 3, 7, 13, 5, 13, 1, 5, 1, 0];
+            let mut cursor = 0;
+            for state in &states {
+                if expected.get(cursor) == Some(state) {
+                    cursor += 1;
+                }
+            }
+            if cursor != expected.len() || states.last() != Some(&0) {
+                let mut changes = states;
+                changes.dedup();
+                return Err(format!(
+                    "Annotation pixels did not follow expected sequence {expected:?}: {changes:?}"
+                ));
+            }
+            if states.iter().filter(|&&mask| mask == 7).count() < 85 {
+                return Err("Manual shapes disappeared before the eraser was used".into());
+            }
+            println!("Checked live desktop pixels and decoded persistent annotations, move, click-erase, drag-erase, undo and clear with full_screen={full_screen}: {expected:?}");
+            Ok::<_, String>(())
+        })();
+        if result.is_ok() {
+            let _ = std::fs::remove_file(path);
+        } else {
+            eprintln!("Annotation fixture retained at {}", path.display());
+        }
+        result
+    }
+
+    fn decode(
+        ffmpeg: &std::ffi::OsStr,
+        path: &std::path::Path,
+        filter: Option<&str>,
+    ) -> Result<Vec<u8>, String> {
+        let mut command = std::process::Command::new(ffmpeg);
+        command
+            .args(["-hide_banner", "-loglevel", "error", "-i"])
+            .arg(path)
+            .args(["-map", "0:v:0"]);
+        if let Some(filter) = filter {
+            command.args(["-vf", filter]);
+        }
+        let output = command
+            .args(["-f", "rawvideo", "-pix_fmt", "rgb24", "-"])
+            .output()
+            .map_err(|error| error.to_string())?;
+        if !output.status.success() {
+            return Err(String::from_utf8_lossy(&output.stderr).into_owned());
+        }
+        Ok(output.stdout)
+    }
+
+    fn verify_frames(
+        ffmpeg: &std::ffi::OsStr,
+        path: &std::path::Path,
+        width: u32,
+        height: u32,
+        excluded: bool,
+    ) -> Result<(), String> {
+        let pixels_rgb = decode(ffmpeg, path, None)?;
+        let (encoded_width, encoded_height) =
+            crate::native_runtime::screen_recording::windows_capture::output_size((width, height));
+        let stride = encoded_width as usize * 3;
+        let top = ((encoded_height - height) / 2) as usize;
+        let left = ((encoded_width - width) / 2) as usize * 3;
+        let pixels = width as usize * height as usize;
+        let mut frames = pixels_rgb.chunks_exact(stride * encoded_height as usize);
+        let frame_count = frames.len();
+        if frame_count < 5 || !frames.remainder().is_empty() {
+            return Err(format!(
+                "Expected complete decoded frames, got {frame_count}"
+            ));
+        }
+        let matches_backdrop = |frame: &[u8]| {
+            let white_pixels = frame
+                .chunks_exact(stride)
+                .skip(top)
+                .take(height as usize)
+                .flat_map(|row| row[left..left + width as usize * 3].chunks_exact(3))
+                .filter(|rgb| rgb.iter().all(|channel| *channel >= 245))
+                .count();
+            white_pixels * 100 >= pixels * 99
+        };
+        if !frames.all(|frame| matches_backdrop(frame) == excluded) {
+            return Err(format!(
+                "Unexpected pixels in export with toolbar exclusion={excluded}"
+            ));
+        }
+        println!("Toolbar exclusion={excluded}: checked all {frame_count} decoded frames ({encoded_width}×{encoded_height}, selected area {width}×{height}).");
+        Ok(())
+    }
+}

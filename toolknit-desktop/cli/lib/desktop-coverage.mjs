@@ -19,6 +19,7 @@ export const DESKTOP_COVERAGE = Object.freeze([
   entry('xml-tools', [], 'desktop-only', 'XML formatting and error feedback currently use the developer toolbox UI.'),
   entry('file-search', [], 'desktop-only', 'Personal persistent filename index, optional NTFS acceleration, floating windows and Explorer selection use explicit desktop scope controls.'),
   entry('quick-screenshot', [], 'desktop-only', 'Interactive selection, annotations and pinned windows require a visible desktop session.'),
+  entry('screen-recording', [], 'desktop-only', 'Selecting and recording a display or app window requires an interactive Windows desktop session.'),
   entry('clipboard-history', [], 'desktop-only', 'Background monitoring and encrypted personal history stay behind the desktop user controls.'),
   entry('excel-to-pdf', ['excel_to_pdf'], 'partial', 'XLSX only; uses LibreOffice and workbook print layout. Legacy XLS, desktop parameter UI and external workbook connections are excluded.'),
   entry('pdf-rotate', ['pdf_rotate']), entry('pdf-split', ['pdf_split']), entry('pdf-merge', ['pdf_merge']),

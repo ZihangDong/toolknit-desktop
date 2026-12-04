@@ -252,6 +252,12 @@ export const LAZY_TOOL_SPECS = Object.freeze({
     load: () => import('./color-extractor/tool.js'),
     init: 'initColorExtractorTool'
   }),
+  'screen-recording': Object.freeze({
+    overlayId: 'screenRecordingOverlay',
+    markup: () => import('./screen-recording/template.js'),
+    load: () => import('./screen-recording/tool.js'),
+    init: 'initScreenRecordingTool'
+  }),
   'video-convert': Object.freeze({
     overlayId: 'videoConvertOverlay',
     markup: () => import('./video-tools/template.html?raw'),

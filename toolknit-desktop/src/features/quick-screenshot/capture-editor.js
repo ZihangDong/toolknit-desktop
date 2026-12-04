@@ -15,6 +15,8 @@ import { loadCaptureSource, waitForCaptureStage } from './capture-source.js';
 export async function createController(services, data) {
   const { runtime, tr, q, notify, showDialog, getContext } = services;
   const scope = createLifecycleScope(), canvas = q('Canvas'), source = q('Desktop');
+  const toolbar = q('Toolbar');
+  const regionMode = data.recordingRegion === true;
   const sampler = document.createElement('canvas'), scratch = createPaintScratch();
   scope.use(()=>{sampler.width=sampler.height=scratch.pixels.width=scratch.pixels.height=scratch.mask.width=scratch.mask.height=1;});
   try {
@@ -32,6 +34,18 @@ export async function createController(services, data) {
     getApiKey: async () => (await tauriCorePromise).invoke('load_ai_api_key'), translate: t });
   await loadCaptureSource({source,data,runtime,scope,signal:services.signal,isCurrent:()=>!scope.disposed&&(services.isCurrent?.()??true)});
   services.mark?.('decode');
+  if (regionMode) {
+    q('Editor').setAttribute('data-recording-region', '');
+    q('RegionHint').hidden = false;
+    q('RegionActions').hidden = false;
+    canvas.setAttribute('data-i18n-aria-label', 'home.screenRecording.regionHint');
+    scope.use(() => {
+      q('Editor').removeAttribute('data-recording-region');
+      q('RegionHint').hidden = true;
+      q('RegionActions').hidden = true;
+      canvas.setAttribute('data-i18n-aria-label', 'home.quickScreenshot.annotations');
+    });
+  }
   const sample = sampler.getContext('2d', { willReadFrequently: true });
   let sampled = false;
   function ensureSample() {
@@ -39,16 +53,18 @@ export async function createController(services, data) {
     sampler.width=state.width;sampler.height=state.height;
     sample.drawImage(source,0,0);sampled=true;
   }
-  languageSelect = enhanceToolSelect(q('Language'));
-  scope.use(() => languageSelect?.dispose());
-  q('Language').value = 'zh-Hans';
-  languageSelect?.refresh();
+  if (!regionMode) {
+    languageSelect = enhanceToolSelect(q('Language'));
+    scope.use(() => languageSelect?.dispose());
+    q('Language').value = 'zh-Hans';
+    languageSelect?.refresh();
+  }
   function currentPoint(e) { const r = canvasBounds || canvas.getBoundingClientRect(); return { x: clamp((e.clientX-r.left)*state.width/r.width, 0, state.width-1), y: clamp((e.clientY-r.top)*state.height/r.height, 0, state.height-1) }; }
   function physicalScale() { return { x: canvas.width/state.width, y: canvas.height/state.height }; }
   function queueDraw() { if (!frame) frame = requestAnimationFrame(() => {
     frame = 0;if(disposed||closing)return;
     const hover=pendingHover;pendingHover=null;
-    if(hover&&!drag&&!busy){const p=currentPoint(hover);pointer=p;if(!state.crop){state.candidate=windowAt(data.desktop,p);magnify(hover,p);}}
+    if(hover&&!drag&&!busy){const p=currentPoint(hover);pointer=p;if(!state.crop&&!regionMode){state.candidate=windowAt(data.desktop,p);magnify(hover,p);}}
     draw();
   }); }
   function monitorArea(point) {
@@ -57,25 +73,37 @@ export async function createController(services, data) {
     const sx = innerWidth/state.width, sy = innerHeight/state.height;
     return area ? { x: (area.x-origin.x)*sx, y: (area.y-origin.y)*sy, width: area.width*sx, height: area.height*sy } : { x: 0, y: 0, width: innerWidth, height: innerHeight };
   }
-  function positionTools() {
-    const r = state.crop; q('Toolbar').hidden = !r;
-    if (!r) return;
-    const sx = innerWidth/state.width, sy = innerHeight/state.height, area = monitorArea({ x:r.x+r.width/2, y:r.y+r.height/2 });
-    const toolbar = q('Toolbar'); toolbar.style.maxWidth = `${Math.max(160, area.width-16)}px`;
+  function cropCenter() {
+    const { x, y, width, height } = state.crop;
+    return { x: x + width / 2, y: y + height / 2 };
+  }
+  function positionToolbar(area) {
+    const r = state.crop;
+    const sx = innerWidth / state.width, sy = innerHeight / state.height;
+    toolbar.style.maxWidth = `${Math.max(160, area.width - 16)}px`;
     const w = toolbar.offsetWidth, h = toolbar.offsetHeight;
-    toolbar.style.left = `${clamp(r.x*sx, area.x+8, Math.max(area.x+8, area.x+area.width-w-8))}px`;
-    const below = (r.y+r.height)*sy+12;
-    toolbar.style.top = `${clamp(below+h<area.y+area.height ? below : r.y*sy-h-12, area.y+8, Math.max(area.y+8,area.y+area.height-h-8))}px`;
+    const below = (r.y + r.height) * sy + 12;
+    const defaultTop = below + h < area.y + area.height ? below : r.y * sy - h - 12;
+    const x = clamp(r.x * sx, area.x + 8, Math.max(area.x + 8, area.x + area.width - w - 8));
+    const y = clamp(defaultTop, area.y + 8, Math.max(area.y + 8, area.y + area.height - h - 8));
+    toolbar.style.left = `${x}px`;
+    toolbar.style.top = `${y}px`;
+  }
+  function positionTools() {
+    const r = state.crop; toolbar.hidden = !r;
+    if (regionMode) q('RegionHint').hidden = Boolean(r);
+    q('Dimensions').hidden = !r;
+    if (!r) return;
+    const sx = innerWidth/state.width, sy = innerHeight/state.height, area = monitorArea(cropCenter());
+    positionToolbar(area);
     q('Dimensions').textContent = `${Math.round(r.width)} × ${Math.round(r.height)}`;
     q('Dimensions').style.left = `${clamp(r.x*sx,area.x+8,area.x+area.width-140)}px`;
     q('Dimensions').style.top = `${clamp(r.y*sy-30,area.y+8,area.y+area.height-32)}px`;
-    q('Dimensions').hidden = false;
   }
   function updateActions() {
     const signature=[busy,closing,tool,history?.canUndo(),history?.canRedo(),state.original].join(':');
     if(signature===lastActions)return;
     lastActions=signature;
-    const toolbar = q('Toolbar');
     toolbar.querySelectorAll('[data-shot-action]').forEach(b => {
       const a = b.dataset.shotAction;
       b.disabled = closing || busy || (a==='undo'&&!history?.canUndo()) || (a==='redo'&&!history?.canRedo());
@@ -89,7 +117,18 @@ export async function createController(services, data) {
   function draw() {
     renderEditor(canvas,state,source,scratch,physicalScale(),tool==='select'); positionTools(); updateActions();
   }
-  function resize() { const dpr = Math.min(devicePixelRatio||1,2); canvas.width = Math.round(innerWidth*dpr); canvas.height = Math.round(innerHeight*dpr);canvasBounds=canvas.getBoundingClientRect();draw(); }
+  function resize() {
+    const dpr = Math.min(devicePixelRatio || 1, 2);
+    canvas.width = Math.round(innerWidth * dpr);
+    canvas.height = Math.round(innerHeight * dpr);
+    canvasBounds = canvas.getBoundingClientRect();
+    const firstMonitor = data.desktop.monitors?.[0];
+    if (regionMode && firstMonitor) {
+      q('RegionHint').style.left = `${(firstMonitor.x - data.desktop.bounds.x) * innerWidth / state.width + 14}px`;
+      q('RegionHint').style.top = `${(firstMonitor.y - data.desktop.bounds.y) * innerHeight / state.height + 14}px`;
+    }
+    draw();
+  }
   function magnify(e,p) {
     const box = q('Magnifier'); box.hidden = Boolean(state.crop || busy);
     if (box.hidden) return;
@@ -126,10 +165,13 @@ export async function createController(services, data) {
     pendingHover=null;
     canvas.focus();const p=currentPoint(e);pointer=p;
     canvas.setPointerCapture(e.pointerId);capturedPointer=e.pointerId;
-    if(!state.crop){drag={kind:'crop',start:p,window:windowAt(data.desktop,p),before:snapshot()};return;}
+    if(!state.crop){drag={kind:'crop',start:p,window:regionMode?null:windowAt(data.desktop,p),before:snapshot()};return;}
     const selected=state.items.find(a=>a.id===state.selected&&!isPaintStroke(a)), handle=tool==='select'?handleAt(selected||state.crop,p):-1;
     if(handle>=0){drag={kind:selected?'resize-item':'resize-crop',handle,start:p,original:structuredClone(selected||state.crop),before:snapshot()};return;}
-    if(!contains(state.crop,p)) {state.selected=null;draw();return;}
+    if(!contains(state.crop,p)) {
+      if (regionMode) drag = {kind:'crop', start:p, window:state.crop, before:snapshot()};
+      state.selected=null;draw();return;
+    }
     if(tool==='select') {
       const item=[...state.items].reverse().find(a=>!isPaintStroke(a)&&contains(a,p,3));state.selected=item?.id||null;
       drag={kind:item?'move-item':'move-crop',start:p,original:structuredClone(item||state.crop),before:snapshot()};draw();return;
@@ -203,13 +245,31 @@ export async function createController(services, data) {
   }
   async function run(action) {
     if(disposed||closing)return;
-    if(action==='cancel'){
+    if(action==='cancel' || action==='cancel-recording-region'){
       closing=true;abort?.abort();taskRevision++;drag=null;pendingHover=null;state.original=false;releasePointers();
       try {await waitForCaptureStage(runtime.call('cancel',{session:data.session}),{timeoutMs:2500});}
       catch {if(!disposed){closing=false;busy=false;abort=null;activeAiProvider=null;draw();notify(tr('failed'));}}
       return;
     }
     if(busy||drag)return;
+    if (regionMode) {
+      if (action !== 'confirm-recording-region' || !state.crop) return;
+      const crop = state.crop;
+      const x = Math.round(crop.x), y = Math.round(crop.y);
+      const region = { x, y, width: Math.round(crop.x + crop.width) - x, height: Math.round(crop.y + crop.height) - y };
+      busy = true;
+      draw();
+      try {
+        await runtime.call('confirm-recording-region', { session: data.session, region });
+      } catch (error) {
+        const key = ['regionSingleDisplay', 'invalidRegion'].includes(error) ? error : 'regionPickerFailed';
+        if (!disposed) notify(t(`home.screenRecording.${key}`));
+      } finally {
+        busy = false;
+        if (!disposed) draw();
+      }
+      return;
+    }
     if(['select','rectangle','ellipse','arrow','brush','mosaic','text'].includes(action)){tool=action;state.original=false;if(action!=='select')state.selected=null;draw();return;}
     if(action==='undo'){history.undo();return;}if(action==='redo'){history.redo();return;}
     if(action==='original')return;
@@ -288,6 +348,7 @@ export async function createController(services, data) {
   scope.event(window,'blur',endOriginal);scope.event(document,'visibilitychange',()=>{if(document.hidden)endOriginal();});
   scope.event(document,'keyup',e=>{if(e.key===' '||e.key==='Enter')endOriginal();});
   scope.event(q('Toolbar'),'click',e=>{const button=e.target.closest('[data-shot-action]');if(button&&!button.disabled)void run(button.dataset.shotAction);});
+  scope.event(q('RegionHint'), 'click', e => { if (e.target.closest('button')) void run('cancel'); });
   scope.event(q('Toolbar'),'change',e=>{if(busy||!e.target.matches('input'))return;const item=state.items.find(a=>a.id===state.selected);if(item&&['shotColor','shotStroke','shotFill','shotFont','shotBlock'].includes(e.target.id)){
     let next={...item,...style()};
     if(item.kind==='text'&&!item.cover){try{next=tightenTextAnnotation(sample,{...next,width:state.crop.x+state.crop.width-item.x,height:state.crop.y+state.crop.height-item.y});}catch{notify(tr('textOverflow'));return;}}
@@ -306,6 +367,11 @@ export async function createController(services, data) {
     if(state.original){e.preventDefault();return;}
     if(busy)return;
     const matches=id=>matchesShortcut(e,id,data.context?.shortcuts);
+    if (regionMode && e.key === 'Enter' && !e.target.closest('button')) {
+      e.preventDefault();
+      void run('confirm-recording-region');
+      return;
+    }
     const command=Object.entries({saveScreenshot:'save',copyScreenshot:'copy',undo:'undo',redo:'redo',confirmScreenshot:'confirm'}).find(([id])=>matches(id));
     if(command){e.preventDefault();void run(command[1]);return;}
     if(matches('remove')){if(state.selected){e.preventDefault();state.items=state.items.filter(a=>a.id!==state.selected);state.selected=null;commit();}return;}
@@ -317,7 +383,7 @@ export async function createController(services, data) {
   toolbarObserver.observe(q('Toolbar'));scope.use(()=>toolbarObserver.disconnect());
   scope.event(window,'resize',resize);history.reset();resize();canvas.focus();
   return {finishCapture:()=>runtime.call('cancel',{session:data.session}),
-    afterReady(){const owner=languageRevision;void localTranslation.call('status').then(status=>{
+    afterReady(){if(regionMode)return;const owner=languageRevision;void localTranslation.call('status').then(status=>{
       if(disposed||owner!==languageRevision||!['zh-Hans','en'].includes(status.targetLanguage))return;
       q('Language').value=status.targetLanguage;languageSelect?.refresh();
     }).catch(()=>{});},

@@ -149,11 +149,15 @@ pub(crate) fn apply_screen_picker_shortcut(
 }
 
 pub(crate) fn initialize_screen_picker_shortcut(app: &tauri::AppHandle) {
-    let config = load_screen_picker_shortcut_config();
-    let value = if super::super::shortcuts::enabled() { config.shortcut.as_deref() } else { None };
-    if apply_screen_picker_shortcut(app, value).is_err() {
+    use super::super::shortcuts::{is_global, Action};
+    if apply_screen_picker_shortcut_scope(app, is_global(Action::Picker)).is_err() {
         app.state::<ScreenPickerShortcutState>().error.store(true, Ordering::Release);
     }
+}
+
+pub(crate) fn apply_screen_picker_shortcut_scope(app: &tauri::AppHandle, global: bool) -> Result<(), String> {
+    let config = load_screen_picker_shortcut_config();
+    apply_screen_picker_shortcut(app, config.shortcut.as_deref().filter(|_| global))
 }
 
 #[cfg(all(target_os = "windows", debug_assertions))]
@@ -487,10 +491,10 @@ pub(crate) fn set_screen_picker_shortcut(
     let config = ScreenPickerShortcutConfig {
         shortcut: shortcut.map(|value| value.trim().to_owned()).filter(|value| !value.is_empty()),
     };
-    let enabled = super::super::shortcuts::enabled();
+    let enabled = super::super::shortcuts::is_global(super::super::shortcuts::Action::Picker);
     if let Some(value) = config.shortcut.as_deref() { super::super::shortcuts::validate(value)?; }
     let registration = if enabled { apply_screen_picker_shortcut(&app, config.shortcut.as_deref()) }
-        else { config.shortcut.as_deref().map_or(Ok(()), |key| super::super::shortcuts::probe(&app, key)) };
+        else { Ok(()) };
     let conflict = if let Err(error) = registration {
         if allow_conflict != Some(true) || !matches!(error.as_str(), "shortcut:in-use" | "shortcut:input-method") {
             return Err(error);
@@ -503,6 +507,7 @@ pub(crate) fn set_screen_picker_shortcut(
         return Err(error);
     }
     app.state::<ScreenPickerShortcutState>().error.store(conflict, Ordering::Release);
+    super::super::shortcuts::notify(&app);
     get_screen_picker_shortcut(app)
 }
 
