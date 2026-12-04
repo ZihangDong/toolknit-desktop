@@ -181,8 +181,8 @@ if (process.argv.includes('--check')) {
   const failures = [];
   if (report.desktopCatalog.count !== 93) failures.push(`expected 93 desktop tools, found ${report.desktopCatalog.count}`);
   if (report.htmlContract.duplicateIds.length) failures.push(`duplicate HTML ids: ${report.htmlContract.duplicateIds.join(', ')}`);
-  if (report.rust.commandAttributeCount !== 188) failures.push(`expected 188 Tauri command implementations, found ${report.rust.commandAttributeCount}`);
-  if (report.rust.commandCount !== 187) failures.push(`expected 187 unique Tauri command names, found ${report.rust.commandCount}`);
+  if (report.rust.commandAttributeCount !== 193) failures.push(`expected 193 Tauri command implementations, found ${report.rust.commandAttributeCount}`);
+  if (report.rust.commandCount !== 192) failures.push(`expected 192 unique Tauri command names, found ${report.rust.commandCount}`);
   if (report.rust.testCount < 93) failures.push(`expected at least 93 Rust tests, found ${report.rust.testCount}`);
   if (report.mcp.toolCount !== 78) failures.push(`expected 78 MCP tools, found ${report.mcp.toolCount}`);
   if (failures.length) {

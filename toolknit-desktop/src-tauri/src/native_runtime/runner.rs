@@ -16,7 +16,7 @@ pub fn run() {
     }
     tauri::Builder::default()
         .on_page_load(|_webview, _payload| {
-            #[cfg(feature = "qa-devtools")]
+            #[cfg(all(feature = "qa-devtools", not(windows)))]
             if _payload.event() == tauri::webview::PageLoadEvent::Finished {
                 crate::platform::qa_devtools::install(&_webview);
             }
@@ -41,6 +41,11 @@ pub fn run() {
         .manage(MeetingRecognitionState::default())
         .invoke_handler(tauri::generate_handler![
             complete_tray_quit,
+            record_tool_failure,
+            developer::get_f12_devtools,
+            developer::set_f12_devtools,
+            developer::run_desktop_diagnostics,
+            developer::open_diagnostics_logs,
             workbench::document_content_index,
             workbench::folder_automation,
             workbench::launcher_settings,
@@ -330,6 +335,8 @@ pub fn run() {
 
             // 同步置顶状态到托盘菜单（可选）
             if let Some(window) = app.get_webview_window("main") {
+                #[cfg(windows)]
+                developer::install_f12_shortcut(&window);
                 #[cfg(debug_assertions)]
                 if app
                     .config()

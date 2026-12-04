@@ -32,6 +32,7 @@
                 <button type="button" aria-controls="settings-section-storage"><i data-lucide="folder-open" aria-hidden="true"></i><span data-i18n="settings.storageMeta">存储位置</span></button>
                 <button type="button" aria-controls="settings-section-shortcuts"><i data-lucide="keyboard" aria-hidden="true"></i><span data-i18n="settings.shortcuts.title">键盘快捷键</span></button>
                 <button type="button" aria-controls="settings-section-dependencies"><i data-lucide="key-round" aria-hidden="true"></i><span data-i18n="settings.aiRuntimeMeta">AI / 模型 / 运行时</span></button>
+                <button type="button" aria-controls="settings-section-developer"><i data-lucide="code-xml" aria-hidden="true"></i><span data-i18n="settings.developer.title">开发者选项</span></button>
                 <button type="button" aria-controls="settings-section-help"><i data-lucide="life-buoy" aria-hidden="true"></i><span data-i18n="settings.helpFeedback">帮助与反馈</span></button>
                 <button type="button" aria-controls="settings-section-legal"><i data-lucide="scale" aria-hidden="true"></i><span data-i18n="settings.legal">声明与规范</span></button>
               </nav>
@@ -107,6 +108,26 @@
               <article class="settings-v2-card span-6"><div class="settings-v2-head"><div><h3 data-i18n="settings.libreOfficeRuntime">PPT 渲染运行时</h3></div></div><div class="settings-v2-row"><div class="settings-v2-path" id="libreOfficeRuntimeSummary" data-i18n="settings.libreOfficeRuntimeEmpty">未安装，PPT 转 PDF / 图像需要安装后才能使用</div><button class="settings-v2-btn" id="manageLibreOfficeRuntime" type="button"><i data-lucide="presentation"></i><span data-i18n="settings.manageLibreOffice">管理 PPT 运行时</span></button></div><p class="settings-v2-hint" data-i18n="settings.libreOfficeRuntimeHint">运行时按需下载到 ToolKnit 本地存储，不会进入安装包，也不会修改系统 Office。</p></article>
               <h2 class="settings-v2-section-heading" data-i18n="settings.aboutSection">更新与帮助</h2>
               <article class="settings-v2-card span-12 settings-v2-update-card"><div class="settings-v2-head"><div><h3 data-i18n="settings.versionUpdateTitle">检查版本更新</h3></div></div><div class="settings-v2-row"><div class="settings-v2-path" id="versionUpdateStatus">--</div><button class="settings-v2-btn settings-v2-btn-primary" id="checkVersionUpdateBtn" type="button"><i data-lucide="refresh-cw"></i><span data-i18n="settings.checkUpdate">检查更新</span></button></div><p class="settings-v2-hint" data-i18n="settings.versionUpdateHint">通过 GitHub 与 AtomGit 的正式版本标签检查更新，新版本从官网下载。</p><button class="settings-v2-btn settings-v2-update-open" id="openReleasePageBtn" type="button" hidden><i data-lucide="download"></i><span data-i18n="settings.openReleasePage">前往官网下载最新版</span></button></article>
+              <article class="settings-v2-card span-12" aria-labelledby="settings-section-developer">
+                <div class="settings-v2-head">
+                  <h3 id="settings-section-developer" tabindex="-1" data-i18n="settings.developer.title">开发者选项</h3>
+                </div>
+                <div class="settings-v2-toggle-row">
+                  <div class="settings-v2-toggle-copy">
+                    <strong id="developerF12Label" data-i18n="settings.developer.f12">F12 开发者工具</strong>
+                    <span id="developerF12Hint" data-i18n="settings.developer.f12Hint">开启后，按 F12 打开开发者工具。退出应用后恢复关闭。</span>
+                  </div>
+                  <button class="settings-v2-switch" id="developerF12" type="button" aria-pressed="false" aria-labelledby="developerF12Label" aria-describedby="developerF12Hint" disabled></button>
+                </div>
+                <div class="settings-v2-row settings-developer-actions">
+                  <button class="settings-v2-btn settings-v2-btn-primary" id="runDesktopDiagnostics" type="button" data-i18n="settings.developer.run" disabled>运行诊断</button>
+                  <button class="settings-v2-btn" id="selectDesktopDiagnosticFolder" type="button" data-i18n="settings.developer.selectFolder" disabled>选择目录并诊断</button>
+                  <button class="settings-v2-btn" id="openDesktopLogs" type="button" data-i18n="settings.developer.logs" disabled>打开日志文件夹</button>
+                  <button class="settings-v2-btn" id="copyDesktopDiagnostics" type="button" data-i18n="settings.developer.copy" hidden>复制报告</button>
+                </div>
+                <p id="desktopDiagnosticStatus" class="settings-v2-hint" role="status" hidden></p>
+                <ul id="desktopDiagnosticResults" class="settings-developer-results" hidden></ul>
+              </article>
               <article class="settings-v2-card span-6"><div class="settings-v2-head"><div><h3 id="settings-section-help" tabindex="-1" data-i18n="settings.helpFeedback">帮助与反馈</h3></div></div><div class="settings-v2-link-grid"><button class="settings-v2-link-card" type="button" id="helpLink"><span data-i18n="settings.helpCenter">帮助中心</span><i data-lucide="arrow-up-right"></i></button><button class="settings-v2-link-card" type="button" id="feedbackLink"><span data-i18n="settings.feedbackBug">反馈 BUG</span><i data-lucide="message-circle-warning"></i></button></div></article>
               <article class="settings-v2-card span-6"><div class="settings-v2-head"><div><h3 id="settings-section-legal" tabindex="-1" data-i18n="settings.legal">声明与规范</h3></div></div><div class="settings-v2-link-grid"><button class="settings-v2-link-card" type="button" id="declarationLink"><span data-i18n="settings.declaration">程序声明</span><i data-lucide="book-open"></i></button><button class="settings-v2-link-card" type="button" id="usagePolicyLink"><span data-i18n="settings.usagePolicy">使用规范</span><i data-lucide="shield-check"></i></button></div></article>
               <div class="transcription-model-overlay" id="mattingModelOverlay" aria-hidden="true"><div class="transcription-model-panel v2-transcription-model-panel" role="dialog" aria-modal="true" aria-labelledby="mattingModelTitle"><div class="transcription-model-header"><div><span class="tools-eyebrow" data-i18n="settings.mattingEyebrow">Matting Models</span><h2 id="mattingModelTitle" data-i18n="settings.mattingManagerTitle">抠图模型管理</h2></div><button class="pdf-page-workspace-close" type="button" id="mattingModelClose" data-i18n-aria-label="common.close" aria-label="关闭"><i data-lucide="x"></i></button></div><p class="transcription-model-intro" data-i18n="settings.mattingModelIntro">模型按需下载至本机，仅在本机运行。</p><div class="transcription-source-row" role="group" data-i18n-aria-label="home.transcription.sourceLabel"><span data-i18n="home.transcription.sourceLabel">下载源</span><span id="mattingSourceOptions" data-i18n="home.transcription.source7caiyun">七彩云</span></div><div class="transcription-model-list" id="mattingModelList"></div></div></div>

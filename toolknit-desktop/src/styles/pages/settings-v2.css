@@ -422,6 +422,23 @@ html:root[data-theme] .settings-overlay.v2-settings .settings-v2-path {
 html:root[data-theme] .settings-overlay.v2-settings .settings-v2-storage-card .settings-v2-path { flex-basis: 100%; }
 html:root[data-theme] .settings-overlay.v2-settings .settings-v2-card .settings-v2-hint { margin-top: 8px; }
 
+.settings-developer-actions {
+  flex-wrap: wrap;
+  margin-top: 12px;
+}
+
+.settings-developer-results {
+  margin: 12px 0 0;
+  padding-inline-start: 1.25rem;
+  display: grid;
+  gap: 8px;
+  overflow-wrap: anywhere;
+}
+
+.settings-developer-results[hidden] {
+  display: none;
+}
+
 html:root[data-theme] .settings-overlay.v2-settings .settings-v2-choice-row { margin-top: 0; }
 html:root[data-theme] .settings-overlay.v2-settings .settings-v2-choice-row.settings-row { padding: 0; border: 0; }
 html:root[data-theme] .settings-overlay.v2-settings .lang-options .settings-v2-choice { flex: 1 1 0; min-width: 0; }

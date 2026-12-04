@@ -5345,6 +5345,7 @@ dependencies = [
  "tiff",
  "tokio",
  "url",
+ "webview2-com",
  "windows 0.54.0",
  "windows 0.62.2",
  "windows-capture",

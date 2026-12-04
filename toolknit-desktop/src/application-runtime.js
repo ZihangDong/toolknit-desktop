@@ -56,6 +56,7 @@
       import { createToastManager } from './app/toast-manager.js';
       import { createHelpCenterRuntime } from './app/help-center-runtime.js';
       import { createSettingsNavigationRuntime } from './app/settings-navigation-runtime.js';
+      import { createDeveloperSettingsRuntime } from './app/developer-settings-runtime.js';
       import { bindGlobalToolPageChrome, moveFocusOutOfHiddenRegion } from './shared/tool-page-shell.js';
       import { createHomeController } from './app/home-controller.js';
       import { createShortcutSettingsRuntime } from './app/shortcut-settings-runtime.js';
@@ -1563,6 +1564,7 @@
       const currentNavigationPage = () => Array.from(document.querySelectorAll('[id$="Overlay"].visible, [id$="Workspace"].visible, [id$="Dialog"].visible'))
         .filter(page => !page.inert).sort((a, b) => (Number.parseInt(getComputedStyle(b).zIndex, 10) || 0) - (Number.parseInt(getComputedStyle(a).zIndex, 10) || 0))[0];
       createSettingsNavigationRuntime({ root: document, settingsOverlay, getActivePage: currentNavigationPage, onClose: goBackFromSettings });
+      createDeveloperSettingsRuntime({ root: document, isTauri, tauriCorePromise, translate: t, onLanguageChange: onLangChange, notify: message => window.showToast?.(message) });
       const openNavigationPage = (page, overlay) => {
         overlay ||= currentNavigationPage();
         const background = overlay?.id === 'donationOverlay' ? donationController.getBackground() : overlay;
