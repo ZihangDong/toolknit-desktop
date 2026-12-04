@@ -126,22 +126,74 @@ pub(crate) fn image_has_multiple_gif_frames(input: &std::path::Path) -> Result<b
         .is_some())
 }
 
-pub(crate) fn validate_image_output_dir(output_dir: &str) -> Result<std::path::PathBuf, String> {
+#[derive(Debug)]
+pub(crate) enum OutputDirectoryError {
+    Invalid,
+    Rejected(String),
+    Create(std::io::Error),
+    Resolve(std::io::Error),
+}
+
+impl OutputDirectoryError {
+    pub(crate) fn stage(&self) -> &'static str {
+        match self {
+            Self::Invalid => "invalid",
+            Self::Rejected(_) => "rejected",
+            Self::Create(_) => "create",
+            Self::Resolve(_) => "resolve",
+        }
+    }
+
+    pub(crate) fn io_error(&self) -> Option<&std::io::Error> {
+        match self {
+            Self::Create(error) | Self::Resolve(error) => Some(error),
+            _ => None,
+        }
+    }
+}
+
+impl std::fmt::Display for OutputDirectoryError {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::Invalid => formatter.write_str("Image output path is invalid or is not a directory"),
+            Self::Rejected(error) => formatter.write_str(error),
+            Self::Create(error) => write!(formatter, "Cannot create image output directory: {error}"),
+            Self::Resolve(error) => write!(formatter, "Cannot resolve image output directory: {error}"),
+        }
+    }
+}
+
+pub(crate) fn check_output_directory(output_dir: &str) -> Result<std::path::PathBuf, OutputDirectoryError> {
     if output_dir.trim().is_empty() || output_dir.contains('\0') {
-        return Err("Image output directory is invalid".to_string());
+        return Err(OutputDirectoryError::Invalid);
     }
     let directory = std::path::PathBuf::from(output_dir);
-    is_path_safe(&directory)?;
-    std::fs::create_dir_all(&directory)
-        .map_err(|error| format!("Cannot create image output directory: {}", error))?;
+    is_path_safe(&directory).map_err(OutputDirectoryError::Rejected)?;
+    if directory.is_file() {
+        return Err(OutputDirectoryError::Invalid);
+    }
+    std::fs::create_dir_all(&directory).map_err(OutputDirectoryError::Create)?;
     if !directory.is_dir() {
-        return Err("Image output path is not a directory".to_string());
+        return Err(OutputDirectoryError::Invalid);
     }
     let directory = directory
         .canonicalize()
-        .map_err(|error| format!("Cannot resolve image output directory: {}", error))?;
-    is_path_safe(&directory)?;
+        .map_err(OutputDirectoryError::Resolve)?;
+    is_path_safe(&directory).map_err(OutputDirectoryError::Rejected)?;
     Ok(directory)
+}
+
+pub(crate) fn validate_image_output_dir(output_dir: &str) -> Result<std::path::PathBuf, String> {
+    check_output_directory(output_dir).map_err(|error| {
+        log::warn!(
+            target: "toolknit::output",
+            "directory stage={} kind={:?} os={:?}",
+            error.stage(),
+            error.io_error().map(std::io::Error::kind),
+            error.io_error().and_then(std::io::Error::raw_os_error)
+        );
+        error.to_string()
+    })
 }
 
 pub(crate) fn publish_image_output(

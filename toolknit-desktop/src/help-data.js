@@ -840,6 +840,11 @@ toolknit ppt draft --outline-file outline.json --output-dir out --theme minimal-
     </div>`
   },
 
+  'screen-recording': {
+    title: '屏幕录制',
+    html: `<div class="help-doc"><h2>屏幕录制</h2><p>录制显示器、应用窗口或自定义区域，保存为本地 MP4。需要 Windows 10 2004 或更新版本。</p><h3>使用方法</h3><ol class="help-steps"><li>在视频工具中打开屏幕录制，选择录制来源。选择“自定义区域”时，点击“框选区域”，在同一块显示器内拖动并确认。</li><li>选择保存位置。系统声音和麦克风默认关闭，可分别开启。系统声音来自 Windows 默认播放设备，录制单个窗口或区域时也会收录其他应用的声音。</li><li>录制中可暂停和继续。导出会跳过暂停期间的画面和声音。</li><li>点击“停止并保存”，也可以从系统托盘停止。</li></ol></div>`
+  },
+
   'video-convert': {
     title: '视频格式转换',
     html: `<div class="help-doc">

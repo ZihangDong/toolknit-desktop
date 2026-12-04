@@ -9,8 +9,7 @@ mod animation;
 #[path = "window_shape.rs"]
 mod window_shape;
 #[cfg(windows)]
-#[path = "window_chrome.rs"]
-mod window_chrome;
+use crate::platform::window_chrome;
 
 pub(super) async fn on_main<T: Send + 'static>(
     app: &tauri::AppHandle,

@@ -1,0 +1,43 @@
+<!doctype html>
+<html lang="zh-CN" data-tk-auxiliary>
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>ToolKnit</title>
+</head>
+<body>
+  <main aria-label="ToolKnit">
+    <header class="recording-toolbar-grip">
+      <i data-lucide="grip-vertical" aria-hidden="true"></i>
+      <div class="recording-toolbar-status">
+        <span class="recording-toolbar-dot" aria-hidden="true"></span>
+        <time id="recordingToolbarTime">00:00:00</time>
+        <span id="recordingToolbarPhase" role="status"></span>
+      </div>
+    </header>
+    <div class="recording-toolbar-tools" role="group" id="recordingToolbarTools" aria-describedby="recordingToolbarHint">
+      <button data-annotation="off" type="button" disabled></button>
+      <button data-annotation="move" type="button" disabled></button>
+      <button data-annotation="pointer" type="button" disabled></button>
+      <button data-annotation="arrow" type="button" disabled></button>
+      <button data-annotation="rectangle" type="button" disabled></button>
+      <button data-annotation="ellipse" type="button" disabled></button>
+      <button data-annotation="eraser" type="button" disabled></button>
+      <button id="recordingToolbarUndo" type="button" disabled></button>
+      <button id="recordingToolbarClear" type="button" disabled></button>
+    </div>
+    <p id="recordingToolbarHint" class="visually-hidden" role="status"></p>
+    <div class="recording-toolbar-audio" role="group" id="recordingToolbarAudio" hidden>
+      <button id="recordingToolbarMic" type="button" disabled></button>
+      <button id="recordingToolbarSystem" type="button" disabled></button>
+    </div>
+    <div class="recording-toolbar-controls" role="group" id="recordingToolbarControls">
+      <button id="recordingToolbarMark" type="button" disabled></button>
+      <button id="recordingToolbarCamera" type="button" hidden disabled></button>
+      <button id="recordingToolbarPause" type="button" disabled></button>
+      <button id="recordingToolbarStop" type="button" disabled></button>
+    </div>
+  </main>
+  <script type="module" src="/src/features/screen-recording/toolbar.js"></script>
+</body>
+</html>

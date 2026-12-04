@@ -39,13 +39,7 @@ fn change(app: &tauri::AppHandle, value: Option<String>) -> Result<(), String> {
         app.global_shortcut()
             .on_shortcut(shortcut, |app, _, event| {
                 if event.state == ShortcutState::Pressed {
-                    app.state::<LauncherState>()
-                        .pending
-                        .store(true, Ordering::Release);
-                    super::super::runner::show_main_window(app);
-                    if let Some(main) = app.get_webview_window("main") {
-                        let _ = main.emit("toolknit-launcher-open", ());
-                    }
+                    open(app);
                 }
             })
             .map_err(|_| "shortcut:in-use")?;
@@ -102,9 +96,19 @@ mod tests {
 pub(crate) fn unregister(app: &tauri::AppHandle) -> Result<(), String> {
     change(app, None)
 }
+pub(crate) fn open(app: &tauri::AppHandle) {
+    app.state::<LauncherState>().pending.store(true, Ordering::Release);
+    super::super::runner::show_main_window(app);
+    let _ = app.emit_to("main", "toolknit-launcher-open", ());
+}
+
+pub(crate) fn apply_scope(app: &tauri::AppHandle, global: bool) -> Result<(), String> {
+    change(app, global.then(|| configured_shortcut(app)).flatten())
+}
+
 pub(crate) fn bootstrap(app: &tauri::AppHandle) {
-    let value = configured_shortcut(app).filter(|_| super::super::shortcuts::enabled());
-    if let Err(error) = change(app, value) {
+    use super::super::shortcuts::{is_global, Action};
+    if let Err(error) = apply_scope(app, is_global(Action::Launcher)) {
         if let Ok(mut slot) = app.state::<LauncherState>().error.lock() {
             *slot = Some(error);
         }
@@ -122,9 +126,9 @@ pub(super) fn dispatch(app: &tauri::AppHandle, request: Value) -> Result<Value, 
         if let Some(key) = value.as_deref() { super::super::shortcuts::validate(key)?; }
         let old = state.shortcut.lock().map_err(|e| e.to_string())?.clone();
         let old_error = state.error.lock().map_err(|e| e.to_string())?.clone();
-        let enabled = super::super::shortcuts::enabled();
+        let enabled = super::super::shortcuts::is_global(super::super::shortcuts::Action::Launcher);
         let registration = if enabled { change(app, value.clone()) }
-            else { value.as_deref().map_or(Ok(()), |key| super::super::shortcuts::probe(app, key)) };
+            else { Ok(()) };
         if let Err(error) = registration {
             if !allow_conflict || !matches!(error.as_str(), "shortcut:in-use" | "shortcut:input-method") {
                 return Err(error);
@@ -141,6 +145,7 @@ pub(super) fn dispatch(app: &tauri::AppHandle, request: Value) -> Result<Value, 
             *state.error.lock().map_err(|e| e.to_string())? = old_error;
             return Err(error.to_string());
         }
+        super::super::shortcuts::notify(app);
     } else if action == "ack" {
         state.pending.store(false, Ordering::Release);
     } else if action != "status" {

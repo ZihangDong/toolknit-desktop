@@ -4187,6 +4187,12 @@
       "note": "Interactive selection, annotations and pinned windows require a visible desktop session."
     },
     {
+      "desktop": "screen-recording",
+      "scope": "desktop-only",
+      "tools": [],
+      "note": "Selecting and recording a display or app window requires an interactive Windows desktop session."
+    },
+    {
       "desktop": "clipboard-history",
       "scope": "desktop-only",
       "tools": [],

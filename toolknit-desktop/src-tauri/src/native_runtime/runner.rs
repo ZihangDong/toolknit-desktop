@@ -16,7 +16,7 @@ pub fn run() {
     }
     tauri::Builder::default()
         .on_page_load(|_webview, _payload| {
-            #[cfg(feature = "qa-devtools")]
+            #[cfg(all(feature = "qa-devtools", not(windows)))]
             if _payload.event() == tauri::webview::PageLoadEvent::Finished {
                 crate::platform::qa_devtools::install(&_webview);
             }
@@ -27,6 +27,9 @@ pub fn run() {
         .manage(workbench::FolderState::default())
         .manage(workbench::LauncherState::default())
         .manage(quick_screenshot::ScreenshotState::default())
+        .manage(screen_recording::RecordingState::default())
+        .manage(screen_recording::hotkeys::HotkeyState::default())
+        .manage(screen_recording::toolbar::ToolbarState::default())
         .manage(file_search::FileSearchState::default())
         .manage(platform::auxiliary_windows::Registry::default())
         .manage(local_translation::TranslationState::default())
@@ -38,17 +41,28 @@ pub fn run() {
         .manage(MeetingRecognitionState::default())
         .invoke_handler(tauri::generate_handler![
             complete_tray_quit,
+            record_tool_failure,
+            developer::get_f12_devtools,
+            developer::set_f12_devtools,
+            developer::run_desktop_diagnostics,
+            developer::open_diagnostics_logs,
             workbench::document_content_index,
             workbench::folder_automation,
             workbench::launcher_settings,
             shortcuts::shortcut_registration_status,
             shortcuts::set_global_shortcuts_enabled,
             shortcuts::check_global_shortcut,
+            shortcuts::shortcut_scopes,
+            shortcuts::set_shortcut_scope,
+            shortcuts::trigger_local_shortcut,
             batch_rename::batch_rename_files,
             batch_rename::recover_batch_rename,
             batch_rename::undo_batch_rename,
             quick_screenshot::quick_screenshot,
             quick_screenshot::quick_screenshot_image,
+            screen_recording::screen_recording,
+            screen_recording::hotkeys::screen_recording_hotkey,
+            screen_recording::toolbar::screen_recording_toolbar,
             file_search::file_search,
             local_translation::local_translation,
             local_ocr::runtime::local_ocr,
@@ -297,6 +311,7 @@ pub fn run() {
                         request_tray_quit(app);
                     }
                     "clipboard-toggle" => crate::clipboard_history::tray_toggle(app),
+                    "screen-recording-stop" => screen_recording::request_stop(app),
                     "autostart-toggle" => toggle_autostart_tray(app),
                     _ => {}
                 })
@@ -320,6 +335,8 @@ pub fn run() {
 
             // 同步置顶状态到托盘菜单（可选）
             if let Some(window) = app.get_webview_window("main") {
+                #[cfg(windows)]
+                developer::install_f12_shortcut(&window);
                 #[cfg(debug_assertions)]
                 if app
                     .config()
@@ -344,6 +361,7 @@ pub fn run() {
             quick_screenshot::initialize(app.handle());
             file_search::initialize(app.handle());
             workbench::bootstrap(app.handle());
+            screen_recording::hotkeys::initialize(app.handle());
             Ok(())
         })
         .build(context)
@@ -359,6 +377,9 @@ pub fn run() {
                 disk_space::shutdown(app);
             }
             if let tauri::RunEvent::ExitRequested { api, code, .. } = event {
+                if screen_recording::on_exit_requested(app, &api, code) {
+                    return;
+                }
                 crate::clipboard_history::on_exit_requested(app, &api, code);
             }
         });

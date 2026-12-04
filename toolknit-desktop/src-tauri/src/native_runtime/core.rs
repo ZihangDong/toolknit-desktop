@@ -30,6 +30,8 @@ pub(super) mod storage {
     include!("core/storage.rs");
 }
 pub(super) use storage::*;
+#[path = "core/developer.rs"]
+pub(super) mod developer;
 pub(super) mod background {
     use super::*;
     include!("core/background.rs");

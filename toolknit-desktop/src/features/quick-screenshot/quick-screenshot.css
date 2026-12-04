@@ -46,11 +46,20 @@ html:root[data-theme] body:is(.shot-capture-body,.shot-viewer-body) .app-toast-c
 .shot-capture>img,.shot-capture>canvas { position: absolute; inset: 0; width: 100%; height: 100%; }
 .shot-capture>img { pointer-events: none; object-fit: fill; }
 .shot-capture>canvas { touch-action: none; cursor: crosshair; outline: none; }
-.shot-toolbar { position: absolute; display: grid; gap: 6px; box-sizing: border-box; padding: 7px; background: var(--shot-bg); border: 1px solid var(--shot-line); border-radius: 8px; box-shadow: 0 4px 24px #0004; width: max-content; }
+.shot-toolbar { position: absolute; display: grid; gap: 6px; box-sizing: border-box; padding: 7px 7px 7px 34px; background: var(--shot-bg); border: 1px solid var(--shot-line); border-radius: 8px; box-shadow: 0 4px 24px #0004; width: max-content; }
+.shot-toolbar-grip { position: absolute; inset: 7px auto 7px 6px; width: 24px; display: grid; place-items: center; border-radius: 5px; color: var(--shot-muted); background: var(--shot-panel); cursor: grab; touch-action: none; user-select: none; }
+.shot-toolbar-grip:hover,.shot-toolbar-grip[data-dragging] { color: var(--shot-fg); background: var(--shot-line); }
+.shot-toolbar-grip[data-dragging] { cursor: grabbing; }
+.shot-toolbar-grip:focus-visible { outline: 2px solid var(--shot-fg); outline-offset: -2px; }
+.shot-toolbar-grip svg { width: 16px; height: 16px; pointer-events: none; }
 .shot-tool-actions { display: flex; align-items: center; gap: 2px; flex-wrap: wrap; min-width: 0; }
 .shot-tool-actions button { flex-shrink: 0; }
 .shot-toolbar button,.shot-viewer-footer button,.shot-history header button { display: inline-flex; align-items: center; justify-content: center; width: 36px; height: 36px; padding: 0; background: transparent; color: var(--shot-fg); border: 0; border-radius: 5px; transition: background .15s; }
 .shot-toolbar button:hover,.shot-viewer-footer button:hover,.shot-history header button:hover { background: var(--shot-panel); }
+.shot-region-hint { position: absolute; top: 14px; left: 14px; display: flex; align-items: center; gap: 12px; padding: 6px 8px 6px 12px; background: var(--shot-bg); border: 1px solid var(--shot-line); border-radius: 7px; font-size: 14px; }
+.shot-region-hint button, #shotRegionActions [data-shot-action="confirm-recording-region"] { width: auto; min-height: 36px; padding: 0 12px; border: 0; border-radius: 5px; background: var(--shot-fg); color: var(--shot-bg); font: inherit; }
+.shot-region-hint button:hover, #shotRegionActions [data-shot-action="confirm-recording-region"]:hover { opacity: .85; }
+.shot-capture[data-recording-region] .shot-toolbar > :is(.shot-tool-actions:not(#shotRegionActions), .shot-options) { display: none; }
 .shot-toolbar button[aria-pressed="true"] { background: var(--shot-fg); color: var(--shot-bg); }
 .shot-divider { width: 1px; height: 22px; background: var(--shot-line); margin: 0 4px; }
 .shot-options { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; min-width: 0; padding: 2px 4px; font-size: 12px; }

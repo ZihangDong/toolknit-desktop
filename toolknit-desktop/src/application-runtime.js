@@ -56,6 +56,7 @@
       import { createToastManager } from './app/toast-manager.js';
       import { createHelpCenterRuntime } from './app/help-center-runtime.js';
       import { createSettingsNavigationRuntime } from './app/settings-navigation-runtime.js';
+      import { createDeveloperSettingsRuntime } from './app/developer-settings-runtime.js';
       import { bindGlobalToolPageChrome, moveFocusOutOfHiddenRegion } from './shared/tool-page-shell.js';
       import { createHomeController } from './app/home-controller.js';
       import { createShortcutSettingsRuntime } from './app/shortcut-settings-runtime.js';
@@ -695,14 +696,16 @@
 
       onLangChange(renderVersionUpdateStatus);
 
-      createShortcutSettingsRuntime({
+      const shortcutSettings = createShortcutSettingsRuntime({
         root: document,
         isTauri,
         tauriCorePromise,
+        tauriEventPromise,
         translate: t,
         showToast,
         onLanguageChange: onLangChange
       });
+      let shortcutReturnFocus = null;
       if (isTauri) {
         document.addEventListener('keydown', event => {
           if (event.repeat || event.target?.closest?.('input,textarea,select,[contenteditable="true"]')) return;
@@ -1430,6 +1433,8 @@
 
       function showSettingsOverlay() {
         if (!settingsOverlay) return;
+        shortcutSettings.close();
+        shortcutReturnFocus = null;
         resetSettingsChildOverlays();
         document.querySelectorAll('[id$="Overlay"].visible').forEach(region => {
           if (region !== settingsOverlay) moveFocusOutOfHiddenRegion(region);
@@ -1442,13 +1447,23 @@
         settingsOverlay.removeAttribute('inert');
         settingsOverlay.setAttribute('aria-hidden', 'false');
         window.requestAnimationFrame(() => {
-          if (settingsOverlay.classList.contains('visible')) settingsBack?.focus?.({ preventScroll: true });
+          if (settingsOverlay.classList.contains('visible') && !shortcutSettings.isOpen()) {
+            settingsBack?.focus({ preventScroll: true });
+          }
         });
         syncCustomBackgroundPreviewPlayback?.();
       }
 
       function openSettingsOverlay() {
         return pageTransition.run(showSettingsOverlay);
+      }
+
+      function openShortcutSettings(feature, origin) {
+        return pageTransition.run(() => {
+          showSettingsOverlay();
+          shortcutReturnFocus = origin;
+          shortcutSettings.open(feature);
+        });
       }
 
       function closeSettingsOverlay() {
@@ -1461,6 +1476,17 @@
         });
       }
 
+      async function goBackFromSettings() {
+        if (shortcutSettings.isOpen() && !shortcutReturnFocus) {
+          shortcutSettings.close({ restoreFocus: true });
+          return;
+        }
+        const origin = shortcutReturnFocus;
+        shortcutReturnFocus = null;
+        await closeSettingsOverlay();
+        if (origin?.isConnected && !origin.closest('[inert]')) origin.focus({ preventScroll: true });
+      }
+
       if (settingsBtns.length && settingsOverlay) {
         settingsBtns.forEach(settingsBtn => settingsBtn.addEventListener('click', (event) => {
           event.preventDefault();
@@ -1470,7 +1496,7 @@
       }
 
       if (settingsBack && settingsOverlay) {
-        settingsBack.addEventListener('click', () => { void closeSettingsOverlay(); });
+        settingsBack.addEventListener('click', () => { void goBackFromSettings(); });
       }
 
       helpCenterRuntime = createHelpCenterRuntime({
@@ -1537,7 +1563,8 @@
       const donationController = createDonationController({ openExternalUrl, isTauri, notify: showToast });
       const currentNavigationPage = () => Array.from(document.querySelectorAll('[id$="Overlay"].visible, [id$="Workspace"].visible, [id$="Dialog"].visible'))
         .filter(page => !page.inert).sort((a, b) => (Number.parseInt(getComputedStyle(b).zIndex, 10) || 0) - (Number.parseInt(getComputedStyle(a).zIndex, 10) || 0))[0];
-      createSettingsNavigationRuntime({ root: document, settingsOverlay, getActivePage: currentNavigationPage, onClose: closeSettingsOverlay });
+      createSettingsNavigationRuntime({ root: document, settingsOverlay, getActivePage: currentNavigationPage, onClose: goBackFromSettings });
+      createDeveloperSettingsRuntime({ root: document, isTauri, tauriCorePromise, translate: t, onLanguageChange: onLangChange, notify: message => window.showToast?.(message) });
       const openNavigationPage = (page, overlay) => {
         overlay ||= currentNavigationPage();
         const background = overlay?.id === 'donationOverlay' ? donationController.getBackground() : overlay;
@@ -1972,6 +1999,7 @@
             return Boolean(importOutline(outline, sourceLabel));
           },
           openSettings: openSettingsOverlay,
+          openShortcutSettings,
           openMattingModelManager,
           openSupport: donationController.open,
           openExternalUrl,

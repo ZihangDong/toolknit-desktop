@@ -24,7 +24,7 @@ const config = JSON.parse(await read('src-tauri/tauri.conf.json'));
 assert.equal(config.version, pkg.version);
 assert.equal(config.build.frontendDist, '../dist');
 assert.ok(config.app.windows.every(window => window.devtools === false));
-assert.deepEqual(config.app.security.capabilities, ['default', 'screenshot-windows', 'desktop-feedback', 'file-search-windows']);
+assert.deepEqual(config.app.security.capabilities, ['default', 'screenshot-windows', 'desktop-feedback', 'file-search-windows', 'recording-toolbar']);
 const fileSearchCapability = JSON.parse(await read('src-tauri/capabilities/file-search.json'));
 assert.deepEqual(fileSearchCapability.windows, ['file-search-bar','file-search-results','file-search-menu']);
 assert.deepEqual(fileSearchCapability.permissions, ['core:event:allow-listen','core:event:allow-unlisten']);

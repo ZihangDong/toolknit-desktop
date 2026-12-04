@@ -2,13 +2,19 @@ pub(crate) fn output_root_config_path() -> Result<std::path::PathBuf, String> {
     Ok(toolknit_app_data_dir()?.join("output-location.json"))
 }
 
+pub(crate) fn read_configured_output_root() -> std::io::Result<Option<String>> {
+    let path = output_root_config_path().map_err(std::io::Error::other)?;
+    match std::fs::read_to_string(path) {
+        Ok(content) => serde_json::from_str::<OutputRootConfig>(&content)
+            .map(|config| config.output_root)
+            .map_err(|error| std::io::Error::new(std::io::ErrorKind::InvalidData, error)),
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(None),
+        Err(error) => Err(error),
+    }
+}
+
 pub(crate) fn configured_output_root() -> Option<std::path::PathBuf> {
-    let config_path = output_root_config_path().ok()?;
-    let config = std::fs::read_to_string(config_path)
-        .ok()
-        .and_then(|content| serde_json::from_str::<OutputRootConfig>(&content).ok())?;
-    config
-        .output_root
+    read_configured_output_root().ok().flatten()
         .and_then(|path| std::path::PathBuf::from(path).canonicalize().ok())
 }
 
@@ -18,16 +24,31 @@ pub(crate) fn get_output_root() -> Result<Option<String>, String> {
 }
 
 #[tauri::command]
+pub(crate) fn record_tool_failure(operation: String, outcome: String, codes: Vec<String>) {
+    let valid_token = |value: &str| {
+        !value.is_empty() && value.len() <= 100 && value.bytes().all(|byte|
+            byte.is_ascii_alphanumeric() || matches!(byte, b'-' | b'_' | b':'))
+    };
+    if !valid_token(&operation) || !matches!(outcome.as_str(), "rejected" | "batch-failed")
+        || codes.is_empty() || codes.len() > 20 || !codes.iter().all(|code| valid_token(code))
+    {
+        return;
+    }
+    log::warn!(target: "toolknit::tools", "operation={operation} outcome={outcome} codes={}", codes.join(","));
+}
+
+#[tauri::command]
 pub(crate) fn get_default_output_root() -> Result<String, String> {
-    let downloads = dirs::download_dir()
-        .or_else(dirs::document_dir)
-        .ok_or("Cannot find a default output folder")?;
-    let root = downloads.join("ToolKnit");
+    let root = default_output_location().ok_or("Cannot find a default output folder")?;
     std::fs::create_dir_all(&root)
         .map_err(|error| format!("Cannot create default output folder: {}", error))?;
     root.canonicalize()
         .map(|path| cleanup_display_path(&path))
         .map_err(|error| format!("Cannot access default output folder: {}", error))
+}
+
+pub(crate) fn default_output_location() -> Option<std::path::PathBuf> {
+    dirs::download_dir().or_else(dirs::document_dir).map(|path| path.join("ToolKnit"))
 }
 
 #[tauri::command]

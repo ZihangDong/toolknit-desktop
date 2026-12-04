@@ -141,6 +141,7 @@ const toolToHelp = new Map([
   ['audio-clip', 'audio-clip'],
   ['audio-extract', 'audio-extract'],
   ['video-convert', 'video-convert'],
+  ['screen-recording', 'screen-recording'],
   ['video-frame', 'video-frame'],
   ['video-gif', 'video-gif'],
   ['transcription', 'transcription'],

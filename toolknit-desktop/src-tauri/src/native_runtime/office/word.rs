@@ -98,6 +98,16 @@ impl Drop for WordJobGuard {
     }
 }
 
+fn word_io_error(code: &'static str, error: &std::io::Error) -> &'static str {
+    log::warn!(
+        target: "toolknit::word",
+        "{code} kind={:?} os={:?}",
+        error.kind(),
+        error.raw_os_error()
+    );
+    code
+}
+
 fn word_work_dir(parent: &Path, prefix: &str) -> Result<PathBuf, String> {
     for _ in 0..1000 {
         let sequence = WORD_SEQUENCE.fetch_add(1, Ordering::SeqCst);
@@ -188,6 +198,60 @@ struct WordBatchStatus {
     files: Vec<WordBatchStatusItem>,
 }
 
+fn word_python(runtime: &LibreOfficeRuntimeInfo) -> Option<PathBuf> {
+    Some(Path::new(runtime.command.as_deref()?).parent()?
+        .join(if cfg!(windows) { "python.exe" } else { "python3" }))
+}
+
+pub(crate) fn word_uno_diagnosis(runtime: &LibreOfficeRuntimeInfo) -> &'static str {
+    let Some(python) = word_python(runtime).filter(|path| path.is_file()) else {
+        return "python-missing";
+    };
+    let mut command = std::process::Command::new(&python);
+    command.args(["-c", "import uno, unohelper; uno.getComponentContext()"])
+        .env("PYTHONDONTWRITEBYTECODE", "1")
+        .stdin(std::process::Stdio::null())
+        .stdout(std::process::Stdio::null())
+        .stderr(std::process::Stdio::null());
+    if let Some(directory) = python.parent() {
+        command.current_dir(directory);
+    }
+    #[cfg(windows)]
+    {
+        use std::os::windows::process::CommandExt;
+        command.creation_flags(0x08000000);
+    }
+    let mut child = match command.spawn() {
+        Ok(child) => child,
+        Err(error) => {
+            word_io_error("word-render:python-launch", &error);
+            return "python-launch";
+        }
+    };
+    let start = std::time::Instant::now();
+    loop {
+        match child.try_wait() {
+            Ok(Some(status)) if status.success() => return "ok",
+            Ok(Some(status)) => {
+                log::warn!(target: "toolknit::word", "word-render:uno-unavailable exit={:?}", status.code());
+                return "uno-unavailable";
+            }
+            Ok(None) if start.elapsed().as_secs() < 5 => {
+                std::thread::sleep(std::time::Duration::from_millis(50));
+            }
+            Ok(None) => {
+                stop_office_child(&mut child);
+                return "uno-timeout";
+            }
+            Err(error) => {
+                stop_office_child(&mut child);
+                word_io_error("word-render:python-launch", &error);
+                return "python-launch";
+            }
+        }
+    }
+}
+
 fn run_word_renderer_batch(
     runtime: &LibreOfficeRuntimeInfo,
     manifest: &Path,
@@ -198,10 +262,7 @@ fn run_word_renderer_batch(
         .command
         .as_deref()
         .ok_or("word-render:runtime-missing")?;
-    let python = Path::new(soffice)
-        .parent()
-        .ok_or("word-render:runtime-missing")?
-        .join(if cfg!(windows) { "python.exe" } else { "python3" });
+    let python = word_python(runtime).ok_or("word-render:runtime-missing")?;
     if !python.is_file() {
         return Err("word-render:python-missing".into());
     }

@@ -9,6 +9,29 @@ import { createAutostartRuntime } from '../src/app/autostart-runtime.js';
 import { bindGlobalToolPageChrome } from '../src/shared/tool-page-shell.js';
 import { createHelpCenterRuntime } from '../src/app/help-center-runtime.js';
 import { createSettingsNavigationRuntime } from '../src/app/settings-navigation-runtime.js';
+import { diagnoseInvoke } from '../src/platform/invoke-diagnostics.js';
+
+{
+  const reports = [];
+  const privateFailure = 'Cannot write C:\\private\\document.pdf';
+  const result = { files: [
+    { status: 'failed', error: 'word-render:temp-dir-create' },
+    { status: 'failed', error: 'word-render:output-publish' },
+    { status: 'failed', error: privateFailure },
+    { status: 'cancelled', error: 'word-render:cancelled' },
+  ] };
+  const diagnosticInvoke = diagnoseInvoke(async (command, args) => {
+    if (command === 'record_tool_failure') return reports.push(args);
+    if (command === 'convert_word_to_pdf') return result;
+    throw privateFailure;
+  }, () => true);
+  assert.equal(await diagnosticInvoke('convert_word_to_pdf', { password: 'secret' }), result);
+  await assert.rejects(diagnosticInvoke('save_file'), error => error === privateFailure);
+  assert.deepEqual(reports, [
+    { operation: 'convert_word_to_pdf', outcome: 'batch-failed', codes: ['word-render:temp-dir-create', 'word-render:output-publish', 'unclassified'] },
+    { operation: 'save_file', outcome: 'rejected', codes: ['unclassified'] },
+  ]);
+}
 
 class FakeElement extends EventTarget {
   constructor(id = '') {

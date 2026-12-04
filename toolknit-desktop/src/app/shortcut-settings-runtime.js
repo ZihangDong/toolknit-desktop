@@ -1,13 +1,25 @@
 import { createLifecycleScope } from './tool-lifecycle.js';
+import { moveFocusOutOfHiddenRegion } from '../shared/tool-page-shell.js';
 import {
   GLOBAL_SHORTCUTS, FOCUS_SHORTCUTS, normalizeShortcut, shortcutFromEvent, canRegisterGlobally, conflictsWithInputMethod,
   readFocusShortcuts, setFocusShortcut, keysForShortcut, findFocusConflict
 } from './shortcuts.js';
 
+const FEATURES = {
+  launcher: ['launcher', 'openLauncher'],
+  recording: ['recordingStart', 'recordingPause', 'recordingStop', 'recordingMark', 'recordingAnnotate'],
+  screenshot: ['screenshot', 'captureFocused', 'confirmScreenshot', 'saveScreenshot', 'copyScreenshot',
+    'nudgeLeft', 'nudgeRight', 'nudgeUp', 'nudgeDown'],
+  picker: ['picker', 'pickColorFocused'],
+  editing: ['undo', 'redo', 'remove', 'editSelection', 'selectAllPages', 'previousItem', 'nextItem', 'firstSlide', 'lastSlide'],
+  imagePdf: ['moveImagePageUp', 'moveImagePageDown'],
+  prompter: ['togglePlayback', 'increaseSpeed', 'decreaseSpeed', 'resetPlayback', 'togglePrompterFocus']
+};
+
 export function createShortcutSettingsRuntime({ root = document, isTauri, tauriCorePromise,
-  translate, onLanguageChange, showToast = () => {} }) {
+  tauriEventPromise, translate, onLanguageChange, showToast = () => {} }) {
   const panel = root.getElementById('settingsShortcutPanel');
-  if (!panel) return { refresh() {} };
+  if (!panel) return { open() {}, close() {}, isOpen: () => false };
   const scope = createLifecycleScope();
   const windowRef = root.defaultView;
   const tr = (key, params) => translate(`settings.shortcuts.${key}`, params);
@@ -15,12 +27,20 @@ export function createShortcutSettingsRuntime({ root = document, isTauri, tauriC
   const rows = new Map();
   const globalState = new Map();
   const systemConflicts = new Set();
-  const master = panel.querySelector('[data-shortcut-master]');
   const recheck = panel.querySelector('[data-shortcut-recheck]');
   const desktopNote = panel.querySelector('[data-shortcut-desktop-note]');
   const status = panel.querySelector('[data-shortcut-message]');
+  const rowList = panel.querySelector('[data-shortcut-rows]');
+  const featureNav = panel.querySelector('[data-shortcut-features]');
+  const featureTitle = panel.querySelector('[data-shortcut-feature-title]');
   const overlay = panel.closest('#settingsOverlay');
-  let enabled = false, busy = false, recording = null;
+  const settingsMain = overlay.querySelector('[data-settings-main]');
+  const openButton = settingsMain.querySelector('[data-open-shortcut-settings]');
+  const back = overlay.querySelector('#settingsBack');
+  let feature = 'launcher';
+  let scopes = {};
+  let busy = false, recording = null;
+  let readRevision = 0;
 
   function button(key, action) {
     const element = root.createElement('button');
@@ -58,10 +78,19 @@ export function createShortcutSettingsRuntime({ root = document, isTauri, tauriC
     const disable = button('disable', () => void commit(id, 'disable'));
     const actions = root.createElement('div');
     actions.className = 'settings-shortcut-actions';
-    actions.append(input, record, save, reset, disable);
+    actions.append(input);
+    const globalToggle = group === 'global' ? button('globalButton', () => void toggleGlobal(id)) : null;
+    const scopeLabel = globalToggle || root.createElement('span');
+    if (globalToggle) {
+      globalToggle.dataset.shortcutToggle = '';
+    } else {
+      scopeLabel.className = 'settings-shortcut-fixed-scope';
+      scopeLabel.dataset.shortcutCopy = 'localButton';
+    }
+    actions.append(scopeLabel, record, save, reset, disable);
     row.append(copy, actions);
-    panel.querySelector(`[data-shortcut-rows="${group}"]`).append(row);
-    rows.set(id, { group, input, hint, record, actions });
+    rowList.append(row);
+    rows.set(id, { row, group, input, hint, record, actions, globalToggle });
     scope.event(input, 'keydown', event => {
       if (event.key === 'Enter' && !event.isComposing) {
         event.preventDefault();
@@ -69,10 +98,73 @@ export function createShortcutSettingsRuntime({ root = document, isTauri, tauriC
       }
     });
   }
-  Object.keys(GLOBAL_SHORTCUTS).forEach(id => makeRow(id, 'global'));
-  Object.keys(FOCUS_SHORTCUTS).forEach(id => makeRow(id, 'focus'));
+  for (const [name, ids] of Object.entries(FEATURES)) {
+    const tab = button(`features.${name}`, () => showFeature(name));
+    tab.dataset.shortcutFeature = name;
+    tab.setAttribute('aria-controls', rowList.id);
+    featureNav.append(tab);
+    for (const id of ids) makeRow(id, Object.hasOwn(GLOBAL_SHORTCUTS, id) ? 'global' : 'focus');
+  }
+
+  function renderFeature() {
+    featureTitle.textContent = tr(`features.${feature}`);
+    for (const button of featureNav.children) {
+      button.setAttribute('aria-pressed', String(button.dataset.shortcutFeature === feature));
+    }
+    for (const [id, { row }] of rows) {
+      row.hidden = !FEATURES[feature].includes(id);
+    }
+  }
+
+  function showFeature(name) {
+    stopRecording();
+    say();
+    feature = name;
+    renderFeature();
+  }
+
+  function setBackLabel(key) {
+    const label = back.querySelector('[data-i18n]');
+    back.dataset.i18nTitle = key;
+    back.title = translate(key);
+    label.dataset.i18n = key;
+    label.textContent = back.title;
+  }
+
+  function open(name) {
+    const direct = Object.hasOwn(FEATURES, name);
+    moveFocusOutOfHiddenRegion(settingsMain);
+    settingsMain.hidden = true;
+    panel.hidden = false;
+    panel.scrollTop = 0;
+    showFeature(direct ? name : 'launcher');
+    setBackLabel(direct ? 'settings.shortcuts.backToTool' : 'settings.shortcuts.backToSettings');
+    (direct ? featureTitle : panel.querySelector('h1')).focus({ preventScroll: true });
+    void refresh();
+  }
+
+  function close({ restoreFocus = false } = {}) {
+    if (panel.hidden) return;
+    moveFocusOutOfHiddenRegion(panel);
+    stopRecording();
+    say();
+    panel.hidden = true;
+    settingsMain.hidden = false;
+    setBackLabel('settings.back');
+    if (restoreFocus) {
+      openButton.focus({ preventScroll: true });
+      openButton.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+    }
+  }
+
+  scope.event(openButton, 'click', () => open());
 
   function globalCall(id, value, write = false) {
+    const recordingAction = { recordingPause: 'pause', recordingStop: 'stop', recordingMark: 'mark', recordingStart: 'start', recordingAnnotate: 'annotate' }[id];
+    if (recordingAction) return invoke('screen_recording_hotkey', {
+      action: recordingAction,
+      ...(write ? { update: { shortcut: value } } : {})
+    });
     if (id === 'launcher') return invoke('launcher_settings', {
       request: write ? { action: 'save', shortcut: value, allowConflict: true } : { action: 'status' }
     });
@@ -99,16 +191,13 @@ export function createShortcutSettingsRuntime({ root = document, isTauri, tauriC
 
   function conflict(id, key, bindings) {
     if (!key) return '';
-    const global = [...globalState].find(([other, value]) => other !== id && sameShortcut(value.shortcut, key));
-    if (global && (enabled || Object.hasOwn(GLOBAL_SHORTCUTS, id))) return global[0];
+    const competing = [...globalState].find(([other, value]) => other !== id && sameShortcut(value.shortcut, key));
+    if (competing) return competing[0];
     return findFocusConflict(id, normalizeShortcut(key), bindings);
   }
 
   function render({ values = false } = {}) {
     const bindings = readFocusShortcuts();
-    master.setAttribute('aria-checked', String(enabled));
-    master.classList.toggle('active', enabled);
-    master.disabled = !isTauri || busy;
     recheck.disabled = !isTauri || busy;
     desktopNote.hidden = isTauri;
     for (const [id, row] of rows) {
@@ -121,6 +210,15 @@ export function createShortcutSettingsRuntime({ root = document, isTauri, tauriC
       row.input.disabled = busy || unavailable;
       const buttons = row.actions.querySelectorAll('button');
       for (const button of buttons) button.disabled = busy || (unavailable && (!global || button !== row.record));
+      if (row.globalToggle) {
+        const scopeKnown = Object.hasOwn(scopes, id);
+        const label = tr('globalForAction', { action: tr(id) });
+        row.globalToggle.disabled ||= !scopeKnown;
+        row.globalToggle.setAttribute('aria-pressed', String(scopes[id] === true));
+        row.globalToggle.textContent = tr(scopes[id] === false ? 'localButton' : 'globalButton');
+        row.globalToggle.title = label;
+        row.globalToggle.setAttribute('aria-label', label);
+      }
       const other = conflict(id, shortcut, bindings);
       const inputConflict = conflictsWithInputMethod(shortcut);
       const warning = inputConflict || other || state?.error || systemConflicts.has(id);
@@ -130,25 +228,47 @@ export function createShortcutSettingsRuntime({ root = document, isTauri, tauriC
         : inputConflict ? tr('inputMethodConflict') : other ? tr('appConflict', { action: tr(other) })
         : warning ? tr('systemConflict')
         : !shortcut ? tr(global && !state ? 'unavailable' : 'disabled')
-        : global ? (state.registered ? tr('registered') : enabled ? tr('notRegistered') : tr('masterOff'))
+        : global ? (state.registered ? tr('registered') : scopes[id] === false ? '' : tr('notRegistered'))
         : alternatives.length ? tr('alsoWorks', { keys: alternatives.join(' / ') }) : '';
     }
   }
 
   async function readGlobals() {
     if (!isTauri) return;
+    const revision = ++readRevision;
     const ids = Object.keys(GLOBAL_SHORTCUTS);
-    const [masterState, ...states] = await Promise.allSettled([invoke('shortcut_registration_status'),
+    const [scopeState, ...states] = await Promise.allSettled([invoke('shortcut_scopes'),
       ...ids.map(id => globalCall(id))]);
-    if (masterState.status === 'fulfilled') enabled = masterState.value;
+    if (revision !== readRevision) return;
+    if (scopeState.status === 'fulfilled') scopes = scopeState.value;
     states.forEach((state, index) => {
       if (state.status === 'fulfilled') putGlobal(ids[index], state.value);
     });
   }
 
+  async function toggleGlobal(id) {
+    if (busy || !isTauri || !Object.hasOwn(scopes, id)) return;
+    busy = true;
+    stopRecording();
+    render();
+    try {
+      await invoke('set_shortcut_scope', { action: id, global: !scopes[id] });
+      await readGlobals();
+      systemConflicts.delete(id);
+      say('saved');
+    } catch (error) {
+      const reason = String(error);
+      say(/in-use|conflict|input-method/.test(reason) ? 'scopeConflict' : 'saveFailed', true);
+    } finally {
+      busy = false;
+      render();
+    }
+  }
+
   async function refresh() {
     if (busy) return;
     busy = true;
+    render();
     try {
       await readGlobals();
       for (const [id, shortcut] of Object.entries(readFocusShortcuts())) await checkFocused(id, shortcut);
@@ -219,7 +339,7 @@ export function createShortcutSettingsRuntime({ root = document, isTauri, tauriC
   }
 
   scope.event(windowRef, 'keydown', event => {
-    if (!recording) return;
+    if (!recording || panel.hidden || overlay.inert) return;
     const key = shortcutFromEvent(event);
     if (!conflictsWithInputMethod(key)) event.preventDefault();
     event.stopImmediatePropagation();
@@ -235,21 +355,24 @@ export function createShortcutSettingsRuntime({ root = document, isTauri, tauriC
     say('review');
   }, true);
 
-  scope.event(master, 'click', async () => {
-    if (busy || !isTauri) return;
-    busy = true;
-    stopRecording();
-    render();
-    try {
-      enabled = await invoke('set_global_shortcuts_enabled', { value: !enabled });
-      await readGlobals();
-      say(enabled && [...globalState.values()].some(value => value.error) ? 'savedWithConflict' : 'saved',
-        enabled && [...globalState.values()].some(value => value.error));
-    } catch {
-      await readGlobals();
-      say('saveFailed', true);
-    } finally { busy = false; render(); }
-  });
+  if (isTauri) {
+    scope.event(root, 'keydown', event => {
+      if (event.defaultPrevented || event.repeat || event.target?.closest?.('input,textarea,select,[contenteditable="true"]')) return;
+      const key = shortcutFromEvent(event);
+      if (!key || conflictsWithInputMethod(key)) return;
+      const match = [...globalState].find(([id, state]) => scopes[id] === false && sameShortcut(state.shortcut, key));
+      if (!match) return;
+      event.preventDefault();
+      void invoke('trigger_local_shortcut', { action: match[0] }).catch(() => showToast(tr('actionFailed')));
+    });
+    const sync = () => {
+      if (!busy) void readGlobals().then(() => render({ values: true }));
+    };
+    if (tauriEventPromise) {
+      void tauriEventPromise.then(({ listen }) => listen('shortcut-scopes-changed', sync))
+        .then(unlisten => { scope.use(unlisten); sync(); }).catch(sync);
+    } else sync();
+  }
 
   scope.event(recheck, 'click', async () => {
     if (busy || !isTauri) return;
@@ -259,7 +382,8 @@ export function createShortcutSettingsRuntime({ root = document, isTauri, tauriC
     try {
       await readGlobals();
       for (const [id, value] of globalState) {
-        if (value.shortcut && !value.registered) putGlobal(id, await globalCall(id, value.shortcut, true));
+        if (scopes[id] && value.shortcut && !value.registered) putGlobal(id, await globalCall(id, value.shortcut, true));
+        if (scopes[id] === false) await checkFocused(id, value.shortcut);
       }
       const bindings = readFocusShortcuts();
       for (const [id, shortcut] of Object.entries(bindings)) await checkFocused(id, shortcut);
@@ -274,11 +398,11 @@ export function createShortcutSettingsRuntime({ root = document, isTauri, tauriC
 
   function renderCopy() {
     for (const node of panel.querySelectorAll('[data-shortcut-copy]')) node.textContent = tr(node.dataset.shortcutCopy);
+    renderFeature();
     render();
   }
   const observer = new MutationObserver(() => {
-    if (overlay.classList.contains('visible')) void refresh();
-    else { stopRecording(); say(); }
+    if (!overlay.classList.contains('visible')) close();
   });
   observer.observe(overlay, { attributes: true, attributeFilter: ['class'] });
   scope.use(() => observer.disconnect());
@@ -286,5 +410,5 @@ export function createShortcutSettingsRuntime({ root = document, isTauri, tauriC
   scope.event(windowRef, 'pagehide', () => scope.dispose(), { once: true });
   renderCopy();
   render({ values: true });
-  return { refresh };
+  return { open, close, isOpen: () => !panel.hidden };
 }

@@ -3,9 +3,10 @@ import * as tauriEvent from '@tauri-apps/api/event';
 import * as tauriWindow from '@tauri-apps/api/window';
 import { taskCenter } from '../app/task-center.js';
 import { createTrackedInvoke } from './tracked-invoke.js';
+import { diagnoseInvoke } from './invoke-diagnostics.js';
 
 // Keep the current promise-shaped contract while centralizing platform imports.
-export const rawInvoke = tauriCore.invoke;
+export const rawInvoke = diagnoseInvoke(tauriCore.invoke, () => !!globalThis.window?.__TAURI_INTERNALS__);
 export const tauriCorePromise = Promise.resolve({ ...tauriCore, invoke: createTrackedInvoke({
   invoke: rawInvoke, listen: tauriEvent.listen, center: taskCenter,
   isEnabled: () => !!globalThis.window?.__TAURI_INTERNALS__ && !globalThis.document?.documentElement?.hasAttribute('data-tk-auxiliary')

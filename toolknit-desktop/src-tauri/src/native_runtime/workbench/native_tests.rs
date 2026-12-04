@@ -54,6 +54,8 @@ fn native_shortcut_registration_and_folder_worker() {
         .manage(LauncherState::default())
         .manage(super::super::core_runtime::ScreenPickerShortcutState::default())
         .manage(super::super::quick_screenshot::ScreenshotState::default())
+        .manage(super::super::screen_recording::RecordingState::default())
+        .manage(super::super::screen_recording::hotkeys::HotkeyState::default())
         .plugin(tauri_plugin_global_shortcut::Builder::new().build())
         .setup(move |app| {
             let app = app.handle().clone();
@@ -92,6 +94,12 @@ async fn exercise(app: &tauri::AppHandle) -> Result<(), String> {
     std::fs::write(settings_dir.join("screen-picker-shortcut.json"), json!({"shortcut":picker}).to_string())
         .map_err(|error| error.to_string())?;
     let occupied = "Ctrl+Alt+Shift+F10";
+    let recording_pause = "Ctrl+Alt+Shift+F19";
+    let recording_stop = "Ctrl+Alt+Shift+F20";
+    std::fs::write(
+        settings_dir.join("screen-recording-hotkeys.json"),
+        json!({"pause": recording_pause, "stop": recording_stop, "mark": null}).to_string(),
+    ).map_err(|error| error.to_string())?;
     let modifiers = MOD_CONTROL | MOD_ALT | MOD_SHIFT;
     unsafe { RegisterHotKey(HWND(0), 42, modifiers, u32::from(VK_F10.0)) }
         .map_err(|error| error.to_string())?;
@@ -120,10 +128,11 @@ async fn exercise(app: &tauri::AppHandle) -> Result<(), String> {
     super::super::shortcuts::on_main_thread(app, move |app| {
         super::super::quick_screenshot::initialize(app);
         super::super::core_runtime::initialize_screen_picker_shortcut(app);
-        let keys = [occupied, screenshot, picker];
+        super::super::screen_recording::hotkeys::initialize(app);
+        let keys = [occupied, screenshot, picker, recording_pause, recording_stop];
         let system = app.global_shortcut();
         if !keys.iter().all(|key| system.is_registered(*key)) {
-            return Err("Expected all three global shortcuts to register".into());
+            return Err("Expected all five global shortcuts to register".into());
         }
         super::super::shortcuts::set_enabled(app, false)?;
         if super::super::shortcuts::enabled() || keys.iter().any(|key| system.is_registered(*key)) {
@@ -136,9 +145,26 @@ async fn exercise(app: &tauri::AppHandle) -> Result<(), String> {
         if !keys.iter().all(|key| system.is_registered(*key)) {
             return Err("Global switch did not restore saved shortcuts".into());
         }
+        use super::super::shortcuts::{is_global, set_scope, Action};
+        set_scope(app, Action::RecordingPause, false)?;
+        if is_global(Action::RecordingPause)
+            || system.is_registered(recording_pause)
+            || !is_global(Action::RecordingStop)
+            || !system.is_registered(recording_stop)
+        {
+            return Err("Changing one recording shortcut changed another registration".into());
+        }
+        super::super::screen_recording::hotkeys::initialize(app);
+        if system.is_registered(recording_pause) {
+            return Err("Restarting shortcut registration ignored the saved scope".into());
+        }
+        set_scope(app, Action::RecordingPause, true)?;
+        if !system.is_registered(recording_pause) {
+            return Err("Re-enabling global scope did not restore the saved key".into());
+        }
         Ok(())
     }).await?;
-    println!("Global switch released all three Windows shortcuts and restored the saved bindings.");
+    println!("Global switch released all five Windows shortcuts and restored the saved bindings.");
     let status = launcher::dispatch(
         app,
         json!({"action":"save","shortcut":"Ctrl+Alt+Shift+F11"}),
@@ -156,7 +182,7 @@ async fn exercise(app: &tauri::AppHandle) -> Result<(), String> {
         return Err("System shortcut did not unregister".into());
     }
     let root =
-        std::env::temp_dir().join(format!("toolknit-workbench-native-{}", folders::next_id()));
+        crate::test_temp_dir().join(format!("toolknit-workbench-native-{}", folders::next_id()));
     let input = root.join("input");
     let output = root.join("output");
     std::fs::create_dir_all(&input).map_err(|e| e.to_string())?;

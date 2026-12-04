@@ -65,6 +65,10 @@ The new imageproc geometry dependency and its newly linked dependencies retain
 their original MIT, Apache-2.0, BSD and Zlib notices in
 LICENSES/Local-OCR-Dependencies.txt, included with the desktop application.
 
+Screen recording uses windows-capture 2.0.1 by NiiightmareXD under the MIT
+License. Notices for it and newly linked dependencies are distributed in
+LICENSES/Screen-Recording-Dependencies.txt.
+
 ToolKnit offers a patched LibreOffice runtime for Windows as an on-demand ZIP
 from 7Caiyun. LibreOffice and its third-party components retain
 their original licenses, including MPL-2.0; see runtime/LICENSE.html,

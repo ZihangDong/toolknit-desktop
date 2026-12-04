@@ -26,6 +26,7 @@
         "screenshot-windows",
         "desktop-feedback",
         "file-search-windows",
+        "recording-toolbar",
         {
           "identifier": "qa-devtools",
           "description": "Local DevTools shortcut for explicitly requested test installers.",

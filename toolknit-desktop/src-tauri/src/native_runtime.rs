@@ -42,6 +42,7 @@ use system_runtime::*;
 mod office;
 use office::LibreOfficeRuntimeInfo;
 mod quick_screenshot;
+mod screen_recording;
 mod shortcuts;
 mod file_search;
 mod appearance;

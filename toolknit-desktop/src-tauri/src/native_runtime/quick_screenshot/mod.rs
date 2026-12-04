@@ -27,7 +27,7 @@ const HISTORY_BYTES: usize = 64 * 1024 * 1024;
 const CAPTURE_LABEL: &str = "screenshot-capture";
 const HISTORY_LABEL: &str = "screenshot-history";
 
-#[derive(Clone, Serialize, Deserialize)]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub(crate) struct Rect {
     pub x: i32,
     pub y: i32,
@@ -70,6 +70,7 @@ struct Session {
     _auxiliary: Option<crate::platform::auxiliary_windows::Suspension>,
     ready: bool,
     trace: startup::Trace,
+    region_picker: Option<tokio::sync::oneshot::Sender<super::screen_recording::Region>>,
 }
 #[derive(Default)]
 pub(crate) struct ScreenshotState {
@@ -291,11 +292,11 @@ fn save_shortcut(app: &tauri::AppHandle, shortcut: Option<String>) -> Result<ser
     if let Some(key) = next.shortcut.as_deref() {
         super::shortcuts::validate(key)?;
     }
-    let enabled = super::shortcuts::enabled();
+    let enabled = super::shortcuts::is_global(super::shortcuts::Action::Screenshot);
     let registration = if enabled {
         register_shortcut(app, next.shortcut.as_deref())
     } else {
-        next.shortcut.as_deref().map_or(Ok(()), |key| super::shortcuts::probe(app, key))
+        Ok(())
     };
     let warning = match registration {
         Err(error) if matches!(error.as_str(), "screenshot:shortcut-conflict" | "shortcut:in-use" | "shortcut:input-method") => {
@@ -313,21 +314,65 @@ fn save_shortcut(app: &tauri::AppHandle, shortcut: Option<String>) -> Result<ser
     let state = app.state::<ScreenshotState>();
     lock(&state.inner).shortcut_error = warning;
     let _ = app.emit_to("main", "screenshot-preferences-changed", ());
+    super::shortcuts::notify(app);
     let result = preference_status(&next, &lock(&state.inner));
     Ok(result)
 }
 pub(crate) fn initialize(app: &tauri::AppHandle) {
-    let p = preferences();
-    let value = if super::shortcuts::enabled() { p.shortcut.as_deref() } else { None };
-    if let Err(e) = register_shortcut(app, value) {
+    if let Err(e) = apply_shortcut_scope(app, super::shortcuts::is_global(super::shortcuts::Action::Screenshot)) {
         lock(&app.state::<ScreenshotState>().inner).shortcut_error = Some(e);
     }
     // The main renderer supplies theme/language context before restoring the shelf.
 }
+pub(crate) fn apply_shortcut_scope(app: &tauri::AppHandle, global: bool) -> Result<(), String> {
+    let config = preferences();
+    register_shortcut(app, config.shortcut.as_deref().filter(|_| global))?;
+    lock(&app.state::<ScreenshotState>().inner).shortcut_error = None;
+    Ok(())
+}
 pub(crate) async fn begin(app: &tauri::AppHandle) -> Result<(), String> {
+    begin_capture(app, None).await
+}
+
+pub(super) fn capture_active(app: &tauri::AppHandle) -> bool {
+    app.try_state::<ScreenshotState>().is_some_and(|state| {
+        state.starting.load(Ordering::Acquire)
+            || state.ending.load(Ordering::Acquire)
+            || lock(&state.inner).session.is_some()
+    })
+}
+
+pub(super) fn auxiliary_language(app: &tauri::AppHandle) -> &'static str {
+    app.try_state::<ScreenshotState>()
+        .and_then(|state| {
+            let inner = lock(&state.inner);
+            match inner.context["lang"].as_str() {
+                Some("en") => Some("en"),
+                Some("zh") => Some("zh"),
+                _ => None,
+            }
+        })
+        .unwrap_or("zh")
+}
+
+pub(super) async fn pick_recording_region(
+    app: &tauri::AppHandle,
+) -> Result<Option<super::screen_recording::Region>, String> {
+    let (send, receive) = tokio::sync::oneshot::channel();
+    begin_capture(app, Some(send)).await?;
+    Ok(receive.await.ok())
+}
+
+async fn begin_capture(
+    app: &tauri::AppHandle,
+    region_picker: Option<tokio::sync::oneshot::Sender<super::screen_recording::Region>>,
+) -> Result<(), String> {
+    let choosing_region = region_picker.is_some();
     let mut trace = startup::Trace::new();
     let state = app.state::<ScreenshotState>();
-    let Some(_starting) = startup::FlagGuard::acquire(&state.starting) else { return Ok(()); };
+    let Some(_starting) = startup::FlagGuard::acquire(&state.starting) else {
+        return if choosing_region { Err("screenshot:busy".into()) } else { Ok(()) };
+    };
     async {
         // Finish hiding the previous surface before taking the next desktop
         // frame. Otherwise a fast reopen can capture or hide the newer session.
@@ -338,6 +383,7 @@ pub(crate) async fn begin(app: &tauri::AppHandle) -> Result<(), String> {
         }).await.map_err(|_| "screenshot:window-failed")?;
         let active = { lock(&state.inner).session.as_ref().map(|session|session.ready) };
         if let Some(ready) = active {
+            if choosing_region { return Err("screenshot:busy".into()); }
             if ready { if let Some(window) = app.get_webview_window(CAPTURE_LABEL) {
                 if startup::is_visible(&window) { let _ = window.set_focus(); }
             } }
@@ -385,6 +431,7 @@ pub(crate) async fn begin(app: &tauri::AppHandle) -> Result<(), String> {
             _auxiliary: restore.auxiliary.take(),
             ready: false,
             trace,
+            region_picker,
         });
         let opened = window.emit("screenshot-opened", session).map_err(|_|"screenshot:window-failed".to_string());
         if opened.is_err() {
@@ -413,6 +460,14 @@ pub(crate) fn finish(app: &tauri::AppHandle) {
     finish_session(app,None);
 }
 fn finish_session(app: &tauri::AppHandle, expected:Option<u64>) {
+    finish_capture(app, expected, None);
+}
+
+fn finish_capture(
+    app: &tauri::AppHandle,
+    expected: Option<u64>,
+    region: Option<super::screen_recording::Region>,
+) {
     let state = app.state::<ScreenshotState>();
     let (_ending, previous) = {
         let mut inner=lock(&state.inner);
@@ -435,6 +490,9 @@ fn finish_session(app: &tauri::AppHandle, expected:Option<u64>) {
             if let Some(window) = app.get_webview_window(&hidden.label) {
                 let _ = show_without_activation(&window, hidden.minimized);
             }
+        }
+        if let (Some(send), Some(region)) = (session.region_picker, region) {
+            let _ = send.send(region);
         }
     }
 }
@@ -863,6 +921,12 @@ pub(crate) async fn quick_screenshot(
         return Err("screenshot:forbidden".into());
     }
     let main = label == "main";
+    if label == CAPTURE_LABEL
+        && lock(&state.inner).session.as_ref().is_some_and(|session| session.region_picker.is_some())
+        && !matches!(action, "boot" | "metadata" | "prepared" | "ready" | "cancel" | "confirm-recording-region")
+    {
+        return Err("screenshot:forbidden".into());
+    }
     match action {
         "prepare" if main => {
             startup::ensure_window(&app).await?;
@@ -903,16 +967,17 @@ pub(crate) async fn quick_screenshot(
             let mut p: Preferences = serde_json::from_value(request["preferences"].clone())
                 .map_err(|_| "screenshot:invalid-request")?;
             p.shortcut = p.shortcut.filter(|v| !v.trim().is_empty());
+            let global = super::shortcuts::is_global(super::shortcuts::Action::Screenshot);
             let shortcut_applied = apply_shortcut_preference(
                 &old,
                 &p,
                 request["updateShortcut"].as_bool().unwrap_or(false),
-                |value| if super::shortcuts::enabled() { register_shortcut(&app, value) } else {
-                    value.map_or(Ok(()), |key| super::shortcuts::probe(&app, key))
+                |value| if global { register_shortcut(&app, value) } else {
+                    value.map(super::shortcuts::validate).transpose().map(|_| ())
                 },
             )?;
             if let Err(e) = store_preferences(&p) {
-                if shortcut_applied && super::shortcuts::enabled() {
+                if shortcut_applied && global {
                     let _ = register_shortcut(&app, old.shortcut.as_deref());
                 }
                 return Err(e);
@@ -928,7 +993,7 @@ pub(crate) async fn quick_screenshot(
             if let Err(e) = updated {
                 state.history_hidden.store(old_hidden, Ordering::Release);
                 let _ = store_preferences(&old);
-                if shortcut_applied && super::shortcuts::enabled() {
+                if shortcut_applied && global {
                     let _ = register_shortcut(&app, old.shortcut.as_deref());
                 }
                 if !old.history {
@@ -939,6 +1004,7 @@ pub(crate) async fn quick_screenshot(
                 return Err(e);
             }
             let _ = app.emit_to("main", "screenshot-preferences-changed", ());
+            if shortcut_applied { super::shortcuts::notify(&app); }
             Ok(preference_status(&p, &lock(&state.inner)))
         }
         "context" if main => {
@@ -1003,6 +1069,9 @@ pub(crate) async fn quick_screenshot(
                     return Ok(result);
                 };
                 result["session"] = session.id.into();
+                if session.region_picker.is_some() {
+                    result["recordingRegion"] = true.into();
+                }
                 result["desktop"] = serde_json::to_value(&session.desktop)
                     .map_err(|_| "screenshot:capture-failed")?;
                 if request["binary"].as_bool() == Some(true) {
@@ -1099,6 +1168,21 @@ pub(crate) async fn quick_screenshot(
         "cancel" if label == CAPTURE_LABEL => {
             require_session(&state, &request)?;
             finish_session(&app,request["session"].as_u64());
+            Ok(serde_json::Value::Null)
+        }
+        "confirm-recording-region" if label == CAPTURE_LABEL => {
+            let id = request["session"].as_u64().ok_or("screenshot:expired")?;
+            let desktop = {
+                let inner = lock(&state.inner);
+                let session = inner.session.as_ref().filter(|session| {
+                    session.id == id && session.ready && session.region_picker.is_some()
+                }).ok_or("screenshot:expired")?;
+                session.desktop.bounds.clone()
+            };
+            let selection: Rect = serde_json::from_value(request["region"].clone())
+                .map_err(|_| "invalidRegion")?;
+            let region = super::screen_recording::select_region(&desktop, &selection)?;
+            finish_capture(&app, Some(id), Some(region));
             Ok(serde_json::Value::Null)
         }
         "copy-text" if label == CAPTURE_LABEL => {

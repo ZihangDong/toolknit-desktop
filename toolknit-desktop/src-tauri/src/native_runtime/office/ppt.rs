@@ -678,6 +678,7 @@ pub(crate) fn libreoffice_candidates() -> Vec<(std::path::PathBuf, &'static str)
         .collect()
 }
 
+#[cfg(test)]
 pub(crate) fn probe_libreoffice(
     path: &std::path::Path,
     source: &'static str,
@@ -686,15 +687,25 @@ pub(crate) fn probe_libreoffice(
 }
 
 pub(crate) fn resolve_libreoffice_runtime() -> LibreOfficeRuntimeInfo {
+    resolve_libreoffice_with_diagnosis(false).0
+}
+
+pub(crate) fn resolve_libreoffice_with_diagnosis(
+    reprobe: bool,
+) -> (LibreOfficeRuntimeInfo, &'static str) {
     let _guard = LIBREOFFICE_DISCOVERY.lock().unwrap_or_else(|e| e.into_inner());
-    if let Some(runtime) = resolve_libreoffice_runtime_quick() {
-        return runtime;
+    if !reprobe {
+        if let Some(runtime) = resolve_libreoffice_runtime_quick() {
+            return (runtime, "ok");
+        }
     }
+    let mut diagnosis = "runtime-missing";
     for (candidate, source) in libreoffice_candidates() {
         if !candidate.is_file() {
             continue;
         }
         if matches!(source, "managed" | "bundled") && super::bundled::validate(&candidate).is_err() {
+            diagnosis = "runtime-integrity";
             continue;
         }
         if source == "managed-legacy"
@@ -703,14 +714,28 @@ pub(crate) fn resolve_libreoffice_runtime() -> LibreOfficeRuntimeInfo {
                 .and_then(|p| p.parent())
                 .is_none_or(|root| !prepare_managed_office(root))
         {
+            diagnosis = "runtime-incomplete";
             continue;
         }
-        if let Some(runtime) = probe_libreoffice(&candidate, source) {
-            cache_libreoffice_runtime(runtime.clone());
-            return runtime;
+        match probe_libreoffice_detailed(&candidate, source, PPT_RENDER_PROBE_TIMEOUT_MS, || false) {
+            Ok(runtime) => {
+                cache_libreoffice_runtime(runtime.clone());
+                return (runtime, "ok");
+            }
+            Err(code) => {
+                log::warn!(target: "toolknit::office", "source={source} {code}");
+                diagnosis = match code.split(':').nth(1) {
+                    Some("profile") => "runtime-profile",
+                    Some("missing-library") => "runtime-missing-library",
+                    Some("incompatible-system" | "invalid-architecture") => "runtime-incompatible",
+                    Some("timeout" | "stdout") => "runtime-timeout",
+                    Some("version" | "executable") => "runtime-invalid",
+                    _ => "runtime-launch",
+                };
+            }
         }
     }
-    LibreOfficeRuntimeInfo {
+    (LibreOfficeRuntimeInfo {
         available: false,
         command: None,
         source: None,
@@ -718,7 +743,7 @@ pub(crate) fn resolve_libreoffice_runtime() -> LibreOfficeRuntimeInfo {
         message: Some(
             "LibreOffice runtime was not found. Install LibreOffice or set TOOLKNIT_LIBREOFFICE_PATH to soffice.com/soffice.exe.".to_string(),
         ),
-    }
+    }, diagnosis)
 }
 
 pub(crate) fn file_url_for_libreoffice(path: &std::path::Path) -> String {

@@ -3,9 +3,14 @@ const tr=key=>`data-i18n="home.quickScreenshot.${key}"`;
 export const button=(action,icon,key,extra='')=>`<button type="button" data-shot-action="${action}" ${extra} data-i18n-title="home.quickScreenshot.${key}" data-i18n-aria-label="home.quickScreenshot.${key}"><i data-lucide="${icon}"></i></button>`;
 export const dialogMarkup=`<div id="shotDialog" class="shot-dialog" role="dialog" aria-modal="true" aria-hidden="true" inert><div class="shot-dialog-panel"><h2 id="shotDialogTitle"></h2><div id="shotDialogContent"></div><div class="shot-dialog-actions"><button type="button" id="shotDialogFolder" hidden><i data-lucide="folder-open"></i><span ${tr('openFolder')}></span></button><button type="button" id="shotDialogCopy" hidden><i data-lucide="copy"></i><span ${tr('copyText')}></span></button><button type="button" id="shotDialogCancel" ${tr('cancel')}></button><button type="button" id="shotDialogOk" ${tr('confirm')}></button></div></div></div>`;
 export const captureMarkup=`<section class="shot-capture" id="shotEditor"><img id="shotDesktop" alt=""><canvas id="shotCanvas" tabindex="0" data-i18n-aria-label="home.quickScreenshot.annotations"></canvas>
+<div id="shotRegionHint" class="shot-region-hint" hidden><span data-i18n="home.screenRecording.regionHint"></span><button type="button" ${tr('cancel')}></button></div>
 <div id="shotMagnifier" class="shot-magnifier" hidden><canvas id="shotPixels" width="126" height="126"></canvas><span id="shotPixelInfo"></span></div>
 <div id="shotDimensions" class="shot-dimensions" hidden></div>
 <div id="shotToolbar" class="shot-toolbar" role="toolbar" hidden>
+<div id="shotToolbarGrip" class="shot-toolbar-grip" role="group" tabindex="0" aria-keyshortcuts="ArrowLeft ArrowRight ArrowUp ArrowDown" data-i18n-title="home.quickScreenshot.moveToolbar" data-i18n-aria-label="home.quickScreenshot.moveToolbar"><i data-lucide="grip-vertical" aria-hidden="true"></i></div>
+<div id="shotRegionActions" class="shot-tool-actions" hidden>
+<button type="button" data-shot-action="confirm-recording-region" data-i18n="home.screenRecording.confirmRegion"></button>${button('cancel-recording-region','x','cancel')}
+</div>
 <div class="shot-tool-actions">
 ${[['select','mouse-pointer-2','select'],['rectangle','square','rectangle'],['ellipse','circle','ellipse'],['arrow','move-up-right','arrow'],['brush','pencil','brush'],['mosaic','grid-2x2','mosaic'],['text','type','text']].map(([a,i,k])=>button(a,i,k,'data-shot-tool')).join('')}
 <span class="shot-divider"></span>${button('ocr','scan-text','localOcr')}${button('ai-extract','sparkles','aiExtract')}${button('ai-translate','languages','aiTranslate')}
