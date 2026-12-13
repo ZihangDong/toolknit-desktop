@@ -619,8 +619,41 @@ try {
       const { applyTheme } = await import('/src/app/theme-palette.js');
       applyTheme(document.documentElement, { mode: theme, preset: 'neutral' });
     }, theme);
-    assert.equal(await page.locator('.screen-recording-workbench').evaluate(node => node.scrollWidth <= node.clientWidth + 1), true);
+    const beforeFonts = await page.locator('.screen-recording-workbench').evaluate(node => ({
+      clientWidth: node.clientWidth,
+      scrollWidth: node.scrollWidth,
+      fontsStatus: document.fonts.status,
+      pendingFonts: [...document.fonts].filter(face => face.status === 'loading').map(face => face.family)
+    }));
+    await page.evaluate(async () => {
+      await document.fonts.ready;
+      await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+    });
+    const layout = await page.locator('.screen-recording-workbench').evaluate(node => {
+      const bounds = node.getBoundingClientRect();
+      const overflowing = [...node.querySelectorAll('*')].map(element => {
+        const rect = element.getBoundingClientRect();
+        return { element: element.tagName.toLowerCase(), className: typeof element.className === 'string' ? element.className : '',
+          text: element.innerText?.trim().slice(0, 100), left: Math.round(rect.left), right: Math.round(rect.right),
+          width: Math.round(rect.width), scrollWidth: element.scrollWidth, clientWidth: element.clientWidth };
+      }).filter(element => element.right > bounds.right + 1 || element.left < bounds.left - 1);
+      return { clientWidth: node.clientWidth, scrollWidth: node.scrollWidth, bounds: { left: bounds.left, right: bounds.right },
+        readyState: document.readyState, fontsStatus: document.fonts.status, fontFaces: [...document.fonts].map(face => ({ family: face.family, status: face.status })), overflowing };
+    });
+    const evidence = { lang, theme, width, beforeFonts, afterFontsAndLayout: layout };
+    await writeFile(path.join(output, `${lang}-${theme}-${width}.json`), JSON.stringify(evidence, null, 2));
     await page.screenshot({ path: path.join(output, `${lang}-${theme}-${width}.png`), fullPage: true });
+    assert.ok(layout.scrollWidth <= layout.clientWidth + 1,
+      `${lang} ${width}px workbench overflow: ${JSON.stringify(evidence)}`);
+    for (const selector of ['.screen-recording-workbench h1', '[data-rec-source]', '[data-rec-refresh]',
+      '[data-rec-preview-source]', '[data-rec-choose]', '[data-rec-container]', '[data-rec-start]',
+      '[data-rec-preflight]', '[data-rec-profile-list]', '[data-rec-profile-save]']) {
+      const control = page.locator(selector);
+      assert.equal(await control.isVisible(), true, `${lang} ${selector} is visible`);
+      if (selector !== '[data-rec-profile-save]' && await control.evaluate(node => node.matches('button, select, input'))) {
+        assert.equal(await control.isEnabled(), true, `${lang} ${selector} is enabled`);
+      }
+    }
     await page.close();
   }
   await writeFile(path.join(output, 'results.json'), JSON.stringify({ results, errors }, null, 2));
