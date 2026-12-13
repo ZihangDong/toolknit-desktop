@@ -24,13 +24,13 @@ async function fixture(lang) {
   const page = await browser.newPage({ viewport: { width: 1024, height: 900 } });
   page.setDefaultTimeout(6000);
   page.on('pageerror', error => errors.push(error.message));
-  // Native JSON imports require a JSON response. Vite's dev server otherwise
-  // serves the transformed JavaScript module for the dynamic import URL.
+  // Return locale modules as JSON. Vite otherwise serves transformed JavaScript
+  // for this URL, which cannot satisfy a native JSON-module import.
   await page.route(/\/src\/locales\/(?:zh|en)\.json(?:\?|$)/, route =>
-    route.request().headers()['sec-fetch-dest'] === 'json' ? route.fulfill({
+    route.fulfill({
       contentType: 'application/json',
       path: path.join('src/locales', path.basename(new URL(route.request().url()).pathname))
-    }) : route.continue());
+    }));
   await page.route('**/setup-fixture', route => route.fulfill({ contentType: 'text/html',
     body: `<!doctype html><html data-tk-auxiliary><head><meta charset="utf-8">${styles}</head><body></body></html>` }));
   await page.goto(server.resolvedUrls.local[0] + 'setup-fixture');
@@ -631,12 +631,16 @@ try {
     });
     const layout = await page.locator('.screen-recording-workbench').evaluate(node => {
       const bounds = node.getBoundingClientRect();
-      const overflowing = [...node.querySelectorAll('*')].map(element => {
+      const overflowing = [node, ...node.querySelectorAll('*')].map(element => {
         const rect = element.getBoundingClientRect();
+        const style = getComputedStyle(element);
         return { element: element.tagName.toLowerCase(), className: typeof element.className === 'string' ? element.className : '',
           text: element.innerText?.trim().slice(0, 100), left: Math.round(rect.left), right: Math.round(rect.right),
-          width: Math.round(rect.width), scrollWidth: element.scrollWidth, clientWidth: element.clientWidth };
-      }).filter(element => element.right > bounds.right + 1 || element.left < bounds.left - 1);
+          width: Math.round(rect.width), scrollWidth: element.scrollWidth, clientWidth: element.clientWidth,
+          overflowX: style.overflowX, display: style.display, minWidth: style.minWidth,
+          font: style.font, whiteSpace: style.whiteSpace };
+      }).filter(element => element.right > bounds.right + 1 || element.left < bounds.left - 1
+        || element.scrollWidth > element.clientWidth + 1);
       return { clientWidth: node.clientWidth, scrollWidth: node.scrollWidth, bounds: { left: bounds.left, right: bounds.right },
         readyState: document.readyState, fontsStatus: document.fonts.status, fontFaces: [...document.fonts].map(face => ({ family: face.family, status: face.status })), overflowing };
     });
