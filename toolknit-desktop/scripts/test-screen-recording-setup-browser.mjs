@@ -24,18 +24,29 @@ async function fixture(lang) {
   const page = await browser.newPage({ viewport: { width: 1024, height: 900 } });
   page.setDefaultTimeout(6000);
   page.on('pageerror', error => errors.push(error.message));
-  // The fixture imports the same locale modules as the app. Return their data
-  // as an ES module because browser module imports parse JavaScript, not JSON.
-  await page.route(/\/src\/locales\/(?:zh|en)\.json(?:\?|$)/, async route => {
-    const localePath = path.join('src/locales', path.basename(new URL(route.request().url()).pathname));
-    const locale = JSON.parse(await readFile(localePath, 'utf8'));
-    await route.fulfill({ contentType: 'text/javascript', body: `export default ${JSON.stringify(locale)};` });
-  });
+  const locale = JSON.parse(await readFile(path.join('src/locales', `${lang}.json`), 'utf8'));
   await page.route('**/setup-fixture', route => route.fulfill({ contentType: 'text/html',
     body: `<!doctype html><html data-tk-auxiliary><head><meta charset="utf-8">${styles}</head><body></body></html>` }));
   await page.goto(server.resolvedUrls.local[0] + 'setup-fixture');
-  await page.evaluate(async lang => {
+  await page.evaluate(async ({ lang, locale }) => {
     localStorage.setItem('toolknit-lang', lang);
+    const localeValue = key => key.split('.').reduce((value, part) => value?.[part], locale);
+    const t = (key, vars = {}) => Object.entries(vars).reduce((text, [name, value]) =>
+      String(text).replaceAll(`{${name}}`, String(value)), localeValue(key) ?? key);
+    const applyTranslations = root => {
+      const nodes = selector => root.matches?.(selector) ? [root, ...root.querySelectorAll(selector)] : root.querySelectorAll(selector);
+      nodes('[data-i18n]').forEach(element => {
+        const text = t(element.dataset.i18n);
+        if (element.hasAttribute('placeholder') || element.tagName === 'INPUT' || element.tagName === 'TEXTAREA') {
+          element.placeholder = text;
+        } else {
+          element.textContent = text;
+        }
+      });
+      nodes('[data-i18n-title]').forEach(element => { element.title = t(element.dataset.i18nTitle); });
+      nodes('[data-i18n-aria-label]').forEach(element => element.setAttribute('aria-label', t(element.dataset.i18nAriaLabel)));
+      nodes('[data-i18n-placeholder]').forEach(element => { element.placeholder = t(element.dataset.i18nPlaceholder); });
+    };
     const pending = new Map();
     const holds = new Map();
     const qa = window.qa = { calls: [], dialogs: [], gates: [], toasts: [], available: true,
@@ -95,20 +106,21 @@ async function fixture(lang) {
         return response(action, data[action]);
       }
     };
-    const [{ default: template }, { initScreenRecordingTool }, i18n, { prepareToolPageChrome }] = await Promise.all([
-      import('/src/features/screen-recording/template.js'), import('/src/features/screen-recording/tool.js'), import('/src/i18n.js'),
+    const [{ default: template }, { initScreenRecordingTool }, { prepareToolPageChrome }] = await Promise.all([
+      import('/src/features/screen-recording/template.js'), import('/src/features/screen-recording/tool.js'),
       import('/src/shared/tool-page-chrome.js')
     ]);
     document.body.innerHTML = template;
     document.documentElement.lang = lang === 'zh' ? 'zh-CN' : 'en';
     const overlay = document.querySelector('#screenRecordingOverlay');
+    applyTranslations(overlay);
     window.q = key => overlay.querySelector(`[data-rec-${key}]`);
-    qa.tool = initScreenRecordingTool({ overlay, isTauri: true, t: i18n.t, getLang: i18n.getLang,
-      onLangChange: i18n.onLangChange, refreshIcons: () => prepareToolPageChrome(overlay), displayFilesystemPath: value => value,
+    qa.tool = initScreenRecordingTool({ overlay, isTauri: true, t, getLang: () => lang,
+      onLangChange: () => () => {}, refreshIcons: () => prepareToolPageChrome(overlay), displayFilesystemPath: value => value,
       openOutputFolder() {}, ensureFfmpegAvailable: () => response('dependency', qa.available),
       showDependencyGate: gate => qa.gates.push(gate) });
     qa.tool.open();
-  }, lang);
+  }, { lang, locale });
   await ready(page);
   return page;
 }
@@ -225,7 +237,8 @@ const cases = [
     await page.locator('[data-rec-saved-path]').waitFor();
     const dialog = page.locator('.capture-report');
     await diagnosis.click();
-    await dialog.getByText(/hresult:0x88890004/).first().waitFor();
+    await page.waitForFunction(() => [...document.querySelectorAll('.capture-report small')]
+      .some(element => element.textContent.includes('hresult:0x88890004')));
     assert.equal(await dialog.locator('code').textContent(), operationId);
     assert.match(await dialog.locator('ul').textContent(), /原设备|original device/i);
     await page.keyboard.press('Escape');
