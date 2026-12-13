@@ -8,7 +8,7 @@
 
 **One toolbox for the little tasks scattered across your desktop.**
 
-94 desktop tools · 12 categories · 78 CLI / MCP capabilities · Local first
+95 desktop tools · 12 categories · 78 CLI / MCP capabilities · Local first
 
 [MIT source license and attribution](#source-license)
 
@@ -36,7 +36,7 @@ Most need no account. Supported file tasks run locally in your browser. Network 
 
 ### Then bring it to your desktop
 
-The 3.5.0 release candidate includes **94 desktop tools across 12 categories**. The stable 3.4.0 release has **92 desktop tools across 12 categories**. The 75 tools in V3.3 are listed in the historical catalog below.
+The 3.5.0 release candidate includes **95 desktop tools across 12 categories**. The stable 3.4.0 release has **92 desktop tools across 12 categories**. The 75 tools in V3.3 are listed in the historical catalog below.
 
 V3.4 adds **PDF to PPT** for exporting selected pages as image-based PPTX at 144, 200 or 300 DPI. Each slide contains a movable, replaceable full-page picture. The tool supports cancellation and local saving.
 

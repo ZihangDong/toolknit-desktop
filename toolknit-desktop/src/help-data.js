@@ -83,7 +83,7 @@ export const HELP_CONTENT = {
     title: '功能概览',
     html: `<div class="help-doc">
       <h2>ToolKnit 功能概览</h2>
-      <p>ToolKnit 3.5 是一款<strong>本地优先</strong>的 Windows 多功能工具箱，提供 12 个分类、94 个桌面工具，并通过 CLI / MCP 向 IDE Agent 提供 78 项能力。基础文件处理在本机完成。AI 工具仅在用户主动调用后向所选服务发送必要内容。</p>
+      <p>ToolKnit 3.5 是一款<strong>本地优先</strong>的 Windows 多功能工具箱，提供 12 个分类、95 个桌面工具，并通过 CLI / MCP 向 IDE Agent 提供 78 项能力。基础文件处理在本机完成。AI 工具仅在用户主动调用后向所选服务发送必要内容。</p>
       <p>V3.5 Windows x64 版本新增屏幕录制、快捷键管理和运行诊断，并改进图像转 PDF 的页面排序。CLI / MCP 通过 npm 独立分发。</p>
 
       <h3>工具分类一览</h3>
