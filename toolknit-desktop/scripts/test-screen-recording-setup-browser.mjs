@@ -25,6 +25,14 @@ async function fixture(lang) {
   page.setDefaultTimeout(6000);
   page.on('pageerror', error => errors.push(error.message));
   const locale = JSON.parse(await readFile(path.join('src/locales', `${lang}.json`), 'utf8'));
+  await page.route('**/src/i18n.js*', route => route.fulfill({ contentType: 'text/javascript', body: `
+    const fixture = globalThis.__screenRecordingI18nFixture;
+    export const t = (...args) => fixture.t(...args);
+    export const getLang = () => fixture.lang;
+    export const onLangChange = callback => fixture.onLangChange(callback);
+    export const applyTranslations = root => fixture.applyTranslations(root);
+    export const setLangWithoutFade = () => {};
+  ` }));
   await page.route('**/setup-fixture', route => route.fulfill({ contentType: 'text/html',
     body: `<!doctype html><html data-tk-auxiliary><head><meta charset="utf-8">${styles}</head><body></body></html>` }));
   await page.goto(server.resolvedUrls.local[0] + 'setup-fixture');
@@ -33,7 +41,7 @@ async function fixture(lang) {
     const localeValue = key => key.split('.').reduce((value, part) => value?.[part], locale);
     const t = (key, vars = {}) => Object.entries(vars).reduce((text, [name, value]) =>
       String(text).replaceAll(`{${name}}`, String(value)), localeValue(key) ?? key);
-    const applyTranslations = root => {
+    const applyTranslations = (root = document) => {
       const nodes = selector => root.matches?.(selector) ? [root, ...root.querySelectorAll(selector)] : root.querySelectorAll(selector);
       nodes('[data-i18n]').forEach(element => {
         const text = t(element.dataset.i18n);
@@ -47,6 +55,7 @@ async function fixture(lang) {
       nodes('[data-i18n-aria-label]').forEach(element => element.setAttribute('aria-label', t(element.dataset.i18nAriaLabel)));
       nodes('[data-i18n-placeholder]').forEach(element => { element.placeholder = t(element.dataset.i18nPlaceholder); });
     };
+    window.__screenRecordingI18nFixture = { lang, t, applyTranslations, onLangChange: () => () => {} };
     const pending = new Map();
     const holds = new Map();
     const qa = window.qa = { calls: [], dialogs: [], gates: [], toasts: [], available: true,
@@ -113,7 +122,6 @@ async function fixture(lang) {
     document.body.innerHTML = template;
     document.documentElement.lang = lang === 'zh' ? 'zh-CN' : 'en';
     const overlay = document.querySelector('#screenRecordingOverlay');
-    applyTranslations(overlay);
     window.q = key => overlay.querySelector(`[data-rec-${key}]`);
     qa.tool = initScreenRecordingTool({ overlay, isTauri: true, t, getLang: () => lang,
       onLangChange: () => () => {}, refreshIcons: () => prepareToolPageChrome(overlay), displayFilesystemPath: value => value,
