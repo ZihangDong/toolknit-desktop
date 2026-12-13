@@ -24,13 +24,13 @@ async function fixture(lang) {
   const page = await browser.newPage({ viewport: { width: 1024, height: 900 } });
   page.setDefaultTimeout(6000);
   page.on('pageerror', error => errors.push(error.message));
-  // Return locale modules as JSON. Vite otherwise serves transformed JavaScript
-  // for this URL, which cannot satisfy a native JSON-module import.
-  await page.route(/\/src\/locales\/(?:zh|en)\.json(?:\?|$)/, route =>
-    route.fulfill({
-      contentType: 'application/json',
-      path: path.join('src/locales', path.basename(new URL(route.request().url()).pathname))
-    }));
+  // The fixture imports the same locale modules as the app. Return their data
+  // as an ES module because browser module imports parse JavaScript, not JSON.
+  await page.route(/\/src\/locales\/(?:zh|en)\.json(?:\?|$)/, async route => {
+    const localePath = path.join('src/locales', path.basename(new URL(route.request().url()).pathname));
+    const locale = JSON.parse(await readFile(localePath, 'utf8'));
+    await route.fulfill({ contentType: 'text/javascript', body: `export default ${JSON.stringify(locale)};` });
+  });
   await page.route('**/setup-fixture', route => route.fulfill({ contentType: 'text/html',
     body: `<!doctype html><html data-tk-auxiliary><head><meta charset="utf-8">${styles}</head><body></body></html>` }));
   await page.goto(server.resolvedUrls.local[0] + 'setup-fixture');
@@ -225,7 +225,7 @@ const cases = [
     await page.locator('[data-rec-saved-path]').waitFor();
     const dialog = page.locator('.capture-report');
     await diagnosis.click();
-    await dialog.getByText(/hresult:0x88890004/).waitFor();
+    await dialog.getByText(/hresult:0x88890004/).first().waitFor();
     assert.equal(await dialog.locator('code').textContent(), operationId);
     assert.match(await dialog.locator('ul').textContent(), /原设备|original device/i);
     await page.keyboard.press('Escape');
@@ -631,6 +631,13 @@ try {
     });
     const layout = await page.locator('.screen-recording-workbench').evaluate(node => {
       const bounds = node.getBoundingClientRect();
+      const historyFile = node.querySelector('.screen-recording-history-file');
+      const historyButtons = [...node.querySelectorAll('.screen-recording-history .screen-recording-actions button')]
+        .map(button => {
+          const rect = button.getBoundingClientRect();
+          return { text: button.textContent.trim(), left: rect.left, right: rect.right, width: rect.width,
+            scrollWidth: button.scrollWidth, clientWidth: button.clientWidth };
+        });
       const overflowing = [node, ...node.querySelectorAll('*')].map(element => {
         const rect = element.getBoundingClientRect();
         const style = getComputedStyle(element);
@@ -642,13 +649,20 @@ try {
       }).filter(element => element.right > bounds.right + 1 || element.left < bounds.left - 1
         || element.scrollWidth > element.clientWidth + 1);
       return { clientWidth: node.clientWidth, scrollWidth: node.scrollWidth, bounds: { left: bounds.left, right: bounds.right },
-        readyState: document.readyState, fontsStatus: document.fonts.status, fontFaces: [...document.fonts].map(face => ({ family: face.family, status: face.status })), overflowing };
+        historyFile: { text: historyFile?.textContent.trim(), width: historyFile?.clientWidth, scrollWidth: historyFile?.scrollWidth },
+        historyButtons, readyState: document.readyState, fontsStatus: document.fonts.status,
+        fontFaces: [...document.fonts].map(face => ({ family: face.family, status: face.status })), overflowing };
     });
     const evidence = { lang, theme, width, beforeFonts, afterFontsAndLayout: layout };
     await writeFile(path.join(output, `${lang}-${theme}-${width}.json`), JSON.stringify(evidence, null, 2));
     await page.screenshot({ path: path.join(output, `${lang}-${theme}-${width}.png`), fullPage: true });
     assert.ok(layout.scrollWidth <= layout.clientWidth + 1,
       `${lang} ${width}px workbench overflow: ${JSON.stringify(evidence)}`);
+    assert.ok(layout.historyFile?.width > 0, `${lang} ${width}px history filename remains visible: ${JSON.stringify(evidence)}`);
+    assert.ok(layout.historyButtons.length > 0, `${lang} ${width}px history actions remain available`);
+    assert.ok(layout.historyButtons.every(button => button.width > 0 && button.left >= layout.bounds.left - 1
+      && button.right <= layout.bounds.right + 1 && button.scrollWidth <= button.clientWidth + 1),
+    `${lang} ${width}px history actions fit and remain readable: ${JSON.stringify(evidence)}`);
     for (const selector of ['.screen-recording-workbench h1', '[data-rec-source]', '[data-rec-refresh]',
       '[data-rec-preview-source]', '[data-rec-choose]', '[data-rec-container]', '[data-rec-start]',
       '[data-rec-preflight]', '[data-rec-profile-list]', '[data-rec-profile-save]']) {

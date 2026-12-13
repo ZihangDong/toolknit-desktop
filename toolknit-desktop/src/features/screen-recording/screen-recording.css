@@ -340,6 +340,18 @@
     align-items: flex-start;
   }
 }
+
+@media (max-width: 760px) {
+  .screen-recording-history li {
+    flex-direction: column;
+    align-items: stretch;
+  }
+  .screen-recording-history-file,
+  .screen-recording-history .screen-recording-actions {
+    width: 100%;
+  }
+}
+
 .screen-recording-preview-button {
   margin-block-start: 10px;
 }
