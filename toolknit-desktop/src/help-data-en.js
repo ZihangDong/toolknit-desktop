@@ -80,7 +80,7 @@ export const HELP_CONTENT_EN = {
     title: 'Overview',
     html: `<div class="help-doc">
       <h2>ToolKnit Overview</h2>
-      <p>ToolKnit 3.5 is a <strong>local-first</strong> Windows toolbox with 94 desktop tools across 12 categories and 78 CLI / MCP capabilities for IDE agents. Basic file processing stays local. AI tools send the necessary content to your selected provider when you invoke them.</p>
+      <p>ToolKnit 3.5 is a <strong>local-first</strong> Windows toolbox with 95 desktop tools across 12 categories and 78 CLI / MCP capabilities for IDE agents. Basic file processing stays local. AI tools send the necessary content to your selected provider when you invoke them.</p>
       <p>V3.5 for Windows x64 adds screen recording, shortcut management, and diagnostics. It also improves page reordering in Images to PDF. The CLI and MCP are distributed separately through npm.</p>
 
       <h3>Tool Categories</h3>
