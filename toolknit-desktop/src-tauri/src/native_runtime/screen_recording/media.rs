@@ -1349,14 +1349,20 @@ mod recording_recovery_tests {
         assert!(!empty.exists());
         assert!(partial.exists());
         session.discard_working_part_if_empty(1);
-        assert!(partial.exists(), "a reserved part that gained data is retained");
+        assert!(
+            partial.exists(),
+            "a reserved part that gained data is retained"
+        );
         assert_eq!(session.parts().unwrap(), vec!["000001.mp4.partial.mp4"]);
 
         let active = session.working_part(2).unwrap();
         let failed_checkpoint = session.working_part(3).unwrap();
         session.discard_working_part_if_empty(3);
         assert!(!failed_checkpoint.exists());
-        assert!(active.exists(), "discarding a failed checkpoint leaves the active encoder path");
+        assert!(
+            active.exists(),
+            "discarding a failed checkpoint leaves the active encoder path"
+        );
         fs::write(&active, b"active encoder output").unwrap();
         session.discard_working_part_if_empty(2);
         assert!(active.exists(), "a part with encoder output is retained");
@@ -1390,10 +1396,14 @@ mod recording_recovery_tests {
         fs::create_dir(&recovery_directory).unwrap();
         let unknown_empty = recovery_directory.join("000000.mp4.partial.mp4");
         fs::write(&unknown_empty, []).unwrap();
-        let restored: Session = serde_json::from_slice(&serde_json::to_vec(&recovery).unwrap()).unwrap();
+        let restored: Session =
+            serde_json::from_slice(&serde_json::to_vec(&recovery).unwrap()).unwrap();
         assert_eq!(restored.parts().unwrap(), vec!["000000.mp4.partial.mp4"]);
         restored.discard_if_empty();
-        assert!(unknown_empty.exists(), "a placeholder from a prior process is retained");
+        assert!(
+            unknown_empty.exists(),
+            "a placeholder from a prior process is retained"
+        );
         assert!(recovery_directory.exists());
         let _ = fs::remove_dir_all(recovery_parent);
     }
@@ -1401,10 +1411,8 @@ mod recording_recovery_tests {
     #[test]
     #[ignore = "requires the FFmpeg runtime"]
     fn empty_encoder_checkpoint_does_not_block_publishing_completed_video() {
-        let root = crate::test_temp_dir().join(format!(
-            "recording-empty-checkpoint-{}",
-            std::process::id()
-        ));
+        let root = crate::test_temp_dir()
+            .join(format!("recording-empty-checkpoint-{}", std::process::id()));
         fs::create_dir_all(&root).unwrap();
         crate::native_runtime::core_runtime::TEST_TOOLKNIT_APP_DATA_DIR
             .set(root.join("app-data"))
