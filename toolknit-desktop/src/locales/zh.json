@@ -6397,7 +6397,8 @@
         "save": "导出 Excel",
         "exporting": "正在生成 Excel 工作簿…",
         "saved": "已导出所提取页面，每页对应一个工作表。",
-        "sheet": "第 {page} 页"
+        "sheet": "第 {page} 页",
+        "nativeOnlyConfirm": "OCR 未能可靠确认扫描表格。是否仅提取此页 PDF 原生文字表格，并跳过扫描区域？"
       }
     },
     "pdfObjectRemove": {

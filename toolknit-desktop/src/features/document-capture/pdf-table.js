@@ -60,19 +60,41 @@ function splitCells(row) {
 }
 
 function columnAnchors(rows) {
-  const positions = rows.flatMap(row => row.cells.map(cell => cell.x)).sort((a, b) => a - b);
-  const clusters = [];
-  for (const x of positions) {
-    const nearest = clusters.at(-1);
-    if (nearest && x - nearest.last <= COLUMN_ALIGNMENT) {
-      nearest.total += x;
-      nearest.count += 1;
-      nearest.last = x;
+  const cells = rows.flatMap((row, rowIndex) => row.cells.map(cell => ({
+    ...cell, rowIndex, right: cell.x + cell.width
+  })));
+  const anchors = [];
+  for (const cell of cells) {
+    const match = anchors.find(anchor => Math.abs(anchor.left - cell.x) <= COLUMN_ALIGNMENT
+      || Math.abs(anchor.right - cell.right) <= COLUMN_ALIGNMENT);
+    if (match) {
+      match.cells.push(cell);
+      match.left = match.cells.reduce((sum, item) => sum + item.x, 0) / match.cells.length;
+      match.right = match.cells.reduce((sum, item) => sum + item.right, 0) / match.cells.length;
     } else {
-      clusters.push({ x, last: x, total: x, count: 1 });
+      anchors.push({ left: cell.x, right: cell.right, cells: [cell] });
     }
   }
-  return clusters.map(cluster => cluster.total / cluster.count);
+  // Merge columns only when their left and right edges both agree. This keeps
+  // right-aligned numbers together while leaving sparse and narrow columns intact.
+  for (let index = 0; index < anchors.length; index++) {
+    for (let next = index + 1; next < anchors.length;) {
+      const first = anchors[index];
+      const second = anchors[next];
+      if (Math.abs(first.left - second.left) <= COLUMN_ALIGNMENT
+        && Math.abs(first.right - second.right) <= COLUMN_ALIGNMENT) {
+        first.cells.push(...second.cells);
+        first.left = first.cells.reduce((sum, item) => sum + item.x, 0) / first.cells.length;
+        first.right = first.cells.reduce((sum, item) => sum + item.right, 0) / first.cells.length;
+        anchors.splice(next, 1);
+      } else next++;
+    }
+  }
+  return anchors.sort((a, b) => a.left - b.left).map(anchor => ({
+    left: anchor.left, right: anchor.right,
+    center: (anchor.left + anchor.right) / 2,
+    cells: anchor.cells
+  }));
 }
 
 function areNeighboringRows(upper, lower) {
@@ -107,13 +129,20 @@ function extractRows(rows) {
 
   const anchors = columnAnchors(rows);
   if (anchors.length > MAX_COLUMNS) throw new Error('capture:grid-size');
-  const columns = anchors.length ? anchors : [0];
+  const columns = anchors.length ? anchors : [{ left: 0, right: 0, center: 0, cells: [] }];
   if (rows.length * columns.length > MAX_ROWS) throw new Error('capture:grid-size');
   const values = rows.map(row => {
     const cells = Array.from({ length: columns.length }, () => '');
     for (const cell of row.cells) {
-      const column = columns.reduce((best, anchor, index) =>
-        Math.abs(cell.x - anchor) < Math.abs(cell.x - columns[best]) ? index : best, 0);
+      const column = columns.reduce((best, anchor, index) => {
+        const leftDistance = Math.abs(cell.x - anchor.left);
+        const rightDistance = Math.abs(cell.x + cell.width - anchor.right);
+        const distance = Math.min(leftDistance, rightDistance);
+        const bestAnchor = columns[best];
+        const bestDistance = Math.min(Math.abs(cell.x - bestAnchor.left),
+          Math.abs(cell.x + cell.width - bestAnchor.right));
+        return distance < bestDistance ? index : best;
+      }, 0);
       cells[column] = cells[column] ? `${cells[column]} ${cell.text}` : cell.text;
     }
     return cells;
@@ -228,8 +257,22 @@ export function planPdfTableSections(items, viewport, imageBoxes = []) {
   const images = joinedImageBounds(imageBoxes);
   // A page number alone cannot rule out a small scanned table.
   const hasNativeTable = hasNativeCells(rows);
-  const scans = images.filter(box => !hasNativeTable
-    || (box[2] - box[0] >= MIN_SCAN_WIDTH && box[3] - box[1] >= MIN_SCAN_HEIGHT));
+  const nativeTableRows = rows.filter((row, index) => row.cells.length > 1
+    || (rows[index + 1] && areNeighboringRows(row, rows[index + 1])
+      && Math.abs(row.cells[0]?.x - rows[index + 1].cells[0]?.x) <= COLUMN_ALIGNMENT));
+  const scans = images.filter(box => {
+    if (!hasNativeTable) return true;
+    const centerY = (box[1] + box[3]) / 2;
+    const inPageMargin = centerY <= viewport.height * 0.25 || centerY >= viewport.height * 0.75;
+    const separateFromTable = nativeTableRows.every(row => {
+      const centerY = viewport.height - row.y;
+      return centerY < box[1] - MIN_SCAN_HEIGHT || centerY > box[3] + MIN_SCAN_HEIGHT;
+    });
+    // Isolated artwork in the page header/footer should not trigger OCR of a
+    // native table. Body images, including mixed native/scanned tables, still do.
+    if (inPageMargin && separateFromTable) return false;
+    return (box[2] - box[0] >= MIN_SCAN_WIDTH && box[3] - box[1] >= MIN_SCAN_HEIGHT);
+  });
   if (scans.length > MAX_COLUMNS) throw new Error('capture:grid-size');
   return scans.length ? pageSections(rows, scans, viewport) : [{ table: extractRows(rows) }];
 }

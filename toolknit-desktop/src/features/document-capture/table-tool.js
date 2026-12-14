@@ -76,19 +76,28 @@ export function initTableScanTool(context, { toolId = 'table-scan', extractPdfTe
       const { canvas: preview } = state.view;
       return withPdfTableSections(pdf, page + 1, operation, async (sections, source = preview) => {
         const results = [];
-        for (const [index, section] of sections.entries()) {
-          operation.check();
-          if (section.table) {
-            results.push(section.table);
-            continue;
+        try {
+          for (const [index, section] of sections.entries()) {
+            operation.check();
+            if (section.table) {
+              results.push(section.table);
+              continue;
+            }
+            if (!hasOcr) throw new Error('capture:ocr-unavailable');
+            const table = await readTable(source, section.crop, ocr, operation,
+              value => progress((index * 100 + value) / sections.length));
+            if (section.crop && table.values.flat().filter(value => value.trim()).length < 2) {
+              throw new Error('capture:table-recognition-incomplete');
+            }
+            results.push(table);
           }
-          if (!hasOcr) throw new Error('capture:ocr-unavailable');
-          const table = await readTable(source, section.crop, ocr, operation,
-            value => progress((index * 100 + value) / sections.length));
-          if (section.crop && table.values.flat().filter(value => value.trim()).length < 2) {
-            throw new Error('capture:table-recognition-incomplete');
+        } catch (error) {
+          const nativeTables = sections.filter(section => section.table).map(section => section.table);
+          if (nativeTables.length && error.message === 'capture:table-recognition-incomplete'
+            && window.confirm(tr('pdfExcel.nativeOnlyConfirm'))) {
+            return combinePdfTables(nativeTables);
           }
-          results.push(table);
+          throw error;
         }
         return combinePdfTables(results);
       });

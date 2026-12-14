@@ -6397,7 +6397,8 @@
         "save": "Export Excel",
         "exporting": "Creating the Excel workbook…",
         "saved": "Exported extracted pages, with one worksheet per page.",
-        "sheet": "Page {page}"
+        "sheet": "Page {page}",
+        "nativeOnlyConfirm": "OCR could not confidently identify a scanned table. Extract only the native PDF text tables on this page and leave scanned regions out?"
       }
     },
     "pdfObjectRemove": {

@@ -35,6 +35,24 @@ const compactColumns = extractPdfTextTable([
 ]);
 assert.deepEqual(compactColumns.values, [['A', 'B'], ['1', '2']]);
 
+const rightAlignedRows = [
+  ['Item', 'Qty', 'Amount'], ['Books', '2', '8'],
+  ['Tables', '12', '1200'], ['Desks', '240', '1200000']
+];
+const rightAlignedItems = rightAlignedRows.flatMap((values, index) => {
+  const y = 300 - 40 * index;
+  const textWidth = (value, factor = 6) => value.length * factor;
+  return [
+    item(values[0], 45, y, textWidth(values[0])),
+    item(values[1], 300 - textWidth(values[1]), y, textWidth(values[1])),
+    item(values[2], 500 - textWidth(values[2]), y, textWidth(values[2]))
+  ];
+});
+const rightAligned = extractPdfTextTable(rightAlignedItems);
+assert.equal(rightAligned.values[0].length, 3);
+assert.deepEqual(rightAligned.values, rightAlignedRows);
+assert.equal(rightAligned.values.slice(1).reduce((sum, row) => sum + Number(row[2]), 0), 1201208);
+
 const offsetRightCell = extractPdfTextTable([
   item('A', 40, 150, 7), item('B', 230, 150, 7),
   item('1', 40, 120, 7), item('2', 231, 121, 7),
@@ -57,6 +75,11 @@ const viewport = { width: 580, height: 255, convertToViewportPoint: (x, y) => [x
 const logoTable = planPdfTableSections(nativePdfItems, viewport, [[40, 15, 70, 45]]);
 assert.equal(logoTable.length, 1, 'a small logo must not replace a vector-text table with OCR');
 assert.deepEqual(logoTable[0].table.values, [['Name', 'Amount'], ['Books', '12']]);
+for (const [width, height] of [[60, 30], [120, 60]]) {
+  const artwork = planPdfTableSections(nativePdfItems, viewport, [[40, 15, 40 + width, 15 + height]]);
+  assert.equal(artwork.length, 1, `${width}x${height} header artwork stays out of OCR`);
+  assert.deepEqual(artwork[0].table.values, [['Name', 'Amount'], ['Books', '12']]);
+}
 
 const edgeText = [item('Inventory', 40, 230), item('2026', 430, 230),
   item('Internal', 40, 10), item('Page 1', 430, 10)];
@@ -65,6 +88,11 @@ assert.equal(scanWithEdgeText.length, 1);
 assert.deepEqual(scanWithEdgeText[0].crop, { x: 0, y: 0, width: 1, height: 1 },
   'a page-sized raster must request OCR even with native header and footer text');
 assert.equal(scanWithEdgeText[0].masks.length, 4);
+const mixedNativeAndScan = planPdfTableSections(nativePdfItems, viewport, [[90, 80, 500, 225]]);
+assert.equal(mixedNativeAndScan.filter(section => section.crop).length, 1,
+  'a body scan beside native table text remains an OCR section');
+assert.equal(mixedNativeAndScan.filter(section => section.table).length, 1,
+  'native table text remains available beside a scanned table');
 
 const cornerTiles = planPdfTableSections(nativePdfItems, viewport, [[0, 0, 200, 100], [200, 100, 400, 200]]);
 assert.equal(cornerTiles.filter(section => section.crop).length, 2);

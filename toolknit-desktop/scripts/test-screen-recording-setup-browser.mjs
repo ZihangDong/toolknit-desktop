@@ -633,13 +633,20 @@ try {
     }
   }
   await writeFile(path.join(output, 'results.json'), JSON.stringify({ results, errors }, null, 2));
-  for (const [lang, theme, width] of [['zh', 'light', 1024], ['en', 'dark', 700]]) {
+  for (const [lang, theme, width] of [['zh', 'light', 1024], ['en', 'dark', 700],
+    ['en', 'dark', 1024], ['en', 'dark', 1440]]) {
     const page = await fixture(lang);
     await page.setViewportSize({ width, height: 900 });
     await page.evaluate(async theme => {
       const { applyTheme } = await import('/src/app/theme-palette.js');
       applyTheme(document.documentElement, { mode: theme, preset: 'neutral' });
     }, theme);
+    await page.evaluate(() => {
+      qa.history = [{ id: 42, path: 'C:/Videos/ToolKnit-2026-12-14_10-30-00-123.mp4',
+        savedAtMs: 1797244200000, durationMs: 65000, operationId: `op-${'a'.repeat(32)}` }];
+    });
+    await page.locator('[data-history-refresh]').click();
+    await page.locator('[data-history-list] li').waitFor();
     const beforeFonts = await page.locator('.screen-recording-workbench').evaluate(node => ({
       clientWidth: node.clientWidth,
       scrollWidth: node.scrollWidth,
@@ -652,8 +659,9 @@ try {
     });
     const layout = await page.locator('.screen-recording-workbench').evaluate(node => {
       const bounds = node.getBoundingClientRect();
-      const historyFile = node.querySelector('.screen-recording-history-file');
-      const historyButtons = [...node.querySelectorAll('.screen-recording-history .screen-recording-actions button')]
+      const historyItem = document.querySelector('[data-history-list] li');
+      const historyFile = historyItem?.querySelector('.screen-recording-history-file');
+      const historyButtons = [...(historyItem?.querySelectorAll('.screen-recording-actions button') ?? [])]
         .map(button => {
           const rect = button.getBoundingClientRect();
           return { text: button.textContent.trim(), left: rect.left, right: rect.right, width: rect.width,
@@ -669,7 +677,9 @@ try {
           font: style.font, whiteSpace: style.whiteSpace };
       }).filter(element => element.right > bounds.right + 1 || element.left < bounds.left - 1
         || element.scrollWidth > element.clientWidth + 1);
+      const historyBounds = historyItem?.getBoundingClientRect();
       return { clientWidth: node.clientWidth, scrollWidth: node.scrollWidth, bounds: { left: bounds.left, right: bounds.right },
+        historyItem: { width: historyBounds?.width, height: historyBounds?.height },
         historyFile: { text: historyFile?.textContent.trim(), width: historyFile?.clientWidth, scrollWidth: historyFile?.scrollWidth },
         historyButtons, readyState: document.readyState, fontsStatus: document.fonts.status,
         fontFaces: [...document.fonts].map(face => ({ family: face.family, status: face.status })), overflowing };
@@ -680,7 +690,12 @@ try {
     assert.ok(layout.scrollWidth <= layout.clientWidth + 1,
       `${lang} ${width}px workbench overflow: ${JSON.stringify(evidence)}`);
     assert.ok(layout.historyFile?.width > 0, `${lang} ${width}px history filename remains visible: ${JSON.stringify(evidence)}`);
+    assert.ok(layout.historyItem?.height < 240 && layout.historyFile?.width > 160,
+      `${lang} ${width}px history filename remains readable without vertical wrapping: ${JSON.stringify(evidence)}`);
     assert.ok(layout.historyButtons.length > 0, `${lang} ${width}px history actions remain available`);
+    if (lang === 'en' && [700, 1024, 1440].includes(width)) {
+      assert.equal(layout.historyButtons.length, 6, `${width}px diagnostic history row exposes all six actions`);
+    }
     assert.ok(layout.historyButtons.every(button => button.width > 0 && button.left >= layout.bounds.left - 1
       && button.right <= layout.bounds.right + 1 && button.scrollWidth <= button.clientWidth + 1),
     `${lang} ${width}px history actions fit and remain readable: ${JSON.stringify(evidence)}`);

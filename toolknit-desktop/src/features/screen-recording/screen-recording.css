@@ -302,6 +302,9 @@
 }
 
 .screen-recording-history li {
+  align-items: stretch;
+  flex-direction: column;
+  min-width: 0;
   padding-block: 10px;
   border-top: 1px solid var(--rec-line);
 }
@@ -315,7 +318,9 @@
 }
 
 .screen-recording-history .screen-recording-actions {
-  flex-shrink: 0;
+  display: flex;
+  flex: 0 1 auto;
+  flex-wrap: wrap;
   max-width: 100%;
 }
 
@@ -341,15 +346,9 @@
   }
 }
 
-@media (max-width: 760px) {
-  .screen-recording-history li {
-    flex-direction: column;
-    align-items: stretch;
-  }
-  .screen-recording-history-file,
-  .screen-recording-history .screen-recording-actions {
-    width: 100%;
-  }
+.screen-recording-history-file,
+.screen-recording-history .screen-recording-actions {
+  width: 100%;
 }
 
 .screen-recording-preview-button {

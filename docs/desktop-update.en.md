@@ -4,7 +4,8 @@
 
 ## What's in 3.5
 
-- **93 tools across 12 categories.**
+- **94 tools across 12 categories.**
+- **PDF to Excel.** Extract native PDF text tables or recognize scanned tables with local OCR, review cells, and export a workbook.
 - **Screen recording.** Capture a display, window, or custom area with optional system audio, microphone, camera, and cursor effects. Pause, annotate, add markers, and recover interrupted recordings. Preview, trim, export, or send recordings to Subtitle Workbench.
 - **Images to PDF.** Drag a thumbnail or its handle to reorder pages as soon as they are imported. Hold the pointer at the top or bottom of a long list to keep it scrolling. The exported PDF follows the new page order.
 - **Shortcuts and diagnostics.** Manage global and in-app shortcuts in Settings. Check for conflicts or restore defaults. Screenshot and screen recording diagnostics show timelines and error IDs. Developers can enable F12 for the current session.

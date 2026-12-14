@@ -902,6 +902,13 @@ impl Session {
                 if !entry.file_type()?.is_file() {
                     return Err(io::Error::new(io::ErrorKind::InvalidData, "invalid recording segment"));
                 }
+                // A zero-byte file is only the reservation created by
+                // working_part. Any interrupted encoder that wrote data,
+                // including a damaged tail, remains eligible for recovery.
+                if name.ends_with(".mp4.partial.mp4") && entry.metadata()?.len() == 0 {
+                    fs::remove_file(entry.path())?;
+                    continue;
+                }
                 parts.push(name);
             }
         }
@@ -1185,6 +1192,86 @@ pub(super) fn recover(id: &str, path: Option<&str>) -> Result<PublishedRecording
 #[cfg(test)]
 mod recording_recovery_tests {
     use super::*;
+
+    #[test]
+    fn empty_working_reservations_are_discarded_but_nonempty_partial_files_remain() {
+        let parent = crate::test_temp_dir().join(format!(
+            "recording-empty-reservation-{}-{}",
+            std::process::id(),
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .unwrap()
+                .as_nanos()
+        ));
+        fs::create_dir_all(&parent).unwrap();
+        let session = Session {
+            id: "empty-reservation-test".to_owned(),
+            target: parent.join("recording.mp4"),
+            stems: false,
+            format: VideoOutput::default(),
+            operation_id: None,
+        };
+        let directory = session.directory().unwrap();
+        fs::create_dir(&directory).unwrap();
+        let empty = directory.join("000000.mp4.partial.mp4");
+        let partial = directory.join("000001.mp4.partial.mp4");
+        fs::write(&empty, []).unwrap();
+        fs::write(&partial, b"possibly recoverable encoder output").unwrap();
+
+        assert_eq!(session.parts().unwrap(), vec!["000001.mp4.partial.mp4"]);
+        assert!(!empty.exists());
+        assert!(partial.exists());
+
+        fs::remove_file(partial).unwrap();
+        fs::write(&empty, []).unwrap();
+        session.discard_if_empty();
+        assert!(!directory.exists());
+        let _ = fs::remove_dir(parent);
+    }
+
+    #[test]
+    #[ignore = "requires the FFmpeg runtime"]
+    fn empty_encoder_checkpoint_does_not_block_publishing_completed_video() {
+        let root = crate::test_temp_dir().join(format!(
+            "recording-empty-checkpoint-{}",
+            std::process::id()
+        ));
+        fs::create_dir_all(&root).unwrap();
+        crate::native_runtime::core_runtime::TEST_TOOLKNIT_APP_DATA_DIR
+            .set(root.join("app-data"))
+            .unwrap();
+        let output = root.join("completed.mp4");
+        let session = Session::new(
+            &output,
+            AudioOptions::default(),
+            false,
+            VideoOutput::default(),
+        )
+        .unwrap();
+        let completed = session.working_part(0).unwrap();
+        run(
+            ffmpeg()
+                .unwrap()
+                .args(["-f", "lavfi", "-i"])
+                .arg("color=c=red:s=64x64:r=10:d=2")
+                .args(["-c:v", "libx264", "-threads", "1"])
+                .arg(&completed),
+            "recoveryFailed",
+        )
+        .unwrap();
+        session.finish_part(0).unwrap();
+        let unused_checkpoint = session.working_part(1).unwrap();
+        assert_eq!(fs::metadata(&unused_checkpoint).unwrap().len(), 0);
+
+        let mut callback_count = 0;
+        let published = session
+            .publish_with(output.clone(), |_| callback_count += 1)
+            .unwrap();
+        assert_eq!(callback_count, 1);
+        assert_eq!(published.path, output);
+        assert!(duration(&published.path).unwrap() >= 1900);
+        assert!(!session.directory().unwrap().exists());
+    }
 
     #[test]
     #[ignore = "requires the FFmpeg runtime"]
