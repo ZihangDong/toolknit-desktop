@@ -660,12 +660,17 @@ try {
     const layout = await page.locator('.screen-recording-workbench').evaluate(node => {
       const bounds = node.getBoundingClientRect();
       const historyItem = document.querySelector('[data-history-list] li');
+      const historyListBounds = document.querySelector('[data-history-list]')?.getBoundingClientRect();
       const historyFile = historyItem?.querySelector('.screen-recording-history-file');
+      const filename = historyFile?.querySelector('strong');
       const historyButtons = [...(historyItem?.querySelectorAll('.screen-recording-actions button') ?? [])]
         .map(button => {
           const rect = button.getBoundingClientRect();
+          const style = getComputedStyle(button);
           return { text: button.textContent.trim(), left: rect.left, right: rect.right, width: rect.width,
-            scrollWidth: button.scrollWidth, clientWidth: button.clientWidth };
+            height: rect.height, scrollWidth: button.scrollWidth, clientWidth: button.clientWidth,
+            enabled: !button.disabled && button.getAttribute('aria-disabled') !== 'true',
+            display: style.display, visibility: style.visibility };
         });
       const overflowing = [node, ...node.querySelectorAll('*')].map(element => {
         const rect = element.getBoundingClientRect();
@@ -678,9 +683,16 @@ try {
       }).filter(element => element.right > bounds.right + 1 || element.left < bounds.left - 1
         || element.scrollWidth > element.clientWidth + 1);
       const historyBounds = historyItem?.getBoundingClientRect();
+      const filenameBounds = filename?.getBoundingClientRect();
+      const filenameStyle = filename ? getComputedStyle(filename) : null;
       return { clientWidth: node.clientWidth, scrollWidth: node.scrollWidth, bounds: { left: bounds.left, right: bounds.right },
+        historyList: { left: historyListBounds?.left, right: historyListBounds?.right, width: historyListBounds?.width },
         historyItem: { width: historyBounds?.width, height: historyBounds?.height },
-        historyFile: { text: historyFile?.textContent.trim(), width: historyFile?.clientWidth, scrollWidth: historyFile?.scrollWidth },
+        historyFile: { text: filename?.textContent.trim(), width: historyFile?.clientWidth,
+          filenameWidth: filenameBounds?.width, filenameScrollWidth: filename?.scrollWidth,
+          filenameHeight: filenameBounds?.height, lineHeight: filenameStyle?.lineHeight,
+          wordBreak: filenameStyle?.wordBreak, overflowWrap: filenameStyle?.overflowWrap,
+          scrollWidth: historyFile?.scrollWidth },
         historyButtons, readyState: document.readyState, fontsStatus: document.fonts.status,
         fontFaces: [...document.fonts].map(face => ({ family: face.family, status: face.status })), overflowing };
     });
@@ -690,14 +702,21 @@ try {
     assert.ok(layout.scrollWidth <= layout.clientWidth + 1,
       `${lang} ${width}px workbench overflow: ${JSON.stringify(evidence)}`);
     assert.ok(layout.historyFile?.width > 0, `${lang} ${width}px history filename remains visible: ${JSON.stringify(evidence)}`);
-    assert.ok(layout.historyItem?.height < 240 && layout.historyFile?.width > 160,
-      `${lang} ${width}px history filename remains readable without vertical wrapping: ${JSON.stringify(evidence)}`);
-    assert.ok(layout.historyButtons.length > 0, `${lang} ${width}px history actions remain available`);
+    assert.ok(layout.historyItem?.width >= 260 && layout.historyItem?.height < 180,
+      `${lang} ${width}px history row remains compact and has usable width: ${JSON.stringify(evidence)}`);
+    assert.ok(layout.historyFile?.filenameWidth >= 260 && layout.historyFile?.filenameScrollWidth <= layout.historyFile?.filenameWidth + 1
+      && layout.historyFile?.filenameHeight <= 24,
+    `${lang} ${width}px filename stays readable in the actual history row: ${JSON.stringify(evidence)}`);
+    assert.equal(layout.historyButtons.length, 6, `${lang} ${width}px history row exposes all six actions`);
+    assert.ok(layout.historyButtons.every(button => button.enabled && button.visibility === 'visible'
+      && button.display !== 'none' && button.width >= 44 && button.height >= 28),
+    `${lang} ${width}px history actions remain enabled and usable: ${JSON.stringify(evidence)}`);
     if (lang === 'en' && [700, 1024, 1440].includes(width)) {
       assert.equal(layout.historyButtons.length, 6, `${width}px diagnostic history row exposes all six actions`);
     }
-    assert.ok(layout.historyButtons.every(button => button.width > 0 && button.left >= layout.bounds.left - 1
-      && button.right <= layout.bounds.right + 1 && button.scrollWidth <= button.clientWidth + 1),
+    assert.ok(layout.historyButtons.every(button => button.left >= (layout.historyList.left ?? layout.bounds.left) - 1
+      && button.right <= (layout.historyList.right ?? layout.bounds.right) + 1
+      && button.scrollWidth <= button.clientWidth + 1),
     `${lang} ${width}px history actions fit and remain readable: ${JSON.stringify(evidence)}`);
     for (const selector of ['.screen-recording-workbench h1', '[data-rec-source]', '[data-rec-refresh]',
       '[data-rec-preview-source]', '[data-rec-choose]', '[data-rec-container]', '[data-rec-start]',

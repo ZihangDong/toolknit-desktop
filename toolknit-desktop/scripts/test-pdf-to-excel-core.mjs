@@ -72,11 +72,18 @@ const nativePdfItems = [
   item('Books', 40, 120), item('12', 230, 120)
 ];
 const viewport = { width: 580, height: 255, convertToViewportPoint: (x, y) => [x, 255 - y] };
-const logoTable = planPdfTableSections(nativePdfItems, viewport, [[40, 15, 70, 45]]);
+const defaultLogoSections = planPdfTableSections(nativePdfItems, viewport, [[40, 0, 160, 60]]);
+assert.equal(defaultLogoSections.filter(section => section.crop).length, 1,
+  'shared PDF table routing preserves its existing image OCR behavior');
+const logoTable = planPdfTableSections(nativePdfItems, viewport, [[40, 0, 70, 15]], {
+  ignoreSmallMarginDecorations: true
+});
 assert.equal(logoTable.length, 1, 'a small logo must not replace a vector-text table with OCR');
 assert.deepEqual(logoTable[0].table.values, [['Name', 'Amount'], ['Books', '12']]);
-for (const [width, height] of [[60, 30], [120, 60]]) {
-  const artwork = planPdfTableSections(nativePdfItems, viewport, [[40, 15, 40 + width, 15 + height]]);
+for (const [width, height] of [[30, 15], [60, 30], [120, 60]]) {
+  const artwork = planPdfTableSections(nativePdfItems, viewport, [[40, 0, 40 + width, height]], {
+    ignoreSmallMarginDecorations: true
+  });
   assert.equal(artwork.length, 1, `${width}x${height} header artwork stays out of OCR`);
   assert.deepEqual(artwork[0].table.values, [['Name', 'Amount'], ['Books', '12']]);
 }

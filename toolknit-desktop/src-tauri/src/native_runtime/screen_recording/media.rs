@@ -7,11 +7,12 @@ use super::{
 use serde::{Deserialize, Serialize};
 use std::os::windows::process::CommandExt;
 use std::{
+    collections::HashSet,
     fs::{self, File, OpenOptions},
     io::{self, Write},
     path::{Path, PathBuf},
     process::{Command, Stdio},
-    sync::Mutex,
+    sync::{Arc, Mutex},
 };
 
 static FILE_OPERATION: Mutex<()> = Mutex::new(());
@@ -776,7 +777,11 @@ fn seconds(ms: u64) -> String {
     format!("{}.{:03}", ms / 1000, ms % 1000)
 }
 
-#[derive(Serialize, Deserialize)]
+fn empty_part_reservations() -> Arc<Mutex<HashSet<u32>>> {
+    Arc::new(Mutex::new(HashSet::new()))
+}
+
+#[derive(Serialize, Deserialize, Clone)]
 pub(super) struct Session {
     id: String,
     target: PathBuf,
@@ -785,6 +790,8 @@ pub(super) struct Session {
     format: VideoOutput,
     #[serde(default)]
     operation_id: Option<String>,
+    #[serde(skip, default = "empty_part_reservations")]
+    empty_parts: Arc<Mutex<HashSet<u32>>>,
 }
 
 #[derive(Serialize)]
@@ -851,6 +858,7 @@ impl Session {
             stems: stems && audio.system_sound && audio.microphone,
             format,
             operation_id: super::trace::current(),
+            empty_parts: empty_part_reservations(),
         };
         let directory = session.directory()?;
         fs::create_dir(&directory).map_err(|error| report("recoveryFailed", error))?;
@@ -902,11 +910,13 @@ impl Session {
         let path = self
             .directory()?
             .join(format!("{index:06}.mp4.partial.mp4"));
+        let mut empty_parts = self.empty_parts.lock().map_err(|_| "saveFailed")?;
         OpenOptions::new()
             .write(true)
             .create_new(true)
             .open(&path)
             .map_err(|err| report("saveFailed", err))?;
+        empty_parts.insert(index);
         Ok(path)
     }
 
@@ -923,7 +933,54 @@ impl Session {
             .len();
         fs::rename(raw, directory.join(format!("{index:06}.mp4")))
             .map_err(|err| report("saveFailed", err))?;
+        if let Ok(mut empty_parts) = self.empty_parts.lock() {
+            empty_parts.remove(&index);
+        }
         Ok(bytes)
+    }
+
+    fn discard_empty_part_reservation(&self, index: u32) -> Result<(), &'static str> {
+        let directory = self.directory()?;
+        let was_reserved = self
+            .empty_parts
+            .lock()
+            .map_err(|_| "recoveryFailed")?
+            .contains(&index);
+        if !was_reserved {
+            return Ok(());
+        }
+        let path = directory.join(format!("{index:06}.mp4.partial.mp4"));
+        match fs::metadata(&path) {
+            Ok(metadata) if metadata.len() == 0 => {
+                fs::remove_file(&path).map_err(|error| report("recoveryFailed", error))?;
+            }
+            Ok(_) => {}
+            Err(error) if error.kind() == io::ErrorKind::NotFound => {}
+            Err(error) => return Err(report("recoveryFailed", error)),
+        }
+        self.empty_parts
+            .lock()
+            .map_err(|_| "recoveryFailed")?
+            .remove(&index);
+        Ok(())
+    }
+
+    fn discard_empty_part_reservations(&self) -> Result<(), &'static str> {
+        let indices = self
+            .empty_parts
+            .lock()
+            .map_err(|_| "recoveryFailed")?
+            .iter()
+            .copied()
+            .collect::<Vec<_>>();
+        for index in indices {
+            self.discard_empty_part_reservation(index)?;
+        }
+        Ok(())
+    }
+
+    pub(super) fn discard_working_part_if_empty(&self, index: u32) {
+        let _ = self.discard_empty_part_reservation(index);
     }
 
     fn parts(&self) -> io::Result<Vec<String>> {
@@ -947,13 +1004,6 @@ impl Session {
                         "invalid recording segment",
                     ));
                 }
-                // A zero-byte file is only the reservation created by
-                // working_part. Any interrupted encoder that wrote data,
-                // including a damaged tail, remains eligible for recovery.
-                if name.ends_with(".mp4.partial.mp4") && entry.metadata()?.len() == 0 {
-                    fs::remove_file(entry.path())?;
-                    continue;
-                }
                 parts.push(name);
             }
         }
@@ -962,6 +1012,7 @@ impl Session {
     }
 
     fn available_parts(&self) -> Result<Vec<String>, &'static str> {
+        self.discard_empty_part_reservations()?;
         recovery_source(
             self.parts(),
             self.target.parent(),
@@ -971,6 +1022,9 @@ impl Session {
     }
 
     pub(super) fn discard_if_empty(&self) {
+        if self.discard_empty_part_reservations().is_err() {
+            return;
+        }
         if self.parts().is_ok_and(|parts| parts.is_empty()) {
             self.cleanup(&[]);
         }
@@ -1263,7 +1317,7 @@ mod recording_recovery_tests {
     use super::*;
 
     #[test]
-    fn empty_working_reservations_are_discarded_but_nonempty_partial_files_remain() {
+    fn only_currently_reserved_empty_parts_are_discarded() {
         let parent = crate::test_temp_dir().join(format!(
             "recording-empty-reservation-{}-{}",
             std::process::id(),
@@ -1279,23 +1333,69 @@ mod recording_recovery_tests {
             stems: false,
             format: VideoOutput::default(),
             operation_id: None,
+            empty_parts: empty_part_reservations(),
         };
         let directory = session.directory().unwrap();
         fs::create_dir(&directory).unwrap();
-        let empty = directory.join("000000.mp4.partial.mp4");
-        let partial = directory.join("000001.mp4.partial.mp4");
-        fs::write(&empty, []).unwrap();
+        let empty = session.working_part(0).unwrap();
+        let partial = session.working_part(1).unwrap();
         fs::write(&partial, b"possibly recoverable encoder output").unwrap();
 
-        assert_eq!(session.parts().unwrap(), vec!["000001.mp4.partial.mp4"]);
+        assert_eq!(
+            session.parts().unwrap(),
+            vec!["000000.mp4.partial.mp4", "000001.mp4.partial.mp4"]
+        );
+        session.discard_working_part_if_empty(0);
         assert!(!empty.exists());
         assert!(partial.exists());
+        session.discard_working_part_if_empty(1);
+        assert!(partial.exists(), "a reserved part that gained data is retained");
+        assert_eq!(session.parts().unwrap(), vec!["000001.mp4.partial.mp4"]);
+
+        let active = session.working_part(2).unwrap();
+        let failed_checkpoint = session.working_part(3).unwrap();
+        session.discard_working_part_if_empty(3);
+        assert!(!failed_checkpoint.exists());
+        assert!(active.exists(), "discarding a failed checkpoint leaves the active encoder path");
+        fs::write(&active, b"active encoder output").unwrap();
+        session.discard_working_part_if_empty(2);
+        assert!(active.exists(), "a part with encoder output is retained");
 
         fs::remove_file(partial).unwrap();
-        fs::write(&empty, []).unwrap();
+        fs::remove_file(active).unwrap();
+        let empty = session.working_part(2).unwrap();
         session.discard_if_empty();
+        assert!(!empty.exists());
         assert!(!directory.exists());
         let _ = fs::remove_dir(parent);
+
+        let recovery_parent = crate::test_temp_dir().join(format!(
+            "recording-unknown-empty-part-{}-{}",
+            std::process::id(),
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .unwrap()
+                .as_nanos()
+        ));
+        fs::create_dir_all(&recovery_parent).unwrap();
+        let recovery = Session {
+            id: "unknown-empty-part-test".to_owned(),
+            target: recovery_parent.join("recording.mp4"),
+            stems: false,
+            format: VideoOutput::default(),
+            operation_id: None,
+            empty_parts: empty_part_reservations(),
+        };
+        let recovery_directory = recovery.directory().unwrap();
+        fs::create_dir(&recovery_directory).unwrap();
+        let unknown_empty = recovery_directory.join("000000.mp4.partial.mp4");
+        fs::write(&unknown_empty, []).unwrap();
+        let restored: Session = serde_json::from_slice(&serde_json::to_vec(&recovery).unwrap()).unwrap();
+        assert_eq!(restored.parts().unwrap(), vec!["000000.mp4.partial.mp4"]);
+        restored.discard_if_empty();
+        assert!(unknown_empty.exists(), "a placeholder from a prior process is retained");
+        assert!(recovery_directory.exists());
+        let _ = fs::remove_dir_all(recovery_parent);
     }
 
     #[test]
@@ -1331,6 +1431,8 @@ mod recording_recovery_tests {
         session.finish_part(0).unwrap();
         let unused_checkpoint = session.working_part(1).unwrap();
         assert_eq!(fs::metadata(&unused_checkpoint).unwrap().len(), 0);
+        session.discard_working_part_if_empty(1);
+        assert!(!unused_checkpoint.exists());
 
         let mut callback_count = 0;
         let published = session

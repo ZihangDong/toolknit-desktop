@@ -5,6 +5,7 @@ const MAX_COLUMNS = 50;
 const COLUMN_ALIGNMENT = 8;
 const MIN_SCAN_WIDTH = 48;
 const MIN_SCAN_HEIGHT = 24;
+const SMALL_DECORATION_RATIO = 0.25;
 
 function textFragments(items) {
   return items.flatMap(item => {
@@ -252,7 +253,9 @@ function pageSections(rows, scans, viewport) {
   return sections.sort((a, b) => a.y - b.y || a.x - b.x);
 }
 
-export function planPdfTableSections(items, viewport, imageBoxes = []) {
+export function planPdfTableSections(items, viewport, imageBoxes = [], {
+  ignoreSmallMarginDecorations = false
+} = {}) {
   const rows = pdfRows(items, viewport);
   const images = joinedImageBounds(imageBoxes);
   // A page number alone cannot rule out a small scanned table.
@@ -260,17 +263,21 @@ export function planPdfTableSections(items, viewport, imageBoxes = []) {
   const nativeTableRows = rows.filter((row, index) => row.cells.length > 1
     || (rows[index + 1] && areNeighboringRows(row, rows[index + 1])
       && Math.abs(row.cells[0]?.x - rows[index + 1].cells[0]?.x) <= COLUMN_ALIGNMENT));
+  const nativeRowBounds = nativeTableRows.map(row => ({
+    top: Math.min(...row.fragments.map(fragment => fragment.box[1])),
+    bottom: Math.max(...row.fragments.map(fragment => fragment.box[3]))
+  }));
   const scans = images.filter(box => {
     if (!hasNativeTable) return true;
     const centerY = (box[1] + box[3]) / 2;
     const inPageMargin = centerY <= viewport.height * 0.25 || centerY >= viewport.height * 0.75;
-    const separateFromTable = nativeTableRows.every(row => {
-      const centerY = viewport.height - row.y;
-      return centerY < box[1] - MIN_SCAN_HEIGHT || centerY > box[3] + MIN_SCAN_HEIGHT;
-    });
-    // Isolated artwork in the page header/footer should not trigger OCR of a
-    // native table. Body images, including mixed native/scanned tables, still do.
-    if (inPageMargin && separateFromTable) return false;
+    const separateFromTable = nativeRowBounds.every(row =>
+      box[3] < row.top - MIN_SCAN_HEIGHT || box[1] > row.bottom + MIN_SCAN_HEIGHT);
+    const smallDecoration = (box[2] - box[0]) <= viewport.width * SMALL_DECORATION_RATIO
+      && (box[3] - box[1]) <= viewport.height * SMALL_DECORATION_RATIO;
+    // Small header/footer artwork must not force OCR of an otherwise native
+    // table. Larger scans in the same margin still need to be recognized.
+    if (ignoreSmallMarginDecorations && inPageMargin && separateFromTable && smallDecoration) return false;
     return (box[2] - box[0] >= MIN_SCAN_WIDTH && box[3] - box[1] >= MIN_SCAN_HEIGHT);
   });
   if (scans.length > MAX_COLUMNS) throw new Error('capture:grid-size');

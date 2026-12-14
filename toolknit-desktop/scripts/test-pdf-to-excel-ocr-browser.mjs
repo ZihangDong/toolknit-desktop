@@ -62,13 +62,26 @@ function makeScan({ width, height }, firstRow) {
 }
 
 const logo = createCanvas(30, 20);
-logo.getContext('2d').fillRect(0, 0, logo.width, logo.height);
+const logoContext = logo.getContext('2d');
+logoContext.fillStyle = '#1769aa';
+logoContext.fillRect(0, 0, logo.width, logo.height);
+logoContext.strokeStyle = '#fff';
+logoContext.lineWidth = 3;
+logoContext.beginPath();
+logoContext.moveTo(3, 15);
+logoContext.lineTo(11, 5);
+logoContext.lineTo(17, 12);
+logoContext.lineTo(26, 3);
+logoContext.stroke();
 
 async function writePdf(name, {
-  items = [], scan, secondScan, firstRow, withLogo = false, clippedLogo = false, rotate = 0, repeatedScans = []
+  items = [], scan, secondScan, firstRow, withLogo = false, logoBounds,
+  clippedLogo = false, rotate = 0, repeatedScans = [], pageHeight: documentPageHeight = pageHeight,
+  fontSize = 10, rightAlignedTable = false, drawTableLines = false
 } = {}) {
   const doc = await PDFDocument.create();
-  const page = doc.addPage(rotate === 90 ? [pageHeight, pageWidth] : [pageWidth, pageHeight]);
+  const page = doc.addPage(rotate === 90
+    ? [documentPageHeight, pageWidth] : [pageWidth, documentPageHeight]);
   page.setRotation(degrees(rotate));
   const font = await doc.embedFont(StandardFonts.Helvetica);
   if (repeatedScans.length) {
@@ -81,19 +94,40 @@ async function writePdf(name, {
   } else {
     for (const image of [scan, secondScan].filter(Boolean)) {
       const placement = rotate === 90
-        ? { ...image, x: pageHeight - image.y, y: image.x, rotate: degrees(rotate) } : image;
+        ? { ...image, x: documentPageHeight - image.y, y: image.x, rotate: degrees(rotate) } : image;
       page.drawImage(await doc.embedPng(makeScan(image, firstRow)), placement);
     }
   }
-  if (withLogo) page.drawImage(await doc.embedPng(logo.toBuffer('image/png')), { x: 500, y: 220, width: 30, height: 20 });
+  if (withLogo) page.drawImage(await doc.embedPng(logo.toBuffer('image/png')), logoBounds
+    ?? { x: 500, y: 220, width: 30, height: 20 });
   if (clippedLogo) {
     page.pushOperators(pushGraphicsState(), rectangle(500, 220, 30, 20), clip(), endPath());
     page.drawImage(await doc.embedPng(logo.toBuffer('image/png')), fullScan);
     page.pushOperators(popGraphicsState());
   }
-  for (const [text, x, y] of items) {
-    const [left, baseline] = rotate === 90 ? [pageHeight - y, x] : [x, y];
-    page.drawText(text, { x: left, y: baseline, font, size: 10, rotate: degrees(rotate) });
+  let renderedItems = items;
+  if (rightAlignedTable) {
+    const rows = [
+      ['Item', 'Qty', 'Amount'], ['Books', '2', '8'],
+      ['Tables', '12', '1200'], ['Desks', '240', '1200000']
+    ];
+    renderedItems = rows.flatMap((row, index) => row.map((text, column) => {
+      const width = font.widthOfTextAtSize(text, fontSize);
+      const right = column === 0 ? null : column === 1 ? 300 : 500;
+      return [text, right === null ? 45 : right - width, 300 - index * 40];
+    }));
+    if (drawTableLines) {
+      for (const x of [30, 185, 325, 530]) {
+        page.drawLine({ start: { x, y: 165 }, end: { x, y: 325 }, thickness: 0.5 });
+      }
+      for (const y of [165, 205, 245, 285, 325]) {
+        page.drawLine({ start: { x: 30, y }, end: { x: 530, y }, thickness: 0.5 });
+      }
+    }
+  }
+  for (const [text, x, y] of renderedItems) {
+    const [left, baseline] = rotate === 90 ? [documentPageHeight - y, x] : [x, y];
+    page.drawText(text, { x: left, y: baseline, font, size: fontSize, rotate: degrees(rotate) });
   }
   const filename = path.join(output, name + '.pdf');
   await writeFile(filename, await doc.save());
@@ -242,6 +276,32 @@ try {
     assert.equal(sheet.rowCount, expected.length, name);
     assert.equal(sheet.columnCount, expected[0].length, name);
     assert.deepEqual(expected.map((row, i) => row.map((_, j) => sheet.getCell(i + 1, j + 1).value)), expected, name);
+    return sheet;
+  }
+
+  const rightAlignedRows = [
+    ['Item', 'Qty', 'Amount'], ['Books', 2, 8],
+    ['Tables', 12, 1200], ['Desks', 240, 1200000]
+  ];
+  for (const [name, drawTableLines] of [
+    ['native-right-aligned-table', false],
+    ['native-right-aligned-table-with-grid', true]
+  ]) {
+    await recognize(name, { rightAlignedTable: true, drawTableLines, pageHeight: 460, fontSize: 12 });
+    const sheet = await assertWorkbook(name, rightAlignedRows);
+    assert.equal([2, 3, 4].reduce((sum, row) => sum + Number(sheet.getCell(row, 3).value), 0), 1201208,
+      `${name} Amount column sum`);
+  }
+
+  const logoNativeRows = table;
+  for (const [name, width, height] of [
+    ['native-table-with-geometric-header-logo', 30, 15],
+    ['native-table-with-large-geometric-header-logo', 60, 30],
+    ['native-table-with-extra-large-geometric-header-logo', 120, 60]
+  ]) {
+    await recognize(name, { items: nativeTable, pageHeight: 460, withLogo: true,
+      logoBounds: { x: 40, y: 380, width, height } });
+    await assertWorkbook(name, logoNativeRows);
   }
 
   for (const [name, options, expected] of [
@@ -315,6 +375,11 @@ try {
     items: nativeTable.slice(0, 3), withLogo: true, unavailable: true
   });
   await assertWorkbook('sparse native table with logo', [['Name', 'Amount'], ['Books', '']]);
+  await recognize('geometric-header-logo-is-independent-of-ocr', {
+    items: nativeTable, pageHeight: 460, withLogo: true, unavailable: true,
+    logoBounds: { x: 40, y: 380, width: 30, height: 15 }
+  });
+  await assertWorkbook('geometric header logo without OCR runtime', logoNativeRows);
   assert.deepEqual(errors, []);
   console.log('PASS native and scanned PDF routing, OCR error handling and XLSX cell readback (' + (modelRunner ? 'local OCR model' : 'simulated OCR') + ')');
 } finally {

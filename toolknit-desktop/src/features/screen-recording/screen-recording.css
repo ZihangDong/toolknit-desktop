@@ -309,12 +309,30 @@
   border-top: 1px solid var(--rec-line);
 }
 
+.screen-recording-history li > .screen-recording-history-file {
+  width: auto;
+  min-width: min(100%, 260px);
+  max-width: 100%;
+}
+
+.screen-recording-history li > .screen-recording-actions {
+  width: auto;
+  flex: 0 1 auto;
+  gap: 6px;
+}
+
 .screen-recording-history-file {
   display: grid;
   min-width: 0;
+  align-self: flex-start;
   gap: 4px;
   overflow-wrap: anywhere;
   font-size: 14px;
+}
+
+.screen-recording-history-file strong {
+  overflow-wrap: anywhere;
+  word-break: normal;
 }
 
 .screen-recording-history .screen-recording-actions {
@@ -349,6 +367,11 @@
 .screen-recording-history-file,
 .screen-recording-history .screen-recording-actions {
   width: 100%;
+}
+
+.screen-recording-history li > .screen-recording-history-file,
+.screen-recording-history li > .screen-recording-actions {
+  width: auto;
 }
 
 .screen-recording-preview-button {

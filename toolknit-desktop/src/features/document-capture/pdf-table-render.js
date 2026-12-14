@@ -94,7 +94,7 @@ function marginTextOperators(list, bounds, ops, masks) {
   return excluded;
 }
 
-export async function withPdfTableSections(pdf, pageNumber, operation, readSections) {
+export async function withPdfTableSections(pdf, pageNumber, operation, readSections, options = {}) {
   operation.check();
   const page = await pdf.getPage(pageNumber);
   let canvas;
@@ -107,7 +107,7 @@ export async function withPdfTableSections(pdf, pageNumber, operation, readSecti
     const images = imageOperators(OPS);
     const base = page.getViewport({ scale: 1 });
     if (!rawList.fnArray.some(code => images.has(code))) {
-      return await readSections(planPdfTableSections(items, base));
+      return await readSections(planPdfTableSections(items, base, [], options));
     }
     const viewport = pageViewport(page);
     canvas = makeCanvas(Math.ceil(viewport.width), Math.ceil(viewport.height));
@@ -133,7 +133,7 @@ export async function withPdfTableSections(pdf, pageNumber, operation, readSecti
           ? [[left * base.width, top * base.height, right * base.width, bottom * base.height]] : [];
       });
     });
-    const sections = planPdfTableSections(items, base, boxes);
+    const sections = planPdfTableSections(items, base, boxes, options);
     const masks = sections.flatMap(section => section.masks ?? []);
     if (masks.length) {
       const excluded = marginTextOperators(list, bounds, OPS, masks);

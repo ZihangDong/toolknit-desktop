@@ -100,7 +100,7 @@ export function initTableScanTool(context, { toolId = 'table-scan', extractPdfTe
           throw error;
         }
         return combinePdfTables(results);
-      });
+      }, { ignoreSmallMarginDecorations: extractPdfText });
     }
     function recognize() {
       if (!state.view || !(hasOcr || (extractPdfText && state.source?.pdf))) return;

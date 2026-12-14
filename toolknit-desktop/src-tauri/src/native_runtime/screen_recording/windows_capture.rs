@@ -1931,6 +1931,8 @@ pub(super) fn record_with_controls(
                             Err(error) => {
                                 if let Some(session) = next_session {
                                     session.discard_if_empty();
+                                } else {
+                                    current.discard_working_part_if_empty(next_part);
                                 }
                                 return Err(error);
                             }
