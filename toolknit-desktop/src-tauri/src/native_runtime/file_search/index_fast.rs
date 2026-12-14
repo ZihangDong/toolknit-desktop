@@ -17,7 +17,9 @@ pub(super) fn run(
         if super::super::filesystem_worker::remote(root) {
             continue;
         }
-        if !super::super::discovery::fast_root(root) { continue; }
+        if !super::super::discovery::fast_root(root) {
+            continue;
+        }
         if let Some(Component::Prefix(prefix)) = root.components().next() {
             if let Prefix::Disk(d) | Prefix::VerbatimDisk(d) = prefix.kind() {
                 groups
@@ -111,14 +113,16 @@ fn sync(
         })?;
         if let Some(next) = next {
             write_catalog(shared, |c| {
-                let mut changed=false;
+                let mut changed = false;
                 for entry in &mut c.entries {
                     if !entry.verified && store.policy.in_roots(&entry.path, roots) {
                         entry.verified = true;
-                        changed=true;
+                        changed = true;
                     }
                 }
-                if changed { c.generation = c.generation.wrapping_add(1); }
+                if changed {
+                    c.generation = c.generation.wrapping_add(1);
+                }
             });
             store.set_value(&key, &next)?;
             return Ok(());
@@ -159,9 +163,7 @@ fn prune(
         let c = shared.catalog.read().unwrap_or_else(|e| e.into_inner());
         c.entries
             .iter()
-            .filter(|e| {
-                store.policy.in_roots(&e.path, roots) && !seen.contains(e.path.as_ref())
-            })
+            .filter(|e| store.policy.in_roots(&e.path, roots) && !seen.contains(e.path.as_ref()))
             .map(|e| e.path.clone())
             .collect::<Vec<_>>()
     };

@@ -2,8 +2,18 @@
 use super::*;
 #[path = "automatic.rs"]
 mod automatic;
-pub(super) async fn automatic_setup(app: &tauri::AppHandle, ordinary: bool) -> Result<Value, String> { automatic::setup(app, ordinary).await }
-pub(super) async fn automatic_resume(app: &tauri::AppHandle, rebuild: bool) -> Result<Value, String> { automatic::resume(app, rebuild).await }
+pub(super) async fn automatic_setup(
+    app: &tauri::AppHandle,
+    ordinary: bool,
+) -> Result<Value, String> {
+    automatic::setup(app, ordinary).await
+}
+pub(super) async fn automatic_resume(
+    app: &tauri::AppHandle,
+    rebuild: bool,
+) -> Result<Value, String> {
+    automatic::resume(app, rebuild).await
+}
 use std::{
     collections::HashMap,
     path::{Path, PathBuf},
@@ -51,8 +61,12 @@ pub(super) fn status(app: &tauri::AppHandle) -> Result<Value, String> {
     let state = app.state::<FileSearchState>();
     let status = index(app)?.status();
     let prefs = lock(&state.inner).preferences.clone();
-    if prefs.automatic && prefs.acceleration && status.acceleration_error.as_ref().is_some_and(|code|
-        code.contains("service-") || code.contains("protocol") || code.contains("identity")) {
+    if prefs.automatic
+        && prefs.acceleration
+        && status.acceleration_error.as_ref().is_some_and(|code| {
+            code.contains("service-") || code.contains("protocol") || code.contains("identity")
+        })
+    {
         state.needs_service_repair.store(true, Ordering::Release);
     }
     Ok(
@@ -76,7 +90,10 @@ pub(super) fn bootstrap(app: &tauri::AppHandle) {
     let prefs = lock(&app.state::<FileSearchState>().inner)
         .preferences
         .clone();
-    if prefs.automatic { automatic::bootstrap(app); return; }
+    if prefs.automatic {
+        automatic::bootstrap(app);
+        return;
+    }
     let roots = prefs.roots;
     if roots.is_empty() {
         return;
@@ -274,9 +291,15 @@ pub(super) async fn search(
     search_window(app, view, query, cursor, 50).await
 }
 pub(super) async fn search_window(
-    app: &tauri::AppHandle, view: usize, query: query::Query, cursor: Option<Value>, limit: usize,
+    app: &tauri::AppHandle,
+    view: usize,
+    query: query::Query,
+    cursor: Option<Value>,
+    limit: usize,
 ) -> Result<Value, String> {
-    if !(1..=10_000).contains(&limit) { return Err("file-search:query".into()); }
+    if !(1..=10_000).contains(&limit) {
+        return Err("file-search:query".into());
+    }
     let query = query.normalized()?;
     let engine = index(app)?;
     let shared = engine.shared.clone();
@@ -299,7 +322,12 @@ pub(super) async fn search_window(
         {
             return Err("file-search:stale-query".into());
         }
-        (Some(id), ticket.to_owned(), Some(lease.generation), lease.allowed.len())
+        (
+            Some(id),
+            ticket.to_owned(),
+            Some(lease.generation),
+            lease.allowed.len(),
+        )
     } else {
         let mut bytes = [0u8; 16];
         getrandom::getrandom(&mut bytes).map_err(|_| "file-search:query")?;
@@ -313,13 +341,34 @@ pub(super) async fn search_window(
         // A live index can change between any two clicks. Rebase the loaded
         // prefix atomically, rather than sending the user back to page one.
         let replace = expected.is_some_and(|n| n != catalog.generation);
-        let limit = if replace { retained.saturating_add(50).min(10_000) } else if after.is_some() { 50.min(10_000usize.saturating_sub(retained)) } else { limit };
-        if limit == 0 { return Err("file-search:query-limit".into()); }
-        let pivot = after.filter(|_| !replace).map(|id| catalog.ids.get(&id).and_then(|at| catalog.entries.get(*at))
-            .ok_or("file-search:stale-query")).transpose()?;
-        let result = query::search_with_metadata(&catalog.entries, &run_query, limit, pivot, Some(&catalog.extensions), || {
-            shared.query_revisions[view].load(Ordering::Acquire) != revision
-        })?;
+        let limit = if replace {
+            retained.saturating_add(50).min(10_000)
+        } else if after.is_some() {
+            50.min(10_000usize.saturating_sub(retained))
+        } else {
+            limit
+        };
+        if limit == 0 {
+            return Err("file-search:query-limit".into());
+        }
+        let pivot = after
+            .filter(|_| !replace)
+            .map(|id| {
+                catalog
+                    .ids
+                    .get(&id)
+                    .and_then(|at| catalog.entries.get(*at))
+                    .ok_or("file-search:stale-query")
+            })
+            .transpose()?;
+        let result = query::search_with_metadata(
+            &catalog.entries,
+            &run_query,
+            limit,
+            pivot,
+            Some(&catalog.extensions),
+            || shared.query_revisions[view].load(Ordering::Acquire) != revision,
+        )?;
         let paths = result
             .rows
             .iter()
@@ -364,24 +413,54 @@ pub(super) async fn search_window(
         json!({"query":query,"result":result,"cursor":cursor,"ticket":ticket,"generation":generation,"replace":replace,"index":engine.status()}),
     )
 }
-pub(super) async fn check_query(app: &tauri::AppHandle, view: usize, ticket: &str) -> Result<Value, String> {
-    let engine=index(app)?; let shared=engine.shared.clone();
-    let revision=shared.query_revisions[view].load(Ordering::Acquire);
-    let _turn=engine.shared.query_turn(view,revision).await?;
-    let (query, previous)={
-        let state=app.state::<FileSearchState>(); let leases=lock(&state.leases); let lease=&leases[view];
-        if ticket.is_empty() || lease.ticket!=ticket {return Err("file-search:stale-query".into());}
-        (lease.query.clone(),lease.fingerprint.clone())
+pub(super) async fn check_query(
+    app: &tauri::AppHandle,
+    view: usize,
+    ticket: &str,
+) -> Result<Value, String> {
+    let engine = index(app)?;
+    let shared = engine.shared.clone();
+    let revision = shared.query_revisions[view].load(Ordering::Acquire);
+    let _turn = engine.shared.query_turn(view, revision).await?;
+    let (query, previous) = {
+        let state = app.state::<FileSearchState>();
+        let leases = lock(&state.leases);
+        let lease = &leases[view];
+        if ticket.is_empty() || lease.ticket != ticket {
+            return Err("file-search:stale-query".into());
+        }
+        (lease.query.clone(), lease.fingerprint.clone())
     };
-    let (changed,generation,extensions)=tauri::async_runtime::spawn_blocking(move||{
-        let catalog=shared.query_catalog(view,revision)?;
-        let result=query::search_with_metadata(&catalog.entries,&query,1,None,Some(&catalog.extensions),||shared.query_revisions[view].load(Ordering::Acquire)!=revision)?;
-        Ok::<_,String>((result.fingerprint!=previous,catalog.generation,result.extensions))
-    }).await.map_err(|_|"file-search:worker")??;
-    let state=app.state::<FileSearchState>(); let mut leases=lock(&state.leases); let lease=&mut leases[view];
-    if lease.ticket!=ticket || engine.shared.query_revisions[view].load(Ordering::Acquire)!=revision {return Err("file-search:cancelled".into());}
+    let (changed, generation, extensions) = tauri::async_runtime::spawn_blocking(move || {
+        let catalog = shared.query_catalog(view, revision)?;
+        let result = query::search_with_metadata(
+            &catalog.entries,
+            &query,
+            1,
+            None,
+            Some(&catalog.extensions),
+            || shared.query_revisions[view].load(Ordering::Acquire) != revision,
+        )?;
+        Ok::<_, String>((
+            result.fingerprint != previous,
+            catalog.generation,
+            result.extensions,
+        ))
+    })
+    .await
+    .map_err(|_| "file-search:worker")??;
+    let state = app.state::<FileSearchState>();
+    let mut leases = lock(&state.leases);
+    let lease = &mut leases[view];
+    if lease.ticket != ticket
+        || engine.shared.query_revisions[view].load(Ordering::Acquire) != revision
+    {
+        return Err("file-search:cancelled".into());
+    }
     // The same matching set keeps its cursor usable even if another file changed.
-    if !changed {lease.generation=generation;}
+    if !changed {
+        lease.generation = generation;
+    }
     Ok(json!({"changed":changed,"generation":generation,"extensions":extensions}))
 }
 pub(super) fn leased_path(
@@ -425,7 +504,12 @@ pub(super) fn leased_path(
     };
     Ok((path, roots))
 }
-pub(super) async fn reveal(app: &tauri::AppHandle, view: usize, id: &str, ticket: &str) -> Result<(), String> {
+pub(super) async fn reveal(
+    app: &tauri::AppHandle,
+    view: usize,
+    id: &str,
+    ticket: &str,
+) -> Result<(), String> {
     let (path, roots) = leased_path(app, view, id, ticket)?;
     let engine = index(app)?;
     let outcome = tauri::async_runtime::spawn_blocking(move || {
@@ -442,7 +526,10 @@ pub(super) async fn reveal(app: &tauri::AppHandle, view: usize, id: &str, ticket
             .ok_or("file-search:unavailable")?
             .canonicalize()
             .map_err(|_| "file-search:unavailable")?;
-        if !roots.iter().any(|r| r.canonicalize().is_ok_and(|root| parent.starts_with(root))) {
+        if !roots
+            .iter()
+            .any(|r| r.canonicalize().is_ok_and(|root| parent.starts_with(root)))
+        {
             return Err("file-search:forbidden".into());
         }
         crate::platform::file_location::reveal_file(&path)

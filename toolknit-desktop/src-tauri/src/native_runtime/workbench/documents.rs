@@ -181,8 +181,20 @@ pub(super) fn dispatch(folder: &Path, request: Value) -> Result<Value, String> {
             transaction.execute("INSERT INTO documents(path,root,name,bytes,modified,text,truncated) VALUES(?1,?2,?3,?4,?5,?6,?7) ON CONFLICT(path) DO UPDATE SET root=excluded.root,name=excluded.name,bytes=excluded.bytes,modified=excluded.modified,text=excluded.text,truncated=excluded.truncated",
                 params![path.to_string_lossy(),root.to_string_lossy(),path.file_name().unwrap_or_default().to_string_lossy(),meta.len(),modified_ms(&meta),text,request["truncated"].as_bool().unwrap_or(false)])
                 .map_err(|e| e.to_string())?;
-            let id = transaction.query_row("SELECT rowid FROM documents WHERE path=?1", [path.to_string_lossy().as_ref()], |row| row.get(0)).map_err(|e| e.to_string())?;
-            search::index(&transaction,id,&path.file_name().unwrap_or_default().to_string_lossy(),text).map_err(|e| e.to_string())?;
+            let id = transaction
+                .query_row(
+                    "SELECT rowid FROM documents WHERE path=?1",
+                    [path.to_string_lossy().as_ref()],
+                    |row| row.get(0),
+                )
+                .map_err(|e| e.to_string())?;
+            search::index(
+                &transaction,
+                id,
+                &path.file_name().unwrap_or_default().to_string_lossy(),
+                text,
+            )
+            .map_err(|e| e.to_string())?;
             transaction.commit().map_err(|e| e.to_string())?;
             Ok(json!(true))
         }

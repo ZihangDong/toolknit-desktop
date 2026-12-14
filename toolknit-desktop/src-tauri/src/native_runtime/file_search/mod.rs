@@ -8,6 +8,8 @@ use std::sync::{
 use tauri::{Emitter, Manager};
 #[cfg(windows)]
 mod accelerator;
+#[cfg(all(test, windows))]
+mod automatic_tests;
 #[cfg(test)]
 mod bench_tests;
 #[cfg(windows)]
@@ -17,8 +19,6 @@ mod index;
 mod matcher;
 #[cfg(all(test, windows))]
 mod native_tests;
-#[cfg(all(test, windows))]
-mod automatic_tests;
 #[cfg(windows)]
 mod ntfs;
 #[cfg(windows)]
@@ -28,13 +28,13 @@ mod protocol;
 pub(super) fn dispatch_accelerator() -> Option<i32> {
     filesystem_worker::dispatch().or_else(accelerator::dispatch_install_mode)
 }
+mod discovery;
 mod query;
+mod scope_policy;
 mod service;
 mod storage;
-mod scope_policy;
-mod discovery;
-mod windows;
 mod thumbnails;
+mod windows;
 
 pub(super) const BAR: &str = "file-search-bar";
 pub(super) const RESULTS: &str = "file-search-results";
@@ -191,7 +191,12 @@ fn restore_preferences(app: &tauri::AppHandle) {
     {
         prefs.roots.clear();
     }
-    if prefs.legacy_roots.as_ref().is_some_and(|v| v.len() > 32 || v.iter().any(|p| p.len() > 32768 || index::validate_local_scope(std::path::Path::new(p)).is_err())) {
+    if prefs.legacy_roots.as_ref().is_some_and(|v| {
+        v.len() > 32
+            || v.iter().any(|p| {
+                p.len() > 32768 || index::validate_local_scope(std::path::Path::new(p)).is_err()
+            })
+    }) {
         prefs.legacy_roots = None;
     }
     let state = app.state::<FileSearchState>();
@@ -208,7 +213,7 @@ fn restore_preferences(app: &tauri::AppHandle) {
 fn capture_suspend(app: &tauri::AppHandle) -> u64 {
     let state = app.state::<FileSearchState>();
     let token = state.generation.fetch_add(1, Ordering::AcqRel) + 1;
-    let _=service::invalidate(app,1);
+    let _ = service::invalidate(app, 1);
     {
         let mut s = lock(&state.inner);
         s.suspended = true;
@@ -262,9 +267,16 @@ pub(crate) async fn file_search(
     }
     match action {
         "status" => return service::status(&app),
-        "automatic-setup" if label == "main" => return service::automatic_setup(&app, request["ordinary"].as_bool().unwrap_or(false)).await,
-        "automatic-resume" if label == "main" => return service::automatic_resume(&app, false).await,
-        "automatic-rebuild" if label == "main" => return service::automatic_resume(&app, true).await,
+        "automatic-setup" if label == "main" => {
+            return service::automatic_setup(&app, request["ordinary"].as_bool().unwrap_or(false))
+                .await
+        }
+        "automatic-resume" if label == "main" => {
+            return service::automatic_resume(&app, false).await
+        }
+        "automatic-rebuild" if label == "main" => {
+            return service::automatic_resume(&app, true).await
+        }
         "boot" => return Ok(snapshot(&state)),
         "index-configure" if label == "main" => {
             let roots = serde_json::from_value::<Vec<String>>(request["roots"].clone())
@@ -299,24 +311,36 @@ pub(crate) async fn file_search(
             }
         }
         "search" if label != MENU => {
-            ensure_query_surface(&state,label)?;
+            ensure_query_surface(&state, label)?;
             let query = serde_json::from_value::<query::Query>(request["query"].clone())
                 .map_err(|_| "file-search:query")?;
             let cursor = (!request["cursor"].is_null()).then(|| request["cursor"].clone());
             let limit = match request.get("limit") {
                 None | Some(Value::Null) => 50,
-                Some(value) => value.as_u64().filter(|n| (1..=10_000).contains(n)).ok_or("file-search:query")? as usize,
+                Some(value) => value
+                    .as_u64()
+                    .filter(|n| (1..=10_000).contains(n))
+                    .ok_or("file-search:query")? as usize,
             };
-            let result=service::search_window(&app, usize::from(label != "main"), query, cursor, limit).await?;
-            ensure_query_surface(&state,label)?; return Ok(result);
+            let result =
+                service::search_window(&app, usize::from(label != "main"), query, cursor, limit)
+                    .await?;
+            ensure_query_surface(&state, label)?;
+            return Ok(result);
         }
         "query-check" if label != MENU => {
-            ensure_query_surface(&state,label)?;
-            let result=service::check_query(&app, usize::from(label != "main"), request["ticket"].as_str().ok_or("file-search:query")?).await?;
-            ensure_query_surface(&state,label)?; return Ok(result);
+            ensure_query_surface(&state, label)?;
+            let result = service::check_query(
+                &app,
+                usize::from(label != "main"),
+                request["ticket"].as_str().ok_or("file-search:query")?,
+            )
+            .await?;
+            ensure_query_surface(&state, label)?;
+            return Ok(result);
         }
         "reveal" if label != MENU => {
-            ensure_query_surface(&state,label)?;
+            ensure_query_surface(&state, label)?;
             service::reveal(
                 &app,
                 usize::from(label != "main"),
@@ -329,9 +353,15 @@ pub(crate) async fn file_search(
             }
         }
         "thumbnail" if label == "main" || label == RESULTS => {
-            ensure_query_surface(&state,label)?;
-            let result = thumbnails::load(&app, usize::from(label != "main"), request["id"].as_str().ok_or("file-search:query")?, request["ticket"].as_str().ok_or("file-search:query")?).await?;
-            ensure_query_surface(&state,label)?;
+            ensure_query_surface(&state, label)?;
+            let result = thumbnails::load(
+                &app,
+                usize::from(label != "main"),
+                request["id"].as_str().ok_or("file-search:query")?,
+                request["ticket"].as_str().ok_or("file-search:query")?,
+            )
+            .await?;
+            ensure_query_surface(&state, label)?;
             return Ok(result);
         }
         "context" if label == "main" => {
@@ -339,9 +369,18 @@ pub(crate) async fn file_search(
                 "theme":if request["theme"]=="light" {"light"} else {"dark"},
                 "appearance":super::appearance::normalize(&request["appearance"], &request["theme"]),
                 "reducedMotion":request["reducedMotion"].as_bool().unwrap_or(false)});
-            let changed = { let mut inner = lock(&state.inner);
-                if inner.context == context { false } else { inner.context = context; true } };
-            if changed { notify(&app); }
+            let changed = {
+                let mut inner = lock(&state.inner);
+                if inner.context == context {
+                    false
+                } else {
+                    inner.context = context;
+                    true
+                }
+            };
+            if changed {
+                notify(&app);
+            }
         }
         "configure" if label == "main" => {
             let enabled = request["enabled"]
@@ -358,8 +397,8 @@ pub(crate) async fn file_search(
                 s.preferences = next;
                 s.hidden = false;
             }
-            service::invalidate(&app,0)?;
-            service::invalidate(&app,1)?;
+            service::invalidate(&app, 0)?;
+            service::invalidate(&app, 1)?;
             if enabled {
                 windows::set_expanded(&app, false, false).await?;
             } else {
@@ -401,7 +440,7 @@ pub(crate) async fn file_search(
         }
         "take-handoff" if label == "main" => {
             // Compatibility for older callers; each surface now owns its draft.
-            return Ok(Value::Null)
+            return Ok(Value::Null);
         }
         "open-tool" if label == RESULTS => windows::open_tool(&app).await?,
         "expand" if label == BAR => windows::set_expanded(&app, true, true).await?,
@@ -426,7 +465,7 @@ pub(crate) async fn file_search(
             window.start_dragging().map_err(|_| "file-search:window")?;
         }
         "query" if [BAR, RESULTS].contains(&label) => {
-            ensure_query_surface(&state,label)?;
+            ensure_query_surface(&state, label)?;
             let mut s = lock(&state.inner);
             let mut query =
                 serde_json::from_value::<query::Query>(s.query.clone()).unwrap_or_default();
@@ -466,25 +505,37 @@ pub(crate) async fn file_search(
     }
     Ok(snapshot(&state))
 }
-fn ensure_query_surface(state: &FileSearchState,label: &str) -> Result<(),String> {
-    let inner=lock(&state.inner);
-    let permitted=if label=="main" {!inner.preferences.enabled} else {
+fn ensure_query_surface(state: &FileSearchState, label: &str) -> Result<(), String> {
+    let inner = lock(&state.inner);
+    let permitted = if label == "main" {
+        !inner.preferences.enabled
+    } else {
         inner.preferences.enabled && inner.expanded && !inner.hidden && !inner.suspended
     };
-    if permitted {Ok(())} else {Err("file-search:cancelled".into())}
+    if permitted {
+        Ok(())
+    } else {
+        Err("file-search:cancelled".into())
+    }
 }
 #[cfg(test)]
 mod surface_tests {
     use super::*;
     #[test]
     fn query_surfaces_are_mutually_exclusive_even_when_capsule_is_collapsed() {
-        let state=FileSearchState::default();
-        assert!(ensure_query_surface(&state,"main").is_ok());assert!(ensure_query_surface(&state,RESULTS).is_err());
-        lock(&state.inner).preferences.enabled=true;
-        assert!(ensure_query_surface(&state,"main").is_err());assert!(ensure_query_surface(&state,RESULTS).is_err());
-        lock(&state.inner).expanded=true;
-        assert!(ensure_query_surface(&state,RESULTS).is_ok());assert!(ensure_query_surface(&state,"main").is_err());
-        lock(&state.inner).hidden=true;assert!(ensure_query_surface(&state,RESULTS).is_err());assert!(ensure_query_surface(&state,"main").is_err());
-        lock(&state.inner).preferences.enabled=false;assert!(ensure_query_surface(&state,"main").is_ok());
+        let state = FileSearchState::default();
+        assert!(ensure_query_surface(&state, "main").is_ok());
+        assert!(ensure_query_surface(&state, RESULTS).is_err());
+        lock(&state.inner).preferences.enabled = true;
+        assert!(ensure_query_surface(&state, "main").is_err());
+        assert!(ensure_query_surface(&state, RESULTS).is_err());
+        lock(&state.inner).expanded = true;
+        assert!(ensure_query_surface(&state, RESULTS).is_ok());
+        assert!(ensure_query_surface(&state, "main").is_err());
+        lock(&state.inner).hidden = true;
+        assert!(ensure_query_surface(&state, RESULTS).is_err());
+        assert!(ensure_query_surface(&state, "main").is_err());
+        lock(&state.inner).preferences.enabled = false;
+        assert!(ensure_query_surface(&state, "main").is_ok());
     }
 }

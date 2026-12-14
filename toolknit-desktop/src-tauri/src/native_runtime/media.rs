@@ -10,11 +10,14 @@ pub(crate) const MEDIA_DEPENDENCY: &str = "TK-MEDIA-007";
 
 pub(crate) fn log_ffmpeg_exit(stage: &'static str, code: Option<i32>, incident: Option<&str>) {
     let incident = incident.filter(|id| {
-        let Some(uuid) = id.strip_prefix("tk-") else { return false };
-        uuid.len() == 36 && uuid.bytes().enumerate().all(|(index, byte)| match index {
-            8 | 13 | 18 | 23 => byte == b'-',
-            _ => byte.is_ascii_hexdigit(),
-        })
+        let Some(uuid) = id.strip_prefix("tk-") else {
+            return false;
+        };
+        uuid.len() == 36
+            && uuid.bytes().enumerate().all(|(index, byte)| match index {
+                8 | 13 | 18 | 23 => byte == b'-',
+                _ => byte.is_ascii_hexdigit(),
+            })
     });
     if let Some(incident) = incident {
         log::warn!(target: "toolknit::media", "error_id={MEDIA_EXIT} stage={stage} reason=process-exit exit_code={code:?} incident={incident}");
@@ -31,7 +34,10 @@ pub(crate) struct MediaConvertError {
 
 impl MediaConvertError {
     pub(crate) fn new(code: &'static str, message: impl Into<String>) -> Self {
-        Self { code, message: message.into() }
+        Self {
+            code,
+            message: message.into(),
+        }
     }
 }
 
@@ -43,12 +49,18 @@ pub(crate) fn validate_media_convert_output(
         log::warn!(target: "toolknit::media",
             "error_id={MEDIA_OUTPUT} stage={stage} reason=io io_kind={:?} os_code={:?}",
             error.kind(), error.raw_os_error());
-        MediaConvertError::new(MEDIA_OUTPUT, "FFmpeg did not produce a readable output file.")
+        MediaConvertError::new(
+            MEDIA_OUTPUT,
+            "FFmpeg did not produce a readable output file.",
+        )
     })?;
     if !metadata.is_file() || metadata.len() == 0 {
         log::warn!(target: "toolknit::media",
             "error_id={MEDIA_OUTPUT} stage={stage} reason=missing-or-empty-output");
-        return Err(MediaConvertError::new(MEDIA_OUTPUT, "FFmpeg did not produce a usable output file."));
+        return Err(MediaConvertError::new(
+            MEDIA_OUTPUT,
+            "FFmpeg did not produce a usable output file.",
+        ));
     }
     Ok(())
 }

@@ -43,13 +43,22 @@ impl Request {
             {
                 Ok(())
             }
-            Self::Scan { drive, roots, policy } | Self::Journal { drive, roots, policy, .. }
-                if drive.len() == 1
-                    && drive.as_bytes()[0].is_ascii_uppercase()
-                    && !roots.is_empty()
-                    && roots.len() <= 32
-                    && roots.iter().all(|r| r.len() <= 90000)
-                    && roots.iter().map(String::len).sum::<usize>() <= 256 * 1024 =>
+            Self::Scan {
+                drive,
+                roots,
+                policy,
+            }
+            | Self::Journal {
+                drive,
+                roots,
+                policy,
+                ..
+            } if drive.len() == 1
+                && drive.as_bytes()[0].is_ascii_uppercase()
+                && !roots.is_empty()
+                && roots.len() <= 32
+                && roots.iter().all(|r| r.len() <= 90000)
+                && roots.iter().map(String::len).sum::<usize>() <= 256 * 1024 =>
             {
                 super::scope_policy::Policy::from_spec(policy.clone()).map(|_| ())
             }
@@ -156,7 +165,8 @@ mod tests {
         for drive in ["C:", "/", "\\\\server", "a"] {
             assert!(Request::Scan {
                 drive: drive.into(),
-                roots: vec!["AA==".into()], policy: None,
+                roots: vec!["AA==".into()],
+                policy: None,
             }
             .validate()
             .is_err());

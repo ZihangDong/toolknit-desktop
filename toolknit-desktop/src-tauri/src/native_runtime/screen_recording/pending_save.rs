@@ -59,8 +59,11 @@ pub(super) fn remember(
         operation_id: trace::current(),
         fingerprint: Some(fingerprint.to_vec()),
     };
-    if !metadata.is_file() || job.bytes == 0 || !job.valid_paths(&id)
-        || history::open_verified(&job.source, &job.fingerprint()?).is_err() {
+    if !metadata.is_file()
+        || job.bytes == 0
+        || !job.valid_paths(&id)
+        || history::open_verified(&job.source, &job.fingerprint()?).is_err()
+    {
         return Err("recoveryFailed");
     }
     job.write(&media::root()?, &id)
@@ -94,7 +97,8 @@ pub(super) fn clear(id: &str) -> Result<(), &'static str> {
 
 impl PendingSave {
     fn fingerprint(&self) -> Result<history::Fingerprint, &'static str> {
-        self.fingerprint.as_deref()
+        self.fingerprint
+            .as_deref()
             .and_then(|value| value.try_into().ok())
             .ok_or("recoverySourceUnavailable")
     }
@@ -154,7 +158,10 @@ impl PendingSave {
             self.source.symlink_metadata(),
             self.source.parent(),
             self.operation_id.as_deref(),
-        )? else { return Ok(false); };
+        )?
+        else {
+            return Ok(false);
+        };
         if !metadata.is_file() || metadata.len() == 0 || metadata.len() != self.bytes {
             return Ok(false);
         }
@@ -178,7 +185,10 @@ impl PendingSave {
         })
     }
 
-    pub(super) fn save(&self, destination: Option<&str>) -> Result<windows_capture::PublishedRecording, &'static str> {
+    pub(super) fn save(
+        &self,
+        destination: Option<&str>,
+    ) -> Result<windows_capture::PublishedRecording, &'static str> {
         if !self.source_exists()? {
             return Err("recoveryUnavailable");
         }
@@ -190,12 +200,20 @@ impl PendingSave {
     }
 }
 
-pub(super) fn save_copy(source: &Path, fingerprint: &history::Fingerprint, destination: &str) -> Result<windows_capture::PublishedRecording, &'static str> {
+pub(super) fn save_copy(
+    source: &Path,
+    fingerprint: &history::Fingerprint,
+    destination: &str,
+) -> Result<windows_capture::PublishedRecording, &'static str> {
     let file = history::open_verified(source, fingerprint)?;
     save_open_copy(source, file, destination)
 }
 
-fn save_open_copy(source: &Path, file: File, destination: &str) -> Result<windows_capture::PublishedRecording, &'static str> {
+fn save_open_copy(
+    source: &Path,
+    file: File,
+    destination: &str,
+) -> Result<windows_capture::PublishedRecording, &'static str> {
     let target = windows_capture::destination(destination)?;
     if !same_extension(source, &target) {
         return Err("invalidVideoOutput");
@@ -263,7 +281,14 @@ mod tests {
         let (source, warning) = temp.publish(target.clone());
         assert_eq!(warning, Some("savedTemporary"));
         trace::worker(Some(OPERATION.to_owned()), || {
-            remember(&source, &target, 2700, &[600, 1800], history::fingerprint(&source).unwrap()).unwrap();
+            remember(
+                &source,
+                &target,
+                2700,
+                &[600, 1800],
+                history::fingerprint(&source).unwrap(),
+            )
+            .unwrap();
         });
     }
 
@@ -300,9 +325,20 @@ mod tests {
         fs::remove_file(&job.source).unwrap();
         fs::write(&job.source, b"different recording").unwrap();
         let replaced_destination = root.join("alternate").join("replaced.mp4");
-        assert_eq!(job.save(replaced_destination.to_str()).unwrap_err(), "recoverySourceUnavailable");
+        assert_eq!(
+            job.save(replaced_destination.to_str()).unwrap_err(),
+            "recoverySourceUnavailable"
+        );
         assert!(!replaced_destination.exists());
-        assert_eq!(save_copy(&job.source, &job.fingerprint().unwrap(), root.join("alternate").join("retry.mp4").to_str().unwrap()).unwrap_err(), "recoverySourceUnavailable");
+        assert_eq!(
+            save_copy(
+                &job.source,
+                &job.fingerprint().unwrap(),
+                root.join("alternate").join("retry.mp4").to_str().unwrap()
+            )
+            .unwrap_err(),
+            "recoverySourceUnavailable"
+        );
         assert!(!root.join("alternate").join("retry.mp4").exists());
         assert_eq!(media::recoveries().unwrap().len(), 1);
         fs::remove_file(&job.source).unwrap();

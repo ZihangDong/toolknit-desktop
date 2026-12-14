@@ -2,8 +2,8 @@ import { tauriCorePromise } from './platform/tauri-runtime.js';
 import { safeStorage } from './platform/safe-storage.js';
 
 const localeLoaders = {
-  en: () => import('./locales/en.json', { with: { type: 'json' } }),
-  zh: () => import('./locales/zh.json', { with: { type: 'json' } })
+  en: () => import('./locales/en.json'),
+  zh: () => import('./locales/zh.json')
 };
 const locales = {};
 const pendingLocales = {};

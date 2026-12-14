@@ -779,7 +779,9 @@ pub(super) async fn download_transcription_model(
         if actual_hash != model.sha256 {
             let _ = std::fs::remove_file(&partial);
             last_error = Some("dependency-download:verify".to_string());
-            if checksum_retries.insert(candidate) { retry = Some((candidate, url)); }
+            if checksum_retries.insert(candidate) {
+                retry = Some((candidate, url));
+            }
             continue;
         }
         if CANCEL_MODEL_DOWNLOAD.load(Ordering::SeqCst) {

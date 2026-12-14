@@ -30,14 +30,14 @@ pub(super) mod storage {
     include!("core/storage.rs");
 }
 pub(super) use storage::*;
+#[path = "core/capture_diagnostics.rs"]
+pub(super) mod capture_diagnostics;
 #[path = "core/developer.rs"]
 pub(super) mod developer;
 #[path = "core/incidents.rs"]
 pub(super) mod incidents;
 #[path = "core/native_log.rs"]
 pub(super) mod native_log;
-#[path = "core/capture_diagnostics.rs"]
-pub(super) mod capture_diagnostics;
 pub(super) mod background {
     use super::*;
     include!("core/background.rs");

@@ -62,7 +62,10 @@ fn native_shortcut_registration_and_folder_worker() {
             tauri::async_runtime::spawn(async move {
                 let result = exercise(&app).await;
                 shutdown(&app);
-                let _ = super::super::shortcuts::on_main_thread(&app, |app| super::super::shortcuts::set_enabled(app, false)).await;
+                let _ = super::super::shortcuts::on_main_thread(&app, |app| {
+                    super::super::shortcuts::set_enabled(app, false)
+                })
+                .await;
                 let _ = launcher::dispatch(&app, json!({"action":"save","shortcut":null}));
                 if let Ok(folder) = app_folder(&app) {
                     let _ = std::fs::remove_dir_all(folder);
@@ -86,20 +89,28 @@ async fn exercise(app: &tauri::AppHandle) -> Result<(), String> {
     let settings_dir = app_folder(app)?.join("isolated-settings");
     std::fs::create_dir_all(&settings_dir).map_err(|error| error.to_string())?;
     super::super::core_runtime::TEST_TOOLKNIT_APP_DATA_DIR
-        .set(settings_dir.clone()).map_err(|_| "Isolated settings directory already set")?;
+        .set(settings_dir.clone())
+        .map_err(|_| "Isolated settings directory already set")?;
     let screenshot = "Ctrl+Alt+Shift+F7";
     let picker = "Ctrl+Alt+Shift+F8";
-    std::fs::write(settings_dir.join("quick-screenshot.json"), json!({"shortcut":screenshot,"history":false}).to_string())
-        .map_err(|error| error.to_string())?;
-    std::fs::write(settings_dir.join("screen-picker-shortcut.json"), json!({"shortcut":picker}).to_string())
-        .map_err(|error| error.to_string())?;
+    std::fs::write(
+        settings_dir.join("quick-screenshot.json"),
+        json!({"shortcut":screenshot,"history":false}).to_string(),
+    )
+    .map_err(|error| error.to_string())?;
+    std::fs::write(
+        settings_dir.join("screen-picker-shortcut.json"),
+        json!({"shortcut":picker}).to_string(),
+    )
+    .map_err(|error| error.to_string())?;
     let occupied = "Ctrl+Alt+Shift+F10";
     let recording_pause = "Ctrl+Alt+Shift+F19";
     let recording_stop = "Ctrl+Alt+Shift+F20";
     std::fs::write(
         settings_dir.join("screen-recording-hotkeys.json"),
         json!({"pause": recording_pause, "stop": recording_stop, "mark": null}).to_string(),
-    ).map_err(|error| error.to_string())?;
+    )
+    .map_err(|error| error.to_string())?;
     let modifiers = MOD_CONTROL | MOD_ALT | MOD_SHIFT;
     unsafe { RegisterHotKey(HWND(0), 42, modifiers, u32::from(VK_F10.0)) }
         .map_err(|error| error.to_string())?;
@@ -129,7 +140,13 @@ async fn exercise(app: &tauri::AppHandle) -> Result<(), String> {
         super::super::quick_screenshot::initialize(app);
         super::super::core_runtime::initialize_screen_picker_shortcut(app);
         super::super::screen_recording::hotkeys::initialize(app);
-        let keys = [occupied, screenshot, picker, recording_pause, recording_stop];
+        let keys = [
+            occupied,
+            screenshot,
+            picker,
+            recording_pause,
+            recording_stop,
+        ];
         let system = app.global_shortcut();
         if !keys.iter().all(|key| system.is_registered(*key)) {
             return Err("Expected all five global shortcuts to register".into());
@@ -163,7 +180,8 @@ async fn exercise(app: &tauri::AppHandle) -> Result<(), String> {
             return Err("Re-enabling global scope did not restore the saved key".into());
         }
         Ok(())
-    }).await?;
+    })
+    .await?;
     println!("Global switch released all five Windows shortcuts and restored the saved bindings.");
     let status = launcher::dispatch(
         app,

@@ -84,7 +84,9 @@ fn libreoffice_install_restores_previous_on_publish_failure() {
     let destination = fixture.runtime("current");
     std::fs::write(destination.join("original"), b"keep").unwrap();
     let result = publish_validated_runtime(&fixture.0.join("missing"), &destination, || false);
-    assert!(result.unwrap_err().starts_with("libreoffice-runtime:publish:"));
+    assert!(result
+        .unwrap_err()
+        .starts_with("libreoffice-runtime:publish:"));
     assert!(destination.join("original").is_file());
 }
 
@@ -93,7 +95,9 @@ fn libreoffice_install_rejects_zip_path_traversal_and_preserves_runtime() {
     let fixture = Fixture::new();
     let archive = fixture.0.join("invalid.zip");
     let mut writer = zip::ZipWriter::new(std::fs::File::create(&archive).unwrap());
-    writer.start_file("../escape.txt", zip::write::SimpleFileOptions::default()).unwrap();
+    writer
+        .start_file("../escape.txt", zip::write::SimpleFileOptions::default())
+        .unwrap();
     writer.write_all(b"escape").unwrap();
     writer.finish().unwrap();
     let destination = fixture.runtime("current");
@@ -111,8 +115,12 @@ fn libreoffice_install_rejects_zip_path_traversal_and_preserves_runtime() {
 #[ignore = "requires the published ZIP via TOOLKNIT_OFFICE_INSTALL_TEST_ZIP"]
 fn libreoffice_install_cloud_zip_converts_to_pdf() {
     let fixture = Fixture::new();
-    let archive = std::path::PathBuf::from(std::env::var_os("TOOLKNIT_OFFICE_INSTALL_TEST_ZIP").unwrap());
-    assert_eq!(std::fs::metadata(&archive).unwrap().len(), LIBREOFFICE_ARCHIVE_BYTES);
+    let archive =
+        std::path::PathBuf::from(std::env::var_os("TOOLKNIT_OFFICE_INSTALL_TEST_ZIP").unwrap());
+    assert_eq!(
+        std::fs::metadata(&archive).unwrap().len(),
+        LIBREOFFICE_ARCHIVE_BYTES
+    );
     assert_eq!(sha256_file(&archive).unwrap(), LIBREOFFICE_ARCHIVE_SHA256);
     let destination = fixture.0.join("office");
     let mut progress = Vec::new();
@@ -120,7 +128,9 @@ fn libreoffice_install_cloud_zip_converts_to_pdf() {
         progress.push((phase.to_string(), value))
     })
     .unwrap();
-    assert!(progress.iter().any(|(phase, value)| phase == "installing" && value.extracted_files > 0));
+    assert!(progress
+        .iter()
+        .any(|(phase, value)| phase == "installing" && value.extracted_files > 0));
     assert_eq!(progress.last().unwrap().0, "verifying");
     assert!(progress.last().unwrap().1.extracted_files > 1000);
     assert_eq!(std::fs::read_dir(&fixture.0).unwrap().count(), 1);
@@ -137,5 +147,7 @@ fn libreoffice_install_cloud_zip_converts_to_pdf() {
         .output()
         .unwrap();
     assert!(output.status.success(), "soffice output: {output:?}");
-    assert!(std::fs::read(fixture.0.join("conversion.pdf")).unwrap().starts_with(b"%PDF-"));
+    assert!(std::fs::read(fixture.0.join("conversion.pdf"))
+        .unwrap()
+        .starts_with(b"%PDF-"));
 }

@@ -12,7 +12,9 @@ use tauri_plugin_dialog::{DialogExt, MessageDialogButtons, MessageDialogResult};
 use windows::{
     core::{w, PWSTR},
     Win32::{
-        Foundation::{CloseHandle, BOOL, HANDLE, HWND, LPARAM, LRESULT, WAIT_OBJECT_0, WPARAM},
+        Foundation::{
+            CloseHandle, BOOL, HANDLE, HWND, LPARAM, LRESULT, WAIT_OBJECT_0, WAIT_TIMEOUT, WPARAM,
+        },
         System::Threading::{
             OpenProcess, QueryFullProcessImageNameW, WaitForSingleObject, PROCESS_NAME_WIN32,
             PROCESS_QUERY_LIMITED_INFORMATION, PROCESS_SYNCHRONIZE,
@@ -62,6 +64,18 @@ struct Probe {
     blocked: bool,
 }
 
+fn comparable_path(path: PathBuf) -> PathBuf {
+    let text = path.to_string_lossy();
+    let Some(path_without_prefix) = text.strip_prefix(r"\\?\") else {
+        return path;
+    };
+    if path_without_prefix.as_bytes().get(1) == Some(&b':') {
+        PathBuf::from(path_without_prefix)
+    } else {
+        path
+    }
+}
+
 unsafe extern "system" fn find_window(hwnd: HWND, context: LPARAM) -> BOOL {
     let probe = &mut *(context.0 as *mut Probe);
     let mut pid = 0;
@@ -90,7 +104,8 @@ unsafe extern "system" fn find_window(hwnd: HWND, context: LPARAM) -> BOOL {
         return BOOL(1);
     }
     let candidate = PathBuf::from(std::ffi::OsString::from_wide(&path[..len as usize]));
-    if candidate.canonicalize().as_ref().ok() != Some(&probe.exe) {
+    let candidate = comparable_path(candidate.canonicalize().unwrap_or(candidate));
+    if candidate != comparable_path(probe.exe.clone()) {
         return BOOL(1);
     }
     let mut response = 0;
@@ -152,9 +167,6 @@ fn prepare(mode: usize) -> Option<u32> {
         let mut responsive_at = Instant::now();
         let mut previous_status = 0;
         loop {
-            if unsafe { WaitForSingleObject(process.0, 250) } == WAIT_OBJECT_0 {
-                break;
-            }
             let mut status = 0;
             unsafe {
                 let mut owner = 0;
@@ -178,6 +190,16 @@ fn prepare(mode: usize) -> Option<u32> {
             if status == CANCELLED as usize || status == BLOCKED as usize {
                 return Some(status as u32);
             }
+            if status == EXITING as usize {
+                match unsafe { WaitForSingleObject(process.0, 15_000) } {
+                    WAIT_OBJECT_0 => break,
+                    WAIT_TIMEOUT => return Some(BLOCKED),
+                    _ => return Some(BLOCKED),
+                }
+            }
+            if status == 0 && unsafe { WaitForSingleObject(process.0, 0) } == WAIT_OBJECT_0 {
+                break;
+            }
             if responsive_at.elapsed() > Duration::from_secs(15) {
                 unsafe {
                     let mut owner = 0;
@@ -197,6 +219,7 @@ fn prepare(mode: usize) -> Option<u32> {
                 return Some(BLOCKED);
             }
             previous_status = status;
+            std::thread::sleep(Duration::from_millis(50));
         }
     }
     Some(0)
@@ -404,4 +427,24 @@ pub(super) fn tray_quit_failed() {
 fn finish(result: u32) {
     RESULT.store(result, Ordering::Release);
     REQUESTED.store(false, Ordering::Release);
+}
+
+#[cfg(test)]
+mod tests {
+    use super::comparable_path;
+    use std::path::PathBuf;
+
+    #[test]
+    fn comparable_path_matches_extended_and_dos_drive_forms() {
+        assert_eq!(
+            comparable_path(PathBuf::from(r"\\?\D:\ToolKnit\app.exe")),
+            comparable_path(PathBuf::from(r"D:\ToolKnit\app.exe"))
+        );
+    }
+
+    #[test]
+    fn comparable_path_preserves_unc_device_paths() {
+        let path = PathBuf::from(r"\\?\UNC\server\share\ToolKnit\app.exe");
+        assert_eq!(comparable_path(path.clone()), path);
+    }
 }

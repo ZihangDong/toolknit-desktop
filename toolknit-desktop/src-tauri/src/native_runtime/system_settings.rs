@@ -85,12 +85,20 @@ impl Request {
     // stay out of diagnostics.
     fn diagnostic_action(&self) -> &'static str {
         match self {
-            Self::Read => "read", Self::Volume { .. } => "volume", Self::Mute { .. } => "mute",
-            Self::MouseSpeed { .. } => "mouse-speed", Self::Transparency { .. } => "transparency",
-            Self::PowerPlan { .. } => "power-plan", Self::DoubleClick { .. } => "double-click",
-            Self::Wheel { .. } => "wheel", Self::Channel { .. } => "channel", Self::Timeout { .. } => "timeout",
-            Self::StartAwake { .. } => "start-awake", Self::StopAwake => "stop-awake",
-            Self::PreviewDisplay { .. } => "preview-display", Self::FinishDisplay { .. } => "finish-display",
+            Self::Read => "read",
+            Self::Volume { .. } => "volume",
+            Self::Mute { .. } => "mute",
+            Self::MouseSpeed { .. } => "mouse-speed",
+            Self::Transparency { .. } => "transparency",
+            Self::PowerPlan { .. } => "power-plan",
+            Self::DoubleClick { .. } => "double-click",
+            Self::Wheel { .. } => "wheel",
+            Self::Channel { .. } => "channel",
+            Self::Timeout { .. } => "timeout",
+            Self::StartAwake { .. } => "start-awake",
+            Self::StopAwake => "stop-awake",
+            Self::PreviewDisplay { .. } => "preview-display",
+            Self::FinishDisplay { .. } => "finish-display",
         }
     }
 }
@@ -392,7 +400,8 @@ mod windows_impl {
                 audio(|endpoint| unsafe { endpoint.SetMute(value, ptr::null()) })
                     .map_err(|error| write_error("system-mute", error))?
             }
-            Request::MouseSpeed { value } => write_mouse_speed(value).map_err(|error| write_error("system-mouse-speed", error))?,
+            Request::MouseSpeed { value } => write_mouse_speed(value)
+                .map_err(|error| write_error("system-mouse-speed", error))?,
             Request::Transparency { value } => transparency::write(value)?,
             Request::PowerPlan { value } => write_power(&value)?,
             Request::DoubleClick { value } if (1..=5000).contains(&value) => unsafe {

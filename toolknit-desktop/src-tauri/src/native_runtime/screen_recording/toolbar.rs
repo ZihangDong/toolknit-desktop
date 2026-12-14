@@ -207,22 +207,19 @@ fn create_toolbar(app: &AppHandle, owner: &Arc<AtomicBool>) -> Result<bool, Stri
         .app_config_dir()
         .map_err(|error| error.to_string())?
         .join("recording-toolbar-webview");
-    let builder = WebviewWindowBuilder::new(
-        app,
-        LABEL,
-        WebviewUrl::App("recording-toolbar.html".into()),
-    )
-    .title("ToolKnit Recording Toolbar")
-    .data_directory(directory)
-    .inner_size(WIDTH, HEIGHT)
-    .always_on_top(true)
-    .decorations(false)
-    .transparent(true)
-    .resizable(false)
-    .skip_taskbar(true)
-    .shadow(false)
-    .visible(false)
-    .focused(false);
+    let builder =
+        WebviewWindowBuilder::new(app, LABEL, WebviewUrl::App("recording-toolbar.html".into()))
+            .title("ToolKnit Recording Toolbar")
+            .data_directory(directory)
+            .inner_size(WIDTH, HEIGHT)
+            .always_on_top(true)
+            .decorations(false)
+            .transparent(true)
+            .resizable(false)
+            .skip_taskbar(true)
+            .shadow(false)
+            .visible(false)
+            .focused(false);
     let window = crate::platform::auxiliary_windows::match_shared_webview_profile(app, builder)
         .build()
         .map_err(|error| error.to_string())?;
@@ -257,10 +254,16 @@ pub(super) fn watch(
             {
                 let state = app.state::<RecordingState>();
                 let recording = state.lock();
-                if recording.phase == Phase::Recording && recording.stop.as_ref()
-                    .is_some_and(|current| Arc::ptr_eq(current, &stop)) {
+                if recording.phase == Phase::Recording
+                    && recording
+                        .stop
+                        .as_ref()
+                        .is_some_and(|current| Arc::ptr_eq(current, &stop))
+                {
                     let elapsed = recording.timeline.lock().elapsed(std::time::Instant::now());
-                    recording.timeline.update_video_health(elapsed.as_millis() as u64);
+                    recording
+                        .timeline
+                        .update_video_health(elapsed.as_millis() as u64);
                 }
             }
             let owner = stop.clone();
@@ -289,7 +292,13 @@ pub(super) fn watch(
                             .swap(false, Ordering::AcqRel);
                         if let Err(error) = show(app, &toolbar, center, reveal, include_toolbar) {
                             if !position_reported.swap(true, Ordering::AcqRel) {
-                                super::trace::worker(operation_id, || super::diagnostics::warn("TK-REC-005", "toolbar-position", error));
+                                super::trace::worker(operation_id, || {
+                                    super::diagnostics::warn(
+                                        "TK-REC-005",
+                                        "toolbar-position",
+                                        error,
+                                    )
+                                });
                             }
                         } else {
                             position_reported.store(false, Ordering::Release);
@@ -307,26 +316,49 @@ pub(super) fn watch(
                 Ok((_, true)) => break,
                 Ok((true, false)) if app.get_webview_window(LABEL).is_none() => {
                     let now = std::time::Instant::now();
-                    if app.state::<ToolbarState>().reveal_requested.swap(false, Ordering::AcqRel) {
+                    if app
+                        .state::<ToolbarState>()
+                        .reveal_requested
+                        .swap(false, Ordering::AcqRel)
+                    {
                         create_failures = 0;
                         next_attempt = now;
                     }
                     if create_failures < MAX_CREATE_ATTEMPTS && now >= next_attempt {
                         let owner = stop.clone();
-                        match shortcuts::on_main_thread(&app, move |app| create_toolbar(app, &owner)).await {
+                        match shortcuts::on_main_thread(&app, move |app| {
+                            create_toolbar(app, &owner)
+                        })
+                        .await
+                        {
                             Ok(true) => {
-                                let stage = if create_failures == 0 { "toolbar-create" } else { "toolbar-create-retry" };
+                                let stage = if create_failures == 0 {
+                                    "toolbar-create"
+                                } else {
+                                    "toolbar-create-retry"
+                                };
                                 super::trace::stage("recording", stage, "ok");
                                 create_failures = 0;
                             }
                             Ok(false) => {}
                             Err(error) => {
                                 create_failures += 1;
-                                next_attempt = std::time::Instant::now() + Duration::from_millis(400 * u64::from(create_failures));
+                                next_attempt = std::time::Instant::now()
+                                    + Duration::from_millis(400 * u64::from(create_failures));
                                 if create_failures < MAX_CREATE_ATTEMPTS {
-                                    super::diagnostics::warn_nonblocking("TK-REC-005", "toolbar-create", "toolbarCreateRetry", error);
+                                    super::diagnostics::warn_nonblocking(
+                                        "TK-REC-005",
+                                        "toolbar-create",
+                                        "toolbarCreateRetry",
+                                        error,
+                                    );
                                 } else {
-                                    super::diagnostics::warn_code("TK-REC-005", "toolbar-create", "toolbarCreateFailed", error);
+                                    super::diagnostics::warn_code(
+                                        "TK-REC-005",
+                                        "toolbar-create",
+                                        "toolbarCreateFailed",
+                                        error,
+                                    );
                                 }
                             }
                         }

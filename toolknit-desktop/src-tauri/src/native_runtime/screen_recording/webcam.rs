@@ -34,11 +34,13 @@ impl Camera {
         let stop = camera.stop.clone();
         let (ready, first) = mpsc::sync_channel(1);
         let operation_id = super::trace::current();
-        std::thread::spawn(move || super::trace::worker(operation_id, || {
-            if let Err(error) = read_camera(&stop, &latest, &ready) {
-                super::diagnostics::warn("TK-REC-008", "camera-read", error);
-            }
-        }));
+        std::thread::spawn(move || {
+            super::trace::worker(operation_id, || {
+                if let Err(error) = read_camera(&stop, &latest, &ready) {
+                    super::diagnostics::warn("TK-REC-008", "camera-read", error);
+                }
+            })
+        });
         first
             .recv_timeout(Duration::from_secs(5))
             .map_err(|error| {

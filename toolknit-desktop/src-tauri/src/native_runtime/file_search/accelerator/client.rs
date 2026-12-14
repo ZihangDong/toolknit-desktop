@@ -26,7 +26,9 @@ pub(crate) enum Change {
     Directory(PathBuf),
 }
 impl Client {
-    pub(crate) fn set_policy(&mut self, policy: Option<super::super::scope_policy::Spec>) { self.policy = policy; }
+    pub(crate) fn set_policy(&mut self, policy: Option<super::super::scope_policy::Spec>) {
+        self.policy = policy;
+    }
     pub fn connect(cancel: Arc<AtomicBool>) -> Result<Self, String> {
         let sid = identity::current_sid()?;
         install::start(&sid)?;

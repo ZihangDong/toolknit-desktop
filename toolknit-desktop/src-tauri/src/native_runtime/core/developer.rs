@@ -350,7 +350,11 @@ pub(crate) async fn run_desktop_diagnostics(
                     Ok(rows) => report.recent_failures = rows,
                     Err(_) => report.failure_log_state = "unavailable",
                 }
-                let known: Vec<String> = report.recent_failures.iter().map(|row| row.incident_id.clone()).collect();
+                let known: Vec<String> = report
+                    .recent_failures
+                    .iter()
+                    .map(|row| row.incident_id.clone())
+                    .collect();
                 match super::native_log::recent(&folder, &known) {
                     Ok(rows) => report.native_failures = rows,
                     Err(_) => report.failure_log_state = "unavailable",
@@ -360,8 +364,8 @@ pub(crate) async fn run_desktop_diagnostics(
         }
         report
     })
-        .await
-        .map_err(|_| "developer:diagnostics-failed".into())
+    .await
+    .map_err(|_| "developer:diagnostics-failed".into())
 }
 
 #[tauri::command]
@@ -372,9 +376,14 @@ pub(crate) async fn desktop_incident_report(
     if window.label() != "main" || !super::incidents::lookup_id(&incident_id) {
         return Err("developer:invalid-incident");
     }
-    let folder = window.app_handle().path().app_log_dir().map_err(|_| "developer:log-location")?;
+    let folder = window
+        .app_handle()
+        .path()
+        .app_log_dir()
+        .map_err(|_| "developer:log-location")?;
     tauri::async_runtime::spawn_blocking(move || incident_report(&folder, incident_id))
-        .await.map_err(|_| "developer:diagnostics-failed")
+        .await
+        .map_err(|_| "developer:diagnostics-failed")
 }
 
 #[derive(serde::Serialize)]
@@ -398,9 +407,14 @@ fn incident_report(folder: &Path, incident_id: String) -> IncidentReport {
         Err(_) => (Vec::new(), true),
     };
     IncidentReport {
-        schema_version: 1, incident_id, app_version: env!("CARGO_PKG_VERSION"),
-        platform: std::env::consts::OS, architecture: std::env::consts::ARCH,
-        record, native_entries, partial: structured_partial || native_partial,
+        schema_version: 1,
+        incident_id,
+        app_version: env!("CARGO_PKG_VERSION"),
+        platform: std::env::consts::OS,
+        architecture: std::env::consts::ARCH,
+        record,
+        native_entries,
+        partial: structured_partial || native_partial,
     }
 }
 
@@ -446,7 +460,10 @@ mod tests {
         newer["atMs"] = 2000.into();
         let current = folder.join("incidents.jsonl");
         std::fs::write(&current, format!("{newer}\n").repeat(23)).unwrap();
-        assert!(super::super::incidents::recent(&folder).unwrap().iter().all(|row| row.incident_id != id));
+        assert!(super::super::incidents::recent(&folder)
+            .unwrap()
+            .iter()
+            .all(|row| row.incident_id != id));
         let log = "toolknit-desktop.log.1";
         let prefix = "[2026-12-05][12:14:06][WARN][toolknit]";
         std::fs::write(folder.join(log), format!(
@@ -460,13 +477,25 @@ mod tests {
         assert!(!serialized.contains(other));
         assert!(!report.partial);
         let located = report.record.unwrap();
-        assert_eq!((located.file, located.line, located.duration_ms), ("incidents.previous.jsonl", 2, Some(274)));
+        assert_eq!(
+            (located.file, located.line, located.duration_ms),
+            ("incidents.previous.jsonl", 2, Some(274))
+        );
         assert_eq!(report.native_entries.len(), 1);
-        assert_eq!((report.native_entries[0].file.as_str(), report.native_entries[0].line), (log, 2));
+        assert_eq!(
+            (
+                report.native_entries[0].file.as_str(),
+                report.native_entries[0].line
+            ),
+            (log, 2)
+        );
         assert_eq!(report.native_entries[0].operation_id.as_deref(), Some(op));
 
         std::fs::remove_file(&archived).unwrap();
-        std::fs::File::create(folder.join("toolknit-desktop.log")).unwrap().set_len(3 * 1024 * 1024).unwrap();
+        std::fs::File::create(folder.join("toolknit-desktop.log"))
+            .unwrap()
+            .set_len(3 * 1024 * 1024)
+            .unwrap();
         let fallback = incident_report(&folder, id.into());
         assert!(fallback.record.is_none());
         assert!(fallback.partial);

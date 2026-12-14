@@ -169,7 +169,10 @@ struct WhisperApi {
 
 impl WhisperApi {
     fn load(path: &Path) -> Result<Self, String> {
-        unsafe fn load_library(path: &Path, stage: &'static str) -> Result<libloading::Library, String> {
+        unsafe fn load_library(
+            path: &Path,
+            stage: &'static str,
+        ) -> Result<libloading::Library, String> {
             #[cfg(target_os = "windows")]
             {
                 use libloading::os::windows::{

@@ -334,15 +334,22 @@ mod tests {
             .collect();
         let live = TeleprompterRecognitionState::default();
         let session = start_live_recognition(&live, "auto".into(), "meeting-live").await?;
-        let recognized = transcribe_live_audio(&live, session.clone(), samples.clone(), None).await?;
+        let recognized =
+            transcribe_live_audio(&live, session.clone(), samples.clone(), None).await?;
         if !["meeting", "report", "alice", "friday"]
             .iter()
             .any(|word| recognized.text.to_ascii_lowercase().contains(word))
         {
-            return Err(format!("live auto language did not transcribe: {}", recognized.text));
+            return Err(format!(
+                "live auto language did not transcribe: {}",
+                recognized.text
+            ));
         }
         stop_live_recognition(&live, &session)?;
-        if transcribe_live_audio(&live, session, samples, None).await.is_ok() {
+        if transcribe_live_audio(&live, session, samples, None)
+            .await
+            .is_ok()
+        {
             return Err("closed live session accepted audio".into());
         }
         // Exercise the same allowed output roots as production without changing

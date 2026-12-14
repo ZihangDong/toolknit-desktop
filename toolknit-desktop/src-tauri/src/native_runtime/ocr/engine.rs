@@ -39,8 +39,10 @@ pub(super) struct Engine {
 
 fn log_inference_error(stage: &'static str, code: &str) {
     let cause = match code {
-        "ocr:model-input" => "input-tensor", "ocr:model-output" => "output-tensor",
-        "ocr:model-shape" => "model-shape", "ocr:inference" => "onnx-inference",
+        "ocr:model-input" => "input-tensor",
+        "ocr:model-output" => "output-tensor",
+        "ocr:model-shape" => "model-shape",
+        "ocr:inference" => "onnx-inference",
         _ => "postprocess",
     };
     log::warn!(target: "toolknit::ocr", "error_id=TK-OCR-002 stage={stage} reason={cause}");
@@ -325,10 +327,13 @@ impl Engine {
         let mut characters = 0;
         for found in detections {
             checkpoint(cancel, started)?;
-            if let Some(line) = self.recognize_line(&image, &found, lines.len()).map_err(|error| {
-                log_inference_error("recognizer", &error);
-                error
-            })? {
+            if let Some(line) =
+                self.recognize_line(&image, &found, lines.len())
+                    .map_err(|error| {
+                        log_inference_error("recognizer", &error);
+                        error
+                    })?
+            {
                 characters += line.text.chars().count();
                 if characters > 100000 {
                     return Err("ocr:too-complex".into());

@@ -1,6 +1,9 @@
 use super::office;
 use super::*;
-use std::sync::{atomic::{AtomicU32, Ordering}, Mutex};
+use std::sync::{
+    atomic::{AtomicU32, Ordering},
+    Mutex,
+};
 use tokio::sync::oneshot;
 
 static NEXT_TRAY_QUIT: AtomicU32 = AtomicU32::new(1);
@@ -31,7 +34,9 @@ pub fn run() {
         std::process::exit(code);
     }
     #[cfg(windows)]
-    if let Some(code)=file_search::dispatch_accelerator(){std::process::exit(code);}
+    if let Some(code) = file_search::dispatch_accelerator() {
+        std::process::exit(code);
+    }
     #[cfg(windows)]
     if !super::webview2_startup::check() {
         return;
@@ -52,20 +57,28 @@ pub fn run() {
             Some(tauri::utils::config::AppDirectoriesOverride::Root(root));
     }
     #[cfg(feature = "qa-devtools")]
-    if let Some(directory) = qa_app_data_dir_from_env().expect("invalid QA temporary data directory") {
+    if let Some(directory) =
+        qa_app_data_dir_from_env().expect("invalid QA temporary data directory")
+    {
         // Set this before Builder creates any WebViews or plugins. Both
         // app.path() and Tauri's default WebView profile follow this root.
-        context.config_mut().app.app_directories_override =
-            Some(tauri::utils::config::AppDirectoriesOverride::Root(directory));
+        context.config_mut().app.app_directories_override = Some(
+            tauri::utils::config::AppDirectoriesOverride::Root(directory),
+        );
         let debug_port = std::env::var("TOOLKNIT_QA_DEBUG_PORT").ok().map(|value| {
-            value.parse::<u16>().ok().filter(|port| *port >= 1024)
+            value
+                .parse::<u16>()
+                .ok()
+                .filter(|port| *port >= 1024)
                 .expect("QA debug port must be between 1024 and 65535")
         });
         for window in &mut context.config_mut().app.windows {
             window.data_directory = None;
             if window.label == "main" {
                 if let Some(port) = debug_port {
-                    let args = window.additional_browser_args.get_or_insert_with(String::new);
+                    let args = window
+                        .additional_browser_args
+                        .get_or_insert_with(String::new);
                     args.push_str(&format!(" --remote-debugging-port={port} --remote-debugging-address=127.0.0.1 --enable-precise-memory-info"));
                 }
             }
@@ -483,8 +496,13 @@ pub fn run() {
 }
 
 #[tauri::command]
-fn uninstall_task_choice(window: tauri::WebviewWindow, labels: Vec<String>, quiet: bool,
-    can_stop: bool, reply: tauri::ipc::Channel<String>) {
+fn uninstall_task_choice(
+    window: tauri::WebviewWindow,
+    labels: Vec<String>,
+    quiet: bool,
+    can_stop: bool,
+    reply: tauri::ipc::Channel<String>,
+) {
     #[cfg(windows)]
     super::uninstall::task_choice(window, labels, quiet, can_stop, reply);
     #[cfg(not(windows))]
@@ -504,7 +522,10 @@ fn uninstall_task_status(window: tauri::WebviewWindow) -> (bool, bool, bool) {
     #[cfg(windows)]
     return super::uninstall::task_status(window);
     #[cfg(not(windows))]
-    { let _ = window; (false, false, false) }
+    {
+        let _ = window;
+        (false, false, false)
+    }
 }
 
 fn take_quit_save_request(request_id: u32) -> Option<QuitSaveRequest> {
@@ -550,7 +571,10 @@ pub(super) async fn save_before_quit(
         if pending.is_some() {
             return Err("update:busy");
         }
-        *pending = Some(QuitSaveRequest { id: request_id, reply });
+        *pending = Some(QuitSaveRequest {
+            id: request_id,
+            reply,
+        });
     }
     // IndexedDB belongs to the main webview. Wait for its transaction before exiting.
     let script = format!(

@@ -43,13 +43,32 @@ pub(super) async fn verify(app: &tauri::AppHandle) -> Result<(), String> {
         // Keep an actual main HWND visible, off-screen and without activation.
         // Capturing must preserve it even when native show bypasses the cache.
         windows::on_main(app, move |host| {
-            use ::windows::Win32::{Foundation::HWND, UI::WindowsAndMessaging::{SetWindowPos, SWP_NOACTIVATE, SWP_NOSIZE, SWP_NOZORDER, SWP_SHOWWINDOW}};
-            let main = host.get_webview_window("main").ok_or("capture:missing-main")?;
-            main.set_skip_taskbar(true).map_err(|_| "capture:main-window")?;
-            unsafe { SetWindowPos(HWND(main.hwnd().unwrap().0 as isize), HWND::default(), -30000, -30000, 0, 0,
-                SWP_NOACTIVATE | SWP_NOSIZE | SWP_NOZORDER | SWP_SHOWWINDOW) }.map_err(|_| "capture:main-window")?;
+            use ::windows::Win32::{
+                Foundation::HWND,
+                UI::WindowsAndMessaging::{
+                    SetWindowPos, SWP_NOACTIVATE, SWP_NOSIZE, SWP_NOZORDER, SWP_SHOWWINDOW,
+                },
+            };
+            let main = host
+                .get_webview_window("main")
+                .ok_or("capture:missing-main")?;
+            main.set_skip_taskbar(true)
+                .map_err(|_| "capture:main-window")?;
+            unsafe {
+                SetWindowPos(
+                    HWND(main.hwnd().unwrap().0 as isize),
+                    HWND::default(),
+                    -30000,
+                    -30000,
+                    0,
+                    0,
+                    SWP_NOACTIVATE | SWP_NOSIZE | SWP_NOZORDER | SWP_SHOWWINDOW,
+                )
+            }
+            .map_err(|_| "capture:main-window")?;
             Ok(())
-        }).await?;
+        })
+        .await?;
         windows::set_expanded(app, expanded, false).await?;
         tokio::time::sleep(Duration::from_millis(380)).await;
         visible(app, true, expanded).await?;
@@ -114,7 +133,10 @@ pub(super) async fn verify(app: &tauri::AppHandle) -> Result<(), String> {
     drop(guard);
     settle(app).await?;
     windows::on_main(app, |host| {
-        if [BAR, RESULTS, MENU].iter().any(|label| host.get_webview_window(label).is_some()) {
+        if [BAR, RESULTS, MENU]
+            .iter()
+            .any(|label| host.get_webview_window(label).is_some())
+        {
             return Err("capture:disabled-window-retained".into());
         }
         Ok(())
@@ -138,11 +160,21 @@ pub(super) async fn verify(app: &tauri::AppHandle) -> Result<(), String> {
 
 async fn main_stays_visible(app: &tauri::AppHandle) -> Result<(), String> {
     windows::on_main(app, |host| {
-        use ::windows::Win32::{Foundation::HWND, UI::WindowsAndMessaging::{IsWindowVisible, GetForegroundWindow}};
-        let main = host.get_webview_window("main").ok_or("capture:missing-main")?;
+        use ::windows::Win32::{
+            Foundation::HWND,
+            UI::WindowsAndMessaging::{GetForegroundWindow, IsWindowVisible},
+        };
+        let main = host
+            .get_webview_window("main")
+            .ok_or("capture:missing-main")?;
         let handle = HWND(main.hwnd().unwrap().0 as isize);
-        if !unsafe { IsWindowVisible(handle) }.as_bool() { return Err("capture:main-was-hidden".into()); }
-        if unsafe { GetForegroundWindow() } == handle { return Err("capture:main-stole-focus".into()); }
+        if !unsafe { IsWindowVisible(handle) }.as_bool() {
+            return Err("capture:main-was-hidden".into());
+        }
+        if unsafe { GetForegroundWindow() } == handle {
+            return Err("capture:main-stole-focus".into());
+        }
         Ok(())
-    }).await
+    })
+    .await
 }

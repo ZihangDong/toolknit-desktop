@@ -141,13 +141,17 @@ fn conversion_state() -> std::sync::MutexGuard<'static, ConversionState> {
         active: None,
         generation: 0,
     });
-    STATE.lock().unwrap_or_else(|poisoned| poisoned.into_inner())
+    STATE
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner())
 }
 
 pub(super) fn register_conversion(id: String) -> bool {
     if id.is_empty()
         || id.len() > 128
-        || !id.bytes().all(|b| b.is_ascii_alphanumeric() || matches!(b, b'-' | b'_'))
+        || !id
+            .bytes()
+            .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'-' | b'_'))
     {
         return false;
     }
@@ -156,14 +160,20 @@ pub(super) fn register_conversion(id: String) -> bool {
     state.expire_pending(now);
     if state.pending.len() >= MAX_PENDING_CONVERSIONS
         || state.pending.contains_key(&id)
-        || state.active.as_ref().is_some_and(|active| active.owner == ConversionOwner::Task(id.as_str().into()))
+        || state
+            .active
+            .as_ref()
+            .is_some_and(|active| active.owner == ConversionOwner::Task(id.as_str().into()))
     {
         return false;
     }
-    state.pending.insert(id, PendingConversion {
-        expires_at: now + PENDING_CONVERSION_LIFETIME,
-        cancelled: false,
-    });
+    state.pending.insert(
+        id,
+        PendingConversion {
+            expires_at: now + PENDING_CONVERSION_LIFETIME,
+            cancelled: false,
+        },
+    );
     true
 }
 
@@ -221,10 +231,14 @@ pub(super) fn begin_conversion() -> Result<ConversionGuard, String> {
 }
 
 pub(super) fn begin_task_conversion(task_id: Option<&str>) -> Result<ConversionGuard, String> {
-    begin_owned_conversion(task_id.map_or(ConversionOwner::Internal, |id| ConversionOwner::Task(id.into())))
+    begin_owned_conversion(task_id.map_or(ConversionOwner::Internal, |id| {
+        ConversionOwner::Task(id.into())
+    }))
 }
 
-pub(super) fn begin_owned_conversion(owner: ConversionOwner<'_>) -> Result<ConversionGuard, String> {
+pub(super) fn begin_owned_conversion(
+    owner: ConversionOwner<'_>,
+) -> Result<ConversionGuard, String> {
     let mut state = conversion_state();
     if let ConversionOwner::Task(id) = &owner {
         state.expire_pending(Instant::now());
@@ -284,7 +298,10 @@ pub(super) fn track_conversion_child(pid: Option<u32>) -> Option<ConversionChild
     } else {
         active.children.insert(pid);
     }
-    Some(ConversionChild { generation: active.generation, pid })
+    Some(ConversionChild {
+        generation: active.generation,
+        pid,
+    })
 }
 
 #[cfg(test)]
@@ -312,12 +329,16 @@ mod scoped_conversion_tests {
         ));
         assert!(!cancel_owned_conversion(task("pending")));
         assert!(!CANCEL_FLAG.load(Ordering::SeqCst));
-        assert!(cancel_owned_conversion(ConversionOwner::Word("word".into())));
+        assert!(cancel_owned_conversion(ConversionOwner::Word(
+            "word".into()
+        )));
         assert!(CANCEL_FLAG.load(Ordering::SeqCst));
 
         drop(active);
         let _next = begin_conversion().unwrap();
-        assert!(!cancel_owned_conversion(ConversionOwner::Word("word".into())));
+        assert!(!cancel_owned_conversion(ConversionOwner::Word(
+            "word".into()
+        )));
         assert!(!CANCEL_FLAG.load(Ordering::SeqCst));
     }
 
@@ -350,7 +371,12 @@ mod scoped_conversion_tests {
 
         fn child() -> std::process::Child {
             std::process::Command::new("powershell.exe")
-                .args(["-NoProfile", "-NonInteractive", "-Command", "Start-Sleep -Seconds 10"])
+                .args([
+                    "-NoProfile",
+                    "-NonInteractive",
+                    "-Command",
+                    "Start-Sleep -Seconds 10",
+                ])
                 .creation_flags(0x08000000)
                 .stdin(std::process::Stdio::null())
                 .stdout(std::process::Stdio::null())
@@ -724,11 +750,10 @@ pub(super) fn ffmpeg_download_candidates(
     source: &str,
 ) -> Result<Vec<(&'static str, &'static str)>, String> {
     Ok(match source {
-        "auto" | "auto-china" | "auto-official" | "china" | "official" =>
-            vec![
-                ("7caiyun", dependency_download::FFMPEG_URL),
-                ("hqyx", dependency_download::FFMPEG_MIRROR_URL),
-            ],
+        "auto" | "auto-china" | "auto-official" | "china" | "official" => vec![
+            ("7caiyun", dependency_download::FFMPEG_URL),
+            ("hqyx", dependency_download::FFMPEG_MIRROR_URL),
+        ],
         _ => return Err("Unknown FFmpeg download source".to_string()),
     })
 }
@@ -842,9 +867,11 @@ pub(super) async fn download_ffmpeg_runtime(
     let archive_for_extract = archive.clone();
     let executable = ffmpeg_runtime_path()?;
     // Keep the verified archive if local installation fails.
-    tokio::task::spawn_blocking(move || extract_ffmpeg_executable(&archive_for_extract, &executable))
-        .await
-        .map_err(|error| format!("Cannot install FFmpeg runtime: {}", error))??;
+    tokio::task::spawn_blocking(move || {
+        extract_ffmpeg_executable(&archive_for_extract, &executable)
+    })
+    .await
+    .map_err(|error| format!("Cannot install FFmpeg runtime: {}", error))??;
     let _ = std::fs::remove_file(&archive);
     report(FfmpegDownloadProgress {
         downloaded_bytes: FFMPEG_ARCHIVE_BYTES,
@@ -1086,7 +1113,9 @@ pub(super) fn libreoffice_runtime_cache() -> &'static std::sync::Mutex<LibreOffi
 }
 
 pub(super) fn invalidate_libreoffice_runtime_cache() {
-    let _guard = LIBREOFFICE_DISCOVERY.lock().unwrap_or_else(|e| e.into_inner());
+    let _guard = LIBREOFFICE_DISCOVERY
+        .lock()
+        .unwrap_or_else(|e| e.into_inner());
     LIBREOFFICE_CACHE_GENERATION.fetch_add(1, Ordering::SeqCst);
     if let Ok(mut cache) = libreoffice_runtime_cache().lock() {
         *cache = LibreOfficeRuntimeCache::default();
@@ -1227,7 +1256,9 @@ fn libreoffice_runtime_status() -> Result<LibreOfficeRuntimeStatus, String> {
     let runtime = resolve_libreoffice_runtime();
     let bytes = match runtime.source.as_deref() {
         Some("managed") => cached_or_schedule_libreoffice_size(&libreoffice_runtime_dir()?),
-        Some("managed-legacy") => cached_or_schedule_libreoffice_size(&legacy_libreoffice_runtime_dir()?),
+        Some("managed-legacy") => {
+            cached_or_schedule_libreoffice_size(&legacy_libreoffice_runtime_dir()?)
+        }
         _ => 0,
     };
     Ok(LibreOfficeRuntimeStatus {
@@ -1260,7 +1291,9 @@ pub(super) async fn download_libreoffice_runtime(
     let _guard = begin_libreoffice_download()?;
     invalidate_libreoffice_runtime_cache();
     if !cfg!(target_os = "windows") || !cfg!(target_arch = "x86_64") {
-        return Err("Managed LibreOffice download is currently available on Windows x64 only".into());
+        return Err(
+            "Managed LibreOffice download is currently available on Windows x64 only".into(),
+        );
     }
     let destination = libreoffice_runtime_dir()?;
     let parent = destination
@@ -1421,7 +1454,9 @@ pub(super) async fn download_libreoffice_runtime(
         if actual_hash != LIBREOFFICE_ARCHIVE_SHA256 {
             let _ = std::fs::remove_file(&archive);
             last_error = Some("dependency-download:verify".to_string());
-            if checksum_retries.insert(candidate) { retry = Some((candidate, url)); }
+            if checksum_retries.insert(candidate) {
+                retry = Some((candidate, url));
+            }
             continue;
         }
         if CANCEL_LIBREOFFICE_DOWNLOAD.load(Ordering::SeqCst) {
@@ -1515,14 +1550,20 @@ mod dependency_probe_tests {
     #[test]
     fn legacy_dependency_sources_keep_7caiyun_first() {
         for source in ["auto", "auto-china", "auto-official", "official", "china"] {
-            assert_eq!(ffmpeg_download_candidates(source).unwrap(), vec![
-                ("7caiyun", dependency_download::FFMPEG_URL),
-                ("hqyx", dependency_download::FFMPEG_MIRROR_URL),
-            ]);
-            assert_eq!(libreoffice_download_candidates(source).unwrap(), vec![
-                ("7caiyun", dependency_download::LIBREOFFICE_URL),
-                ("hqyx", dependency_download::LIBREOFFICE_MIRROR_URL),
-            ]);
+            assert_eq!(
+                ffmpeg_download_candidates(source).unwrap(),
+                vec![
+                    ("7caiyun", dependency_download::FFMPEG_URL),
+                    ("hqyx", dependency_download::FFMPEG_MIRROR_URL),
+                ]
+            );
+            assert_eq!(
+                libreoffice_download_candidates(source).unwrap(),
+                vec![
+                    ("7caiyun", dependency_download::LIBREOFFICE_URL),
+                    ("hqyx", dependency_download::LIBREOFFICE_MIRROR_URL),
+                ]
+            );
         }
         assert!(ffmpeg_download_candidates("https://example.invalid").is_err());
         assert!(libreoffice_download_candidates("https://example.invalid").is_err());
@@ -1583,7 +1624,8 @@ mod dependency_probe_tests {
     #[ignore = "Downloads from the public HTTPS FFmpeg mirror"]
     async fn ffmpeg_real_mirror_recovers_after_unavailable_primary() {
         let _guard = begin_ffmpeg_download().unwrap();
-        let root = crate::test_temp_dir().join(format!("toolknit-ffmpeg-mirror-{}", std::process::id()));
+        let root =
+            crate::test_temp_dir().join(format!("toolknit-ffmpeg-mirror-{}", std::process::id()));
         std::fs::create_dir(&root).unwrap();
         let archive = root.join("ffmpeg.gz");
         // The mirror must recover even when an earlier source left an invalid prefix.
@@ -1605,11 +1647,17 @@ mod dependency_probe_tests {
         .await
         .unwrap();
         assert_eq!(initial_offsets.first(), Some(&(1024 * 1024)));
-        assert!(initial_offsets.contains(&0), "the mirror should retry without the invalid prefix");
+        assert!(
+            initial_offsets.contains(&0),
+            "the mirror should retry without the invalid prefix"
+        );
         assert_eq!(sha256_file(&archive).unwrap(), FFMPEG_ARCHIVE_SHA256);
         let executable = root.join("ffmpeg.exe");
         extract_ffmpeg_executable(&archive, &executable).unwrap();
-        let version = probe_ffmpeg_runtime(&executable, "mirror").unwrap().version.unwrap();
+        let version = probe_ffmpeg_runtime(&executable, "mirror")
+            .unwrap()
+            .version
+            .unwrap();
         println!("Public backup fallback, clean retry and executable probe passed: {version}");
         std::fs::remove_dir_all(root).unwrap();
     }

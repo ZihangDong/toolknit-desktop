@@ -8,10 +8,15 @@ use std::{path::PathBuf, sync::Arc, time::Instant};
 #[ignore = "explicit separate-process cache restore memory probe"]
 fn isolated_cache_restore_memory_probe() {
     assert!(!cfg!(debug_assertions), "use --release");
-    let root = std::env::var_os("TOOLKNIT_SEARCH_CACHE_PROBE_ROOT").map(PathBuf::from)
+    let root = std::env::var_os("TOOLKNIT_SEARCH_CACHE_PROBE_ROOT")
+        .map(PathBuf::from)
         .expect("a dedicated synthetic cache directory is required");
     assert!(root.is_absolute());
-    assert!(root.file_name().unwrap().to_string_lossy().starts_with("toolknit-cache-probe-"));
+    assert!(root
+        .file_name()
+        .unwrap()
+        .to_string_lossy()
+        .starts_with("toolknit-cache-probe-"));
     let mode = std::env::var("TOOLKNIT_SEARCH_CACHE_PROBE_MODE").unwrap();
     assert!(["create", "collect", "stream", "cancel"].contains(&mode.as_str()));
     let source = PathBuf::from(r"C:\ToolKnit-Synthetic\cache-probe");
@@ -21,11 +26,22 @@ fn isolated_cache_restore_memory_probe() {
         for start in (0..COUNT).step_by(4096) {
             store.transaction().unwrap();
             for i in start..(start + 4096).min(COUNT) {
-                let parent: Arc<str> = source.join(format!("long-directory-name-{:04}-资料与合同", i % 512))
-                    .to_string_lossy().as_ref().into();
+                let parent: Arc<str> = source
+                    .join(format!("long-directory-name-{:04}-资料与合同", i % 512))
+                    .to_string_lossy()
+                    .as_ref()
+                    .into();
                 let name = format!("合同-{i}.pdf");
-                let mut entry = Entry { id: 0, path: PathBuf::from(parent.as_ref()).join(&name).into(),
-                    name, parent, extension: "pdf".into(), size: Some(i as u64), modified: None, verified: true };
+                let mut entry = Entry {
+                    id: 0,
+                    path: PathBuf::from(parent.as_ref()).join(&name).into(),
+                    name,
+                    parent,
+                    extension: "pdf".into(),
+                    size: Some(i as u64),
+                    modified: None,
+                    verified: true,
+                };
                 store.upsert(&mut entry, 1).unwrap();
             }
             store.commit().unwrap();
@@ -38,21 +54,46 @@ fn isolated_cache_restore_memory_probe() {
     let mut catalog = super::index::Catalog::default();
     if mode == "collect" {
         let rows = store.load(std::slice::from_ref(&source), || false).unwrap();
-        for row in rows { catalog.insert(row); }
+        for row in rows {
+            catalog.insert(row);
+        }
     } else if mode == "stream" {
-        store.visit(std::slice::from_ref(&source), || false, |e| { catalog.insert(e); Ok(()) }).unwrap();
+        store
+            .visit(
+                std::slice::from_ref(&source),
+                || false,
+                |e| {
+                    catalog.insert(e);
+                    Ok(())
+                },
+            )
+            .unwrap();
     } else {
         let consumed = std::cell::Cell::new(0);
-        let outcome = store.visit(std::slice::from_ref(&source), || consumed.get() >= 10_000,
-            |e| { catalog.insert(e); consumed.set(consumed.get() + 1); Ok(()) });
+        let outcome = store.visit(
+            std::slice::from_ref(&source),
+            || consumed.get() >= 10_000,
+            |e| {
+                catalog.insert(e);
+                consumed.set(consumed.get() + 1);
+                Ok(())
+            },
+        );
         assert_eq!(outcome.unwrap_err(), "file-search:cancelled");
         assert_eq!(consumed.get(), 10_000);
-        println!("CACHE_PROBE cancelled_after={} elapsed_ms={}", consumed.get(), start.elapsed().as_millis());
+        println!(
+            "CACHE_PROBE cancelled_after={} elapsed_ms={}",
+            consumed.get(),
+            start.elapsed().as_millis()
+        );
         return;
     }
     assert_eq!(catalog.entries.len(), COUNT);
     assert_eq!(catalog.extensions.get("pdf"), Some(&COUNT));
-    println!("CACHE_PROBE mode={mode} rows={COUNT} elapsed_ms={}", start.elapsed().as_millis());
+    println!(
+        "CACHE_PROBE mode={mode} rows={COUNT} elapsed_ms={}",
+        start.elapsed().as_millis()
+    );
     // A short observation window lets an external sampler capture retained
     // memory as well as the build peak. This binary owns only synthetic data.
     std::thread::sleep(std::time::Duration::from_secs(2));
@@ -90,7 +131,13 @@ fn synthetic_query_and_cache_benchmark() {
             "BENCH entries={count} construct_ms={}",
             started.elapsed().as_millis()
         );
-        let extensions = entries.iter().fold(std::collections::BTreeMap::<String,usize>::new(), |mut map, e| { *map.entry(e.extension.clone()).or_default() += 1; map });
+        let extensions = entries.iter().fold(
+            std::collections::BTreeMap::<String, usize>::new(),
+            |mut map, e| {
+                *map.entry(e.extension.clone()).or_default() += 1;
+                map
+            },
+        );
         for (term, ext, sort) in [
             ("", "", Sort::Relevance),
             ("合同", "", Sort::Relevance),
@@ -107,7 +154,15 @@ fn synthetic_query_and_cache_benchmark() {
             let mut times = Vec::new();
             for _ in 0..20 {
                 let start = Instant::now();
-                let result = query::search_with_metadata(&entries, &query, 50, None, Some(&extensions), || false).unwrap();
+                let result = query::search_with_metadata(
+                    &entries,
+                    &query,
+                    50,
+                    None,
+                    Some(&extensions),
+                    || false,
+                )
+                .unwrap();
                 std::hint::black_box(result);
                 times.push(start.elapsed().as_secs_f64() * 1000.0);
             }
@@ -148,19 +203,47 @@ fn synthetic_query_and_cache_benchmark() {
             "BENCH entries={count} cache_reload_ms={}",
             start.elapsed().as_millis()
         );
-        let mut catalog=super::index::Catalog::default();
-        for row in rows {catalog.insert(row);}
-        println!("BENCH entries={count} cache_collect_then_build_ms={}",start.elapsed().as_millis());
-        drop(catalog);let start=Instant::now();
-        let mut catalog=super::index::Catalog::default();
-        let recovered=store.visit(&[PathBuf::from(parent.as_ref())],||false,|e|{catalog.insert(e);Ok(())}).unwrap();
-        assert_eq!(recovered,count as usize);assert_eq!(catalog.entries.len(),count as usize);
-        println!("BENCH entries={count} cache_stream_build_ms={}",start.elapsed().as_millis());
+        let mut catalog = super::index::Catalog::default();
+        for row in rows {
+            catalog.insert(row);
+        }
+        println!(
+            "BENCH entries={count} cache_collect_then_build_ms={}",
+            start.elapsed().as_millis()
+        );
         drop(catalog);
         let start = Instant::now();
-        let paths = entries.iter().take(2000).map(|e| e.path.clone()).collect::<Vec<_>>();
-        for batch in paths.chunks(256) { store.remove_batch(batch).unwrap(); }
-        println!("BENCH entries={count} delete_2000_ms={}", start.elapsed().as_millis());
+        let mut catalog = super::index::Catalog::default();
+        let recovered = store
+            .visit(
+                &[PathBuf::from(parent.as_ref())],
+                || false,
+                |e| {
+                    catalog.insert(e);
+                    Ok(())
+                },
+            )
+            .unwrap();
+        assert_eq!(recovered, count as usize);
+        assert_eq!(catalog.entries.len(), count as usize);
+        println!(
+            "BENCH entries={count} cache_stream_build_ms={}",
+            start.elapsed().as_millis()
+        );
+        drop(catalog);
+        let start = Instant::now();
+        let paths = entries
+            .iter()
+            .take(2000)
+            .map(|e| e.path.clone())
+            .collect::<Vec<_>>();
+        for batch in paths.chunks(256) {
+            store.remove_batch(batch).unwrap();
+        }
+        println!(
+            "BENCH entries={count} delete_2000_ms={}",
+            start.elapsed().as_millis()
+        );
         drop(store);
         // The fixed temporary directory was created above and contains only this test's database.
         std::fs::remove_dir_all(root).unwrap();

@@ -118,7 +118,15 @@ impl History {
         let fingerprint = fingerprint(Path::new(path));
         #[cfg(not(windows))]
         let fingerprint = None;
-        self.record_with_fingerprint(path, saved_at_ms, duration_ms, markers, chapters, operation_id, fingerprint)
+        self.record_with_fingerprint(
+            path,
+            saved_at_ms,
+            duration_ms,
+            markers,
+            chapters,
+            operation_id,
+            fingerprint,
+        )
     }
 
     fn record_with_fingerprint(
@@ -207,7 +215,9 @@ impl History {
                 path: row.get(1)?,
                 saved_at_ms: row.get(2)?,
                 duration_ms: row.get(3)?,
-                operation_id: row.get::<_, Option<String>>(4)?.filter(|id| super::trace::valid(id)),
+                operation_id: row
+                    .get::<_, Option<String>>(4)?
+                    .filter(|id| super::trace::valid(id)),
             })
         })?;
         rows.collect()
@@ -223,7 +233,8 @@ impl History {
 
     #[cfg(windows)]
     fn verified_file(&self, id: i64) -> Result<VerifiedFile, &'static str> {
-        let (path, stored): (String, Option<Vec<u8>>) = self.0
+        let (path, stored): (String, Option<Vec<u8>>) = self
+            .0
             .query_row(
                 "SELECT r.path, f.fingerprint FROM recordings r
                  LEFT JOIN recording_file_identities f ON f.recording_id = r.id WHERE r.id = ?1",
@@ -235,8 +246,10 @@ impl History {
             .ok_or("historyFileUnavailable")?;
         let resolved = file(&path)?;
         let guard = if let Some(stored) = stored {
-            let guard = file_identity::open_for_read(&resolved).map_err(|_| "historyFileUnavailable")?;
-            let actual = file_identity::fingerprint(&guard).map_err(|_| "historyIdentityMismatch")?;
+            let guard =
+                file_identity::open_for_read(&resolved).map_err(|_| "historyFileUnavailable")?;
+            let actual =
+                file_identity::fingerprint(&guard).map_err(|_| "historyIdentityMismatch")?;
             if actual.as_slice() != stored.as_slice() {
                 return Err("historyIdentityMismatch");
             }
@@ -244,7 +257,10 @@ impl History {
         } else {
             None
         };
-        Ok(VerifiedFile { path: resolved, _guard: guard })
+        Ok(VerifiedFile {
+            path: resolved,
+            _guard: guard,
+        })
     }
 
     #[cfg(windows)]
@@ -333,7 +349,15 @@ pub(super) fn record_published(
         .map_or(0, |duration| duration.as_millis() as i64);
     let operation_id = super::trace::current();
     current_history()?
-        .record_with_fingerprint(path, saved_at_ms, duration_ms, markers, &[], operation_id.as_deref(), fingerprint)
+        .record_with_fingerprint(
+            path,
+            saved_at_ms,
+            duration_ms,
+            markers,
+            &[],
+            operation_id.as_deref(),
+            fingerprint,
+        )
         .map_err(report)
 }
 
@@ -357,7 +381,14 @@ fn store(
         .duration_since(UNIX_EPOCH)
         .map_or(0, |duration| duration.as_millis() as i64);
     current_history()?
-        .record_chapters(path, saved_at_ms, duration_ms, markers, chapters, operation_id)
+        .record_chapters(
+            path,
+            saved_at_ms,
+            duration_ms,
+            markers,
+            chapters,
+            operation_id,
+        )
         .map_err(report)
 }
 
@@ -408,7 +439,11 @@ pub(super) fn delete(id: i64) -> Result<(String, bool), &'static str> {
 
 #[cfg(windows)]
 fn report_delete(error: io::Error) -> &'static str {
-    log::warn!("error_id=TK-REC-007 stage=history-delete io_kind={:?} os_code={:?}", error.kind(), error.raw_os_error());
+    log::warn!(
+        "error_id=TK-REC-007 stage=history-delete io_kind={:?} os_code={:?}",
+        error.kind(),
+        error.raw_os_error()
+    );
     "historyDeleteFailed"
 }
 
@@ -451,7 +486,10 @@ pub(super) struct VerifiedFile {
 #[cfg(windows)]
 impl VerifiedFile {
     pub(super) fn external(path: &str) -> Result<Self, &'static str> {
-        Ok(Self { path: file(path)?, _guard: None })
+        Ok(Self {
+            path: file(path)?,
+            _guard: None,
+        })
     }
 }
 
@@ -562,7 +600,8 @@ mod tests {
     #[cfg(windows)]
     #[test]
     fn permanent_delete_preserves_replacements_and_legacy_files() {
-        let root = crate::test_temp_dir().join(format!("recording-history-identity-{}", std::process::id()));
+        let root = crate::test_temp_dir()
+            .join(format!("recording-history-identity-{}", std::process::id()));
         let mut history = History::open(&root).unwrap();
         let video = root.join("recording.mp4");
         let original = root.join("moved.mp4");
@@ -576,7 +615,10 @@ mod tests {
         assert!(history.path(id).unwrap().is_some());
         assert_eq!(std::fs::read(&video).unwrap(), b"new file");
         assert_eq!(std::fs::read(&original).unwrap(), b"original");
-        history.0.execute("DELETE FROM recording_file_identities", []).unwrap();
+        history
+            .0
+            .execute("DELETE FROM recording_file_identities", [])
+            .unwrap();
         assert_eq!(history.delete(id), Err("historyIdentityMismatch"));
         history.remove(id).unwrap();
         assert!(history.path(id).unwrap().is_none());
@@ -597,24 +639,38 @@ mod tests {
         const CHILD_ROOT: &str = "TOOLKNIT_TEST_VOLUME_HISTORY_ROOT";
         if let Some(root) = std::env::var_os(CHILD_ROOT) {
             let root = std::path::PathBuf::from(root);
-            crate::native_runtime::core_runtime::TEST_TOOLKNIT_APP_DATA_DIR.set(root.clone()).unwrap();
+            crate::native_runtime::core_runtime::TEST_TOOLKNIT_APP_DATA_DIR
+                .set(root.clone())
+                .unwrap();
             let temporary = TemporaryMp4::create(&root).unwrap();
             std::fs::write(&temporary.path, b"first volume").unwrap();
             let (published, warning) = temporary.publish_identified(root.join("volume-001.mp4"));
             assert_eq!(warning, None);
             assert!(published.fingerprint.is_some());
-            super::record_published(published.path.to_str().unwrap(), 2000, &[500], published.fingerprint).unwrap();
+            super::record_published(
+                published.path.to_str().unwrap(),
+                2000,
+                &[500],
+                published.fingerprint,
+            )
+            .unwrap();
             // Exit without Rust destructors or the recording-stop callback.
             std::process::exit(73);
         }
-        let root = crate::test_temp_dir().join(format!("recording-history-volume-{}", std::process::id()));
+        let root =
+            crate::test_temp_dir().join(format!("recording-history-volume-{}", std::process::id()));
         std::fs::create_dir_all(&root).unwrap();
         let child = Command::new(std::env::current_exe().unwrap())
             .args(["--exact", "native_runtime::screen_recording::history::tests::published_volume_keeps_original_identity_across_restart_and_replacement"])
             .env(CHILD_ROOT, &root)
             .output()
             .unwrap();
-        assert_eq!(child.status.code(), Some(73), "{}", String::from_utf8_lossy(&child.stdout));
+        assert_eq!(
+            child.status.code(),
+            Some(73),
+            "{}",
+            String::from_utf8_lossy(&child.stdout)
+        );
         let target = root.join("volume-001.mp4");
         let moved = root.join("original.mp4");
         let path = target.to_str().unwrap();
@@ -624,7 +680,10 @@ mod tests {
         let (input, markers) = history.detail(id).unwrap();
         assert_eq!(markers, [500]);
         assert_eq!(std::fs::read(&input.path).unwrap(), b"first volume");
-        assert!(std::fs::rename(&target, &moved).is_err(), "native edits pin the verified file while open");
+        assert!(
+            std::fs::rename(&target, &moved).is_err(),
+            "native edits pin the verified file while open"
+        );
         drop(input);
         std::fs::rename(&target, &moved).unwrap();
         std::fs::write(&target, b"replacement").unwrap();
@@ -633,9 +692,14 @@ mod tests {
         assert_eq!(std::fs::read(&target).unwrap(), b"replacement");
 
         // A replacement between publication and database insertion also stays untrusted.
-        history.record_with_fingerprint(path, 2, 2000, &[500], &[], None, fingerprint).unwrap();
+        history
+            .record_with_fingerprint(path, 2, 2000, &[500], &[], None, fingerprint)
+            .unwrap();
         let delayed = history.list().unwrap()[0].id;
-        assert_eq!(history.detail(delayed).unwrap_err(), "historyIdentityMismatch");
+        assert_eq!(
+            history.detail(delayed).unwrap_err(),
+            "historyIdentityMismatch"
+        );
         assert_eq!(history.delete(delayed), Err("historyIdentityMismatch"));
         assert_eq!(std::fs::read(&moved).unwrap(), b"first volume");
         drop(history);
@@ -658,7 +722,10 @@ mod tests {
             }
             std::fs::write(&video, b"fixture").unwrap();
             history.record(path, 1000, 2000).unwrap();
-            history.0.execute_batch("DROP TABLE recording_operations").unwrap();
+            history
+                .0
+                .execute_batch("DROP TABLE recording_operations")
+                .unwrap();
         }
         {
             let mut history = History::open(&db_dir).unwrap();
@@ -683,7 +750,10 @@ mod tests {
             assert_eq!(entries.len(), HISTORY_LIMIT as usize);
             assert_eq!(entries[0].path, path);
             assert_eq!(entries[0].duration_ms, 2100);
-            assert_eq!(entries[0].operation_id.as_deref(), Some("op-0123456789abcdef0123456789abcdef"));
+            assert_eq!(
+                entries[0].operation_id.as_deref(),
+                Some("op-0123456789abcdef0123456789abcdef")
+            );
             let markers: Vec<u64> = history
                 .0
                 .prepare("SELECT position_ms FROM recording_markers WHERE recording_id = ?1")
@@ -707,7 +777,12 @@ mod tests {
             #[cfg(windows)]
             assert!(history.titles(entries[0].id).unwrap().is_empty());
             assert!(history.path(entries[0].id).unwrap().is_none());
-            let links: i64 = history.0.query_row("SELECT COUNT(*) FROM recording_operations", [], |row| row.get(0)).unwrap();
+            let links: i64 = history
+                .0
+                .query_row("SELECT COUNT(*) FROM recording_operations", [], |row| {
+                    row.get(0)
+                })
+                .unwrap();
             assert_eq!(links, 0);
             assert_eq!(std::fs::read(&video).unwrap(), b"fixture");
         }

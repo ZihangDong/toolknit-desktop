@@ -12,7 +12,13 @@ pub(crate) fn match_shared_webview_profile<'a>(
     if std::env::var_os("WEBVIEW2_USER_DATA_FOLDER").is_none() {
         return builder;
     }
-    let Some(main) = app.config().app.windows.iter().find(|config| config.label == "main") else {
+    let Some(main) = app
+        .config()
+        .app
+        .windows
+        .iter()
+        .find(|config| config.label == "main")
+    else {
         return builder;
     };
     let builder = builder.browser_extensions_enabled(main.browser_extensions_enabled);

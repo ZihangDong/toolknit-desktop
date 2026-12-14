@@ -137,8 +137,13 @@ fn serve(sid: &str, stop: Arc<AtomicBool>) -> Result<(), String> {
         request.validate()?;
         visibility.clear();
         let result = match request {
-            Request::Scan { drive, roots, policy } => {
-                let scope = super::scope::Scope::decode(drive.as_bytes()[0], &roots)?.policy(policy)?;
+            Request::Scan {
+                drive,
+                roots,
+                policy,
+            } => {
+                let scope =
+                    super::scope::Scope::decode(drive.as_bytes()[0], &roots)?.policy(policy)?;
                 scan(&mut pipe, drive.as_bytes()[0], &scope, &mut visibility)
             }
             Request::Journal {
@@ -148,7 +153,8 @@ fn serve(sid: &str, stop: Arc<AtomicBool>) -> Result<(), String> {
                 roots,
                 policy,
             } => {
-                let scope = super::scope::Scope::decode(drive.as_bytes()[0], &roots)?.policy(policy)?;
+                let scope =
+                    super::scope::Scope::decode(drive.as_bytes()[0], &roots)?.policy(policy)?;
                 journal(
                     &mut pipe,
                     drive.as_bytes()[0],
@@ -331,7 +337,9 @@ fn scan(
                 path.push(92);
             }
             path.extend(record.name);
-            if !scope.contains(&path) { return true; }
+            if !scope.contains(&path) {
+                return true;
+            }
             if path.len() > 32767 {
                 return true;
             }
@@ -408,7 +416,9 @@ fn parent_by_id(drive: u8, parent: u64) -> Result<Vec<u16>, String> {
                 FILE_READ_ATTRIBUTES.0,
                 FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE,
                 None,
-                FILE_FLAG_BACKUP_SEMANTICS | FILE_FLAG_OPEN_REPARSE_POINT | FILE_FLAG_OPEN_NO_RECALL,
+                FILE_FLAG_BACKUP_SEMANTICS
+                    | FILE_FLAG_OPEN_REPARSE_POINT
+                    | FILE_FLAG_OPEN_NO_RECALL,
             )
             .map_err(|_| "file-search:journal")?,
         );
@@ -416,9 +426,13 @@ fn parent_by_id(drive: u8, parent: u64) -> Result<Vec<u16>, String> {
         GetFileInformationByHandle(folder.0, &mut info).map_err(|_| "file-search:journal")?;
         if info.dwFileAttributes & FILE_ATTRIBUTE_REPARSE_POINT.0 != 0 {
             let mut tag = FILE_ATTRIBUTE_TAG_INFO::default();
-            GetFileInformationByHandleEx(folder.0, FileAttributeTagInfo,
-                (&mut tag as *mut FILE_ATTRIBUTE_TAG_INFO).cast(), std::mem::size_of::<FILE_ATTRIBUTE_TAG_INFO>() as u32)
-                .map_err(|_| "file-search:journal")?;
+            GetFileInformationByHandleEx(
+                folder.0,
+                FileAttributeTagInfo,
+                (&mut tag as *mut FILE_ATTRIBUTE_TAG_INFO).cast(),
+                std::mem::size_of::<FILE_ATTRIBUTE_TAG_INFO>() as u32,
+            )
+            .map_err(|_| "file-search:journal")?;
             if !super::super::storage::cloud_tag(tag.FileAttributes, tag.ReparseTag) {
                 return Err("file-search:journal".into());
             }

@@ -92,19 +92,27 @@ impl Catalog {
     fn release_parent(&mut self, parent: &str) {
         if let Some(count) = self.parents.get_mut(parent) {
             *count -= 1;
-            if *count == 0 { self.parents.remove(parent); }
+            if *count == 0 {
+                self.parents.remove(parent);
+            }
         }
     }
     fn release_extension(&mut self, extension: &str) {
         if let Some(count) = self.extensions.get_mut(extension) {
             *count -= 1;
-            if *count == 0 { self.extensions.remove(extension); }
+            if *count == 0 {
+                self.extensions.remove(extension);
+            }
         }
     }
     fn matching_paths(&self, path: &Path) -> Vec<Arc<Path>> {
         // A directory may have become a file before queued notifications were
         // consumed. Keep prefix semantics even when an exact cached hit exists.
-        self.entries.iter().filter(|entry| entry.path.starts_with(path)).map(|entry| entry.path.clone()).collect()
+        self.entries
+            .iter()
+            .filter(|entry| entry.path.starts_with(path))
+            .map(|entry| entry.path.clone())
+            .collect()
     }
 }
 #[derive(Clone, Default, Serialize)]
@@ -148,18 +156,32 @@ impl Default for Shared {
     }
 }
 impl Shared {
-    pub async fn query_turn(&self, view: usize, revision: u64) -> Result<tokio::sync::MutexGuard<'_, ()>, String> {
+    pub async fn query_turn(
+        &self,
+        view: usize,
+        revision: u64,
+    ) -> Result<tokio::sync::MutexGuard<'_, ()>, String> {
         let turn = self.query_workers[view].lock().await;
-        if self.query_revisions[view].load(Ordering::Acquire) != revision { return Err("file-search:cancelled".into()); }
+        if self.query_revisions[view].load(Ordering::Acquire) != revision {
+            return Err("file-search:cancelled".into());
+        }
         Ok(turn)
     }
-    pub fn query_catalog(&self, view: usize, revision: u64) -> Result<std::sync::RwLockReadGuard<'_, Catalog>, String> {
+    pub fn query_catalog(
+        &self,
+        view: usize,
+        revision: u64,
+    ) -> Result<std::sync::RwLockReadGuard<'_, Catalog>, String> {
         loop {
-            if self.query_revisions[view].load(Ordering::Acquire) != revision { return Err("file-search:cancelled".into()); }
+            if self.query_revisions[view].load(Ordering::Acquire) != revision {
+                return Err("file-search:cancelled".into());
+            }
             match self.catalog.try_read() {
                 Ok(catalog) => return Ok(catalog),
                 Err(std::sync::TryLockError::Poisoned(error)) => return Ok(error.into_inner()),
-                Err(std::sync::TryLockError::WouldBlock) => std::thread::sleep(Duration::from_millis(2)),
+                Err(std::sync::TryLockError::WouldBlock) => {
+                    std::thread::sleep(Duration::from_millis(2))
+                }
             }
         }
     }
@@ -188,7 +210,12 @@ impl Index {
     pub fn start_mode(&self, roots: Vec<PathBuf>, accelerated: bool) -> Result<(), String> {
         self.start_policy(roots, accelerated, super::scope_policy::Policy::default())
     }
-    pub fn start_policy(&self, roots: Vec<PathBuf>, accelerated: bool, policy: super::scope_policy::Policy) -> Result<(), String> {
+    pub fn start_policy(
+        &self,
+        roots: Vec<PathBuf>,
+        accelerated: bool,
+        policy: super::scope_policy::Policy,
+    ) -> Result<(), String> {
         let mut worker = lock(&self.worker);
         if let Some(old) = worker.take() {
             old.cancel.store(true, Ordering::Release);
@@ -213,7 +240,11 @@ impl Index {
         let path = self.path.clone();
         *lock(&shared.status) = Status {
             phase: "loading".into(),
-            generation: shared.catalog.read().unwrap_or_else(|e|e.into_inner()).generation,
+            generation: shared
+                .catalog
+                .read()
+                .unwrap_or_else(|e| e.into_inner())
+                .generation,
             accelerated,
             roots: roots
                 .iter()
@@ -274,7 +305,12 @@ impl Index {
         });
         *lock(&self.shared.status) = Status {
             phase: "unconfigured".into(),
-            generation: self.shared.catalog.read().unwrap_or_else(|e|e.into_inner()).generation,
+            generation: self
+                .shared
+                .catalog
+                .read()
+                .unwrap_or_else(|e| e.into_inner())
+                .generation,
             ..Default::default()
         };
         lock(&self.shared.skipped_by_root).clear();
@@ -366,11 +402,20 @@ fn publish(shared: &Shared, phase: &str) {
         (catalog.entries.len(), catalog.generation)
     };
     let mut status = lock(&shared.status);
-    if phase=="ready" && shared.remote_pending.load(Ordering::Acquire)==0 { shared.settled.store(true,Ordering::Release); }
+    if phase == "ready" && shared.remote_pending.load(Ordering::Acquire) == 0 {
+        shared.settled.store(true, Ordering::Release);
+    }
     // Once usable, ordinary reconciliation is background maintenance. Report
     // unavailable/partial coverage truthfully without replaying initial loading.
-    let phase=if phase=="indexing" && shared.settled.load(Ordering::Acquire) {"ready"} else {phase};
-    status.phase = if phase == "ready" && shared.remote_pending.load(Ordering::Acquire) > 0 && !shared.settled.load(Ordering::Acquire) {
+    let phase = if phase == "indexing" && shared.settled.load(Ordering::Acquire) {
+        "ready"
+    } else {
+        phase
+    };
+    status.phase = if phase == "ready"
+        && shared.remote_pending.load(Ordering::Acquire) > 0
+        && !shared.settled.load(Ordering::Acquire)
+    {
         "indexing"
     } else if phase == "ready" && (status.skipped > 0 || !status.unavailable.is_empty()) {
         "partial"
@@ -393,10 +438,17 @@ fn run(
     // Build outside the shared write lock. Streaming avoids retaining a second
     // complete set of decoded paths and duplicate parent strings at startup.
     let mut restored = Catalog::default();
-    store.visit(roots, || cancel.load(Ordering::Acquire), |entry| {
-        restored.insert(entry); Ok(())
-    })?;
-    if cancel.load(Ordering::Acquire) { return Err("file-search:cancelled".into()); }
+    store.visit(
+        roots,
+        || cancel.load(Ordering::Acquire),
+        |entry| {
+            restored.insert(entry);
+            Ok(())
+        },
+    )?;
+    if cancel.load(Ordering::Acquire) {
+        return Err("file-search:cancelled".into());
+    }
     write_catalog(shared, |c| {
         restored.generation = c.generation.wrapping_add(1);
         *c = restored;
@@ -412,8 +464,14 @@ fn run(
         // Filter noise before the bounded queue. Keep complete rename pairs if
         // either endpoint is visible, so moving out of an exclusion still adds.
         if let Ok(e) = &event {
-            if !e.need_rescan() && !e.paths.is_empty() && e.paths.iter().all(|p|
-                p.starts_with(&cache_directory) || watch_policy.excludes(p)) { return; }
+            if !e.need_rescan()
+                && !e.paths.is_empty()
+                && e.paths
+                    .iter()
+                    .all(|p| p.starts_with(&cache_directory) || watch_policy.excludes(p))
+            {
+                return;
+            }
         }
         if !matches!(&event,Ok(e) if matches!(e.kind,notify::EventKind::Access(_)))
             && tx.try_send(event).is_err()
@@ -434,9 +492,13 @@ fn run(
         }
     }
     #[cfg(windows)]
-    let (remote_roots, local_roots): (Vec<_>, Vec<_>) = roots.iter().cloned().partition(|r| super::filesystem_worker::remote(r));
+    let (remote_roots, local_roots): (Vec<_>, Vec<_>) = roots
+        .iter()
+        .cloned()
+        .partition(|r| super::filesystem_worker::remote(r));
     #[cfg(windows)]
-    let mut remote = remote::Pump::start(remote_roots, store.policy.clone(), cancel.clone(), shared)?;
+    let mut remote =
+        remote::Pump::start(remote_roots, store.policy.clone(), cancel.clone(), shared)?;
     #[cfg(windows)]
     let roots = local_roots.as_slice();
     scan_roots(roots, &store, shared, cancel, accelerated)?;
@@ -498,7 +560,12 @@ fn run(
         }
         if ((overflow.load(Ordering::Acquire) || shared.repair_requested.load(Ordering::Acquire))
             && last_repair.elapsed() >= Duration::from_secs(2))
-            || last_repair.elapsed() >= Duration::from_secs(if store.policy.spec().is_some() { 1800 } else { 300 })
+            || last_repair.elapsed()
+                >= Duration::from_secs(if store.policy.spec().is_some() {
+                    1800
+                } else {
+                    300
+                })
         {
             overflow.store(false, Ordering::Release);
             shared.repair_requested.store(false, Ordering::Release);
@@ -506,7 +573,9 @@ fn run(
             remote.refresh();
             // Removable disks may have returned after their original watcher
             // failed. Reattach before repairing the event gap with a scan.
-            lock(&shared.status).unavailable.retain(|p| !roots.iter().any(|r| r == Path::new(p)));
+            lock(&shared.status)
+                .unavailable
+                .retain(|p| !roots.iter().any(|r| r == Path::new(p)));
             for root in roots {
                 #[cfg(windows)]
                 if super::filesystem_worker::remote(root) {
@@ -573,7 +642,7 @@ fn scan_roots(
         if !incomplete && !cancel.load(Ordering::Acquire) {
             prune_scope(root, &seen, store, shared)?;
         } else if incomplete {
-            mark_unseen_stale(root,&seen,store,shared);
+            mark_unseen_stale(root, &seen, store, shared);
         }
     }
     lock(&shared.status).skipped = lock(&shared.skipped_by_root).values().copied().sum();
@@ -587,22 +656,43 @@ fn scan_roots(
     );
     Ok(())
 }
-fn mark_unseen_stale(root: &Path, seen: &HashSet<PathBuf>, store: &storage::Store, shared: &Shared) {
-    let roots=[root.to_path_buf()];
-    write_catalog(shared,|catalog|{
-        let mut changed=false;
+fn mark_unseen_stale(
+    root: &Path,
+    seen: &HashSet<PathBuf>,
+    store: &storage::Store,
+    shared: &Shared,
+) {
+    let roots = [root.to_path_buf()];
+    write_catalog(shared, |catalog| {
+        let mut changed = false;
         for entry in &mut catalog.entries {
-            if entry.verified && store.policy.in_roots(&entry.path,&roots) && !seen.contains(entry.path.as_ref()) {entry.verified=false;changed=true;}
+            if entry.verified
+                && store.policy.in_roots(&entry.path, &roots)
+                && !seen.contains(entry.path.as_ref())
+            {
+                entry.verified = false;
+                changed = true;
+            }
         }
-        if changed {catalog.generation=catalog.generation.wrapping_add(1);}
+        if changed {
+            catalog.generation = catalog.generation.wrapping_add(1);
+        }
     });
 }
-fn prune_scope(root: &Path, seen: &HashSet<PathBuf>, store: &storage::Store, shared: &Shared) -> Result<(), String> {
+fn prune_scope(
+    root: &Path,
+    seen: &HashSet<PathBuf>,
+    store: &storage::Store,
+    shared: &Shared,
+) -> Result<(), String> {
     let roots = [root.to_path_buf()];
     let removed = {
         let c = shared.catalog.read().unwrap_or_else(|e| e.into_inner());
-        c.entries.iter().filter(|e| store.policy.in_roots(&e.path, &roots) && !seen.contains(e.path.as_ref()))
-            .map(|e| e.path.clone()).collect::<Vec<_>>()
+        c.entries
+            .iter()
+            .filter(|e| store.policy.in_roots(&e.path, &roots) && !seen.contains(e.path.as_ref()))
+            .map(|e| e.path.clone())
+            .collect::<Vec<_>>()
     };
     remove_cached_paths(&removed, store, shared)
 }
@@ -614,21 +704,24 @@ fn scan(
     seen: &mut HashSet<PathBuf>,
     incomplete: &mut bool,
 ) -> Result<(), String> {
-    if store.excludes(root) { return Ok(()); }
+    if store.excludes(root) {
+        return Ok(());
+    }
     #[cfg(windows)]
     if super::filesystem_worker::remote(root) {
         let mut batch = Vec::with_capacity(128);
-        let result = super::filesystem_worker::scan_policy(root, cancel, store.policy.spec(), |entry| {
-            if !store.excludes(&entry.path) {
-                seen.insert(entry.path.to_path_buf());
-                batch.push(entry);
-                if batch.len() >= 128 {
-                    flush(&mut batch, store, shared, 0)?;
-                    publish(shared, "indexing");
+        let result =
+            super::filesystem_worker::scan_policy(root, cancel, store.policy.spec(), |entry| {
+                if !store.excludes(&entry.path) {
+                    seen.insert(entry.path.to_path_buf());
+                    batch.push(entry);
+                    if batch.len() >= 128 {
+                        flush(&mut batch, store, shared, 0)?;
+                        publish(shared, "indexing");
+                    }
                 }
-            }
-            Ok(())
-        });
+                Ok(())
+            });
         flush(&mut batch, store, shared, 0)?;
         match result {
             Ok(skipped) => {
@@ -817,11 +910,19 @@ fn forget(path: &Path, store: &storage::Store, shared: &Shared) -> Result<(), St
     };
     remove_cached_paths(&removed, store, shared)
 }
-fn remove_cached_paths(paths: &[Arc<Path>], store: &storage::Store, shared: &Shared) -> Result<(), String> {
+fn remove_cached_paths(
+    paths: &[Arc<Path>],
+    store: &storage::Store,
+    shared: &Shared,
+) -> Result<(), String> {
     // A bounded transaction replaces per-file database commits and lock cycles.
     for batch in paths.chunks(256) {
         store.remove_batch(batch)?;
-        write_catalog(shared, |catalog| { for path in batch { catalog.remove(path); } });
+        write_catalog(shared, |catalog| {
+            for path in batch {
+                catalog.remove(path);
+            }
+        });
     }
     Ok(())
 }
@@ -833,120 +934,241 @@ mod tests {
     use super::*;
     #[test]
     fn unchanged_background_reconciliation_preserves_generation_and_ready_state() {
-        let base=crate::test_temp_dir().join(format!("toolknit-stable-reconcile-{}",std::process::id()));
-        std::fs::create_dir(&base).unwrap();let source=base.join("source");std::fs::create_dir(&source).unwrap();
-        std::fs::write(source.join("合同.txt"),b"unchanged").unwrap();
-        let source=source.canonicalize().unwrap();let store=storage::Store::open(&base.join("cache/index.sqlite")).unwrap();
-        let shared=Shared::default();let cancel=Arc::new(AtomicBool::new(false));
-        scan_roots(std::slice::from_ref(&source),&store,&shared,&cancel,false).unwrap();
-        let generation=shared.catalog.read().unwrap().generation;
+        let base = crate::test_temp_dir()
+            .join(format!("toolknit-stable-reconcile-{}", std::process::id()));
+        std::fs::create_dir(&base).unwrap();
+        let source = base.join("source");
+        std::fs::create_dir(&source).unwrap();
+        std::fs::write(source.join("合同.txt"), b"unchanged").unwrap();
+        let source = source.canonicalize().unwrap();
+        let store = storage::Store::open(&base.join("cache/index.sqlite")).unwrap();
+        let shared = Shared::default();
+        let cancel = Arc::new(AtomicBool::new(false));
+        scan_roots(
+            std::slice::from_ref(&source),
+            &store,
+            &shared,
+            &cancel,
+            false,
+        )
+        .unwrap();
+        let generation = shared.catalog.read().unwrap().generation;
         for _ in 0..5 {
-            publish(&shared,"indexing");assert_eq!(lock(&shared.status).phase,"ready");
-            scan_roots(std::slice::from_ref(&source),&store,&shared,&cancel,false).unwrap();
-            assert_eq!(shared.catalog.read().unwrap().generation,generation);
-            assert_eq!(lock(&shared.status).phase,"ready");
+            publish(&shared, "indexing");
+            assert_eq!(lock(&shared.status).phase, "ready");
+            scan_roots(
+                std::slice::from_ref(&source),
+                &store,
+                &shared,
+                &cancel,
+                false,
+            )
+            .unwrap();
+            assert_eq!(shared.catalog.read().unwrap().generation, generation);
+            assert_eq!(lock(&shared.status).phase, "ready");
         }
-        shared.remote_pending.store(1,Ordering::Release);publish(&shared,"ready");assert_eq!(lock(&shared.status).phase,"ready");
-        shared.remote_pending.store(0,Ordering::Release);lock(&shared.status).skipped=1;publish(&shared,"ready");assert_eq!(lock(&shared.status).phase,"partial");
-        drop(store);std::fs::remove_dir_all(base).unwrap();
+        shared.remote_pending.store(1, Ordering::Release);
+        publish(&shared, "ready");
+        assert_eq!(lock(&shared.status).phase, "ready");
+        shared.remote_pending.store(0, Ordering::Release);
+        lock(&shared.status).skipped = 1;
+        publish(&shared, "ready");
+        assert_eq!(lock(&shared.status).phase, "partial");
+        drop(store);
+        std::fs::remove_dir_all(base).unwrap();
     }
     #[test]
     fn directory_intern_pool_tracks_live_entries_through_repeated_moves() {
-        let mut catalog=Catalog::default();
-        let make=|id,parent:&str| Entry{id,path:PathBuf::from(format!("{parent}/file{id}.txt")).into(),name:format!("file{id}.txt"),parent:parent.into(),extension:"txt".into(),size:Some(1),modified:None,verified:true};
-        catalog.insert(make(1,"stable"));catalog.insert(make(2,"stable"));
-        assert!(Arc::ptr_eq(&catalog.entries[0].parent,&catalog.entries[1].parent));
-        assert_eq!(catalog.parents.get("stable"),Some(&2));
+        let mut catalog = Catalog::default();
+        let make = |id, parent: &str| Entry {
+            id,
+            path: PathBuf::from(format!("{parent}/file{id}.txt")).into(),
+            name: format!("file{id}.txt"),
+            parent: parent.into(),
+            extension: "txt".into(),
+            size: Some(1),
+            modified: None,
+            verified: true,
+        };
+        catalog.insert(make(1, "stable"));
+        catalog.insert(make(2, "stable"));
+        assert!(Arc::ptr_eq(
+            &catalog.entries[0].parent,
+            &catalog.entries[1].parent
+        ));
+        assert_eq!(catalog.parents.get("stable"), Some(&2));
         for n in 0..2000 {
-            let entry=make(3,&format!("moved-{n}"));let path=entry.path.clone();
-            catalog.insert(entry);catalog.remove(&path);
-            assert_eq!(catalog.parents.len(),1);
+            let entry = make(3, &format!("moved-{n}"));
+            let path = entry.path.clone();
+            catalog.insert(entry);
+            catalog.remove(&path);
+            assert_eq!(catalog.parents.len(), 1);
         }
-        let mut changed=make(1,"stable");changed.parent="corrected".into();catalog.insert(changed);
-        assert_eq!(catalog.parents.get("stable"),Some(&1));assert_eq!(catalog.parents.get("corrected"),Some(&1));
-        catalog.remove(Path::new("stable/file1.txt"));catalog.remove(Path::new("stable/file2.txt"));
-        assert!(catalog.parents.is_empty());assert!(catalog.extensions.is_empty());
+        let mut changed = make(1, "stable");
+        changed.parent = "corrected".into();
+        catalog.insert(changed);
+        assert_eq!(catalog.parents.get("stable"), Some(&1));
+        assert_eq!(catalog.parents.get("corrected"), Some(&1));
+        catalog.remove(Path::new("stable/file1.txt"));
+        catalog.remove(Path::new("stable/file2.txt"));
+        assert!(catalog.parents.is_empty());
+        assert!(catalog.extensions.is_empty());
     }
     #[test]
     fn cancelled_query_releases_its_wait_while_catalog_writer_is_active() {
-        let shared=Arc::new(Shared::default());shared.query_revisions[0].store(1,Ordering::Release);
-        let write=shared.catalog.write().unwrap();let worker=shared.clone();
-        let (tx,rx)=mpsc::channel();
-        let join=std::thread::spawn(move||{let result=worker.query_catalog(0,1).map(|_|());tx.send(result).unwrap();});
-        std::thread::sleep(Duration::from_millis(20));shared.query_revisions[0].store(2,Ordering::Release);
-        let result=rx.recv_timeout(Duration::from_secs(1));drop(write);join.join().unwrap();
-        assert_eq!(result.unwrap().unwrap_err(),"file-search:cancelled");
+        let shared = Arc::new(Shared::default());
+        shared.query_revisions[0].store(1, Ordering::Release);
+        let write = shared.catalog.write().unwrap();
+        let worker = shared.clone();
+        let (tx, rx) = mpsc::channel();
+        let join = std::thread::spawn(move || {
+            let result = worker.query_catalog(0, 1).map(|_| ());
+            tx.send(result).unwrap();
+        });
+        std::thread::sleep(Duration::from_millis(20));
+        shared.query_revisions[0].store(2, Ordering::Release);
+        let result = rx.recv_timeout(Duration::from_secs(1));
+        drop(write);
+        join.join().unwrap();
+        assert_eq!(result.unwrap().unwrap_err(), "file-search:cancelled");
     }
     #[test]
     fn query_lanes_discard_obsolete_waiters_and_keep_surfaces_independent() {
-        let runtime=tokio::runtime::Runtime::new().unwrap();
+        let runtime = tokio::runtime::Runtime::new().unwrap();
         runtime.block_on(async {
-            let shared=Arc::new(Shared::default());let held=shared.query_workers[0].lock().await;
-            let mut waiting=Vec::new();
+            let shared = Arc::new(Shared::default());
+            let held = shared.query_workers[0].lock().await;
+            let mut waiting = Vec::new();
             for revision in 1..=100 {
-                shared.query_revisions[0].store(revision,Ordering::Release);let worker=shared.clone();
-                waiting.push(tokio::spawn(async move {worker.query_turn(0,revision).await.map(|_|revision)}));
+                shared.query_revisions[0].store(revision, Ordering::Release);
+                let worker = shared.clone();
+                waiting.push(tokio::spawn(async move {
+                    worker.query_turn(0, revision).await.map(|_| revision)
+                }));
             }
-            shared.query_revisions[1].store(1,Ordering::Release);
-            let other=tokio::time::timeout(Duration::from_millis(100),shared.query_turn(1,1)).await;
-            assert!(other.is_ok(),"a busy main query cannot block the floating query lane");drop(other);drop(held);
-            let mut successful=Vec::new();
-            for task in waiting { if let Ok(revision)=task.await.unwrap(){successful.push(revision);} }
-            assert_eq!(successful,[100]);
+            shared.query_revisions[1].store(1, Ordering::Release);
+            let other =
+                tokio::time::timeout(Duration::from_millis(100), shared.query_turn(1, 1)).await;
+            assert!(
+                other.is_ok(),
+                "a busy main query cannot block the floating query lane"
+            );
+            drop(other);
+            drop(held);
+            let mut successful = Vec::new();
+            for task in waiting {
+                if let Ok(revision) = task.await.unwrap() {
+                    successful.push(revision);
+                }
+            }
+            assert_eq!(successful, [100]);
         });
     }
     #[test]
     fn extension_counts_follow_insert_update_remove_and_reset() {
         let mut catalog = Catalog::default();
-        let make = |id, path: &str, extension: &str| Entry { id, path: PathBuf::from(path).into(),
-            name:path.into(), parent:"C:\\Synthetic".into(), extension:extension.into(), size:Some(1), modified:None, verified:true };
-        catalog.insert(make(1, "a.pdf", "pdf")); catalog.insert(make(2, "b.pdf", "pdf"));
+        let make = |id, path: &str, extension: &str| Entry {
+            id,
+            path: PathBuf::from(path).into(),
+            name: path.into(),
+            parent: "C:\\Synthetic".into(),
+            extension: extension.into(),
+            size: Some(1),
+            modified: None,
+            verified: true,
+        };
+        catalog.insert(make(1, "a.pdf", "pdf"));
+        catalog.insert(make(2, "b.pdf", "pdf"));
         catalog.insert(make(3, "README", ""));
         assert_eq!(catalog.extensions.get("pdf"), Some(&2));
-        let generation = catalog.generation; catalog.insert(make(2, "b.pdf", "pdf"));
-        assert_eq!(catalog.generation, generation); assert_eq!(catalog.extensions.get("pdf"), Some(&2));
+        let generation = catalog.generation;
+        catalog.insert(make(2, "b.pdf", "pdf"));
+        assert_eq!(catalog.generation, generation);
+        assert_eq!(catalog.extensions.get("pdf"), Some(&2));
         catalog.insert(make(2, "b.pdf", "txt"));
-        assert_eq!(catalog.extensions.get("pdf"), Some(&1)); assert_eq!(catalog.extensions.get("txt"), Some(&1));
-        catalog.remove(Path::new("a.pdf")); catalog.remove(Path::new("missing.pdf"));
+        assert_eq!(catalog.extensions.get("pdf"), Some(&1));
+        assert_eq!(catalog.extensions.get("txt"), Some(&1));
+        catalog.remove(Path::new("a.pdf"));
+        catalog.remove(Path::new("missing.pdf"));
         assert!(!catalog.extensions.contains_key("pdf"));
-        assert_eq!(catalog.extensions.values().sum::<usize>(), catalog.entries.len());
+        assert_eq!(
+            catalog.extensions.values().sum::<usize>(),
+            catalog.entries.len()
+        );
         assert_eq!(catalog.entries[*catalog.ids.get(&3).unwrap()].id, 3);
-        catalog.remove(Path::new("README")); assert!(!catalog.extensions.contains_key(""));
-        catalog = Catalog::default(); assert!(catalog.extensions.is_empty());
+        catalog.remove(Path::new("README"));
+        assert!(!catalog.extensions.contains_key(""));
+        catalog = Catalog::default();
+        assert!(catalog.extensions.is_empty());
     }
     #[test]
     fn status_only_publication_does_not_invalidate_query_generation() {
         let shared = Shared::default();
-        write_catalog(&shared, |catalog| catalog.insert(Entry { id:1,path:PathBuf::from("file.txt").into(),name:"file.txt".into(),parent:".".into(),extension:"txt".into(),size:Some(1),modified:None,verified:true }));
-        publish(&shared,"ready");let generation=lock(&shared.status).generation;
-        for phase in ["ready","indexing","stopped","ready"] {publish(&shared,phase);assert_eq!(lock(&shared.status).generation,generation);}
-        write_catalog(&shared,|catalog|catalog.remove(Path::new("file.txt")));publish(&shared,"ready");
-        assert_ne!(lock(&shared.status).generation,generation);assert_eq!(lock(&shared.status).indexed,0);
+        write_catalog(&shared, |catalog| {
+            catalog.insert(Entry {
+                id: 1,
+                path: PathBuf::from("file.txt").into(),
+                name: "file.txt".into(),
+                parent: ".".into(),
+                extension: "txt".into(),
+                size: Some(1),
+                modified: None,
+                verified: true,
+            })
+        });
+        publish(&shared, "ready");
+        let generation = lock(&shared.status).generation;
+        for phase in ["ready", "indexing", "stopped", "ready"] {
+            publish(&shared, phase);
+            assert_eq!(lock(&shared.status).generation, generation);
+        }
+        write_catalog(&shared, |catalog| catalog.remove(Path::new("file.txt")));
+        publish(&shared, "ready");
+        assert_ne!(lock(&shared.status).generation, generation);
+        assert_eq!(lock(&shared.status).indexed, 0);
     }
     #[test]
     fn exact_file_deletion_and_directory_pruning_share_cache_contract() {
-        let base = crate::test_temp_dir().join(format!("toolknit-search-remove-{}", std::process::id()));
+        let base =
+            crate::test_temp_dir().join(format!("toolknit-search-remove-{}", std::process::id()));
         std::fs::create_dir(&base).unwrap();
-        let source = base.join("source"); std::fs::create_dir(&source).unwrap();
+        let source = base.join("source");
+        std::fs::create_dir(&source).unwrap();
         let store = storage::Store::open(&base.join("cache/index.sqlite")).unwrap();
         let shared = Shared::default();
-        let folder = source.join("nested"); std::fs::create_dir(&folder).unwrap();
-        let sibling = source.join("nested-other.pdf"); std::fs::write(&sibling,b"keep").unwrap();
-        let mut batch = vec![storage::entry(&sibling,0).unwrap()];
-        for i in 0..600 { let p=folder.join(format!("file{i}.pdf")); std::fs::write(&p,b"source").unwrap(); batch.push(storage::entry(&p,0).unwrap()); }
+        let folder = source.join("nested");
+        std::fs::create_dir(&folder).unwrap();
+        let sibling = source.join("nested-other.pdf");
+        std::fs::write(&sibling, b"keep").unwrap();
+        let mut batch = vec![storage::entry(&sibling, 0).unwrap()];
+        for i in 0..600 {
+            let p = folder.join(format!("file{i}.pdf"));
+            std::fs::write(&p, b"source").unwrap();
+            batch.push(storage::entry(&p, 0).unwrap());
+        }
         flush(&mut batch, &store, &shared, 1).unwrap();
-        let leaf=folder.join("file1.pdf");
-        assert_eq!(shared.catalog.read().unwrap().matching_paths(&leaf).len(),1);
-        forget(&leaf,&store,&shared).unwrap();
-        assert_eq!(shared.catalog.read().unwrap().entries.len(),600);
-        forget(&folder,&store,&shared).unwrap();
-        let catalog=shared.catalog.read().unwrap();
-        assert_eq!(catalog.entries.len(),1); assert_eq!(catalog.extensions.get("pdf"),Some(&1));
-        assert_eq!(catalog.entries[0].path.as_ref(),sibling.as_path()); drop(catalog);
-        assert_eq!(store.load(&[source],||false).unwrap().len(),1);
-        assert_eq!(std::fs::read(&leaf).unwrap(),b"source","removes only index metadata");
-        assert_eq!(std::fs::read(&sibling).unwrap(),b"keep");
-        drop(store); std::fs::remove_dir_all(base).unwrap();
+        let leaf = folder.join("file1.pdf");
+        assert_eq!(
+            shared.catalog.read().unwrap().matching_paths(&leaf).len(),
+            1
+        );
+        forget(&leaf, &store, &shared).unwrap();
+        assert_eq!(shared.catalog.read().unwrap().entries.len(), 600);
+        forget(&folder, &store, &shared).unwrap();
+        let catalog = shared.catalog.read().unwrap();
+        assert_eq!(catalog.entries.len(), 1);
+        assert_eq!(catalog.extensions.get("pdf"), Some(&1));
+        assert_eq!(catalog.entries[0].path.as_ref(), sibling.as_path());
+        drop(catalog);
+        assert_eq!(store.load(&[source], || false).unwrap().len(), 1);
+        assert_eq!(
+            std::fs::read(&leaf).unwrap(),
+            b"source",
+            "removes only index metadata"
+        );
+        assert_eq!(std::fs::read(&sibling).unwrap(), b"keep");
+        drop(store);
+        std::fs::remove_dir_all(base).unwrap();
     }
     fn wait(index: &Index, predicate: impl Fn(&Catalog) -> bool) {
         let deadline = Instant::now() + Duration::from_secs(12);
@@ -1076,26 +1298,43 @@ mod tests {
     #[test]
     fn policy_is_shared_by_scan_rename_events_and_cached_restart() {
         use super::super::scope_policy::{Policy, Spec, VERSION};
-        let base = crate::test_temp_dir().join(format!("toolknit-policy-watch-{}", std::process::id()));
-        let source = base.join("source"); let ignored = source.join("node_modules");
-        std::fs::create_dir_all(&ignored).unwrap(); std::fs::create_dir(source.join("dist")).unwrap();
+        let base =
+            crate::test_temp_dir().join(format!("toolknit-policy-watch-{}", std::process::id()));
+        let source = base.join("source");
+        let ignored = source.join("node_modules");
+        std::fs::create_dir_all(&ignored).unwrap();
+        std::fs::create_dir(source.join("dist")).unwrap();
         std::fs::write(source.join("合同.pdf"), b"document").unwrap();
         std::fs::write(source.join("dist/deliverable.zip"), b"delivery").unwrap();
         std::fs::write(ignored.join("noise.js"), b"dependency").unwrap();
         let roots = normalize_roots(&[source.to_string_lossy().into_owned()]).unwrap();
-        let policy = Policy::from_spec(Some(Spec { version: VERSION, ..Default::default() })).unwrap();
+        let policy = Policy::from_spec(Some(Spec {
+            version: VERSION,
+            ..Default::default()
+        }))
+        .unwrap();
         let index = Index::new(base.join("cache/index.sqlite"));
-        index.start_policy(roots.clone(), false, policy.clone()).unwrap();
-        wait(&index, |c| c.entries.len() == 2 && !c.entries.iter().any(|e| e.name == "noise.js"));
+        index
+            .start_policy(roots.clone(), false, policy.clone())
+            .unwrap();
+        wait(&index, |c| {
+            c.entries.len() == 2 && !c.entries.iter().any(|e| e.name == "noise.js")
+        });
         std::fs::rename(source.join("合同.pdf"), ignored.join("合同.pdf")).unwrap();
         wait(&index, |c| c.entries.len() == 1);
         std::fs::rename(ignored.join("合同.pdf"), source.join("合同.pdf")).unwrap();
         wait(&index, |c| c.entries.len() == 2);
         index.start_policy(roots, false, policy).unwrap();
-        wait(&index, |c| c.entries.len() == 2 && c.entries.iter().all(|e| e.verified));
-        index.clear().unwrap(); drop(index);
+        wait(&index, |c| {
+            c.entries.len() == 2 && c.entries.iter().all(|e| e.verified)
+        });
+        index.clear().unwrap();
+        drop(index);
         assert_eq!(std::fs::read(source.join("合同.pdf")).unwrap(), b"document");
-        assert_eq!(std::fs::read(ignored.join("noise.js")).unwrap(), b"dependency");
+        assert_eq!(
+            std::fs::read(ignored.join("noise.js")).unwrap(),
+            b"dependency"
+        );
         std::fs::remove_dir_all(base).unwrap();
     }
 }

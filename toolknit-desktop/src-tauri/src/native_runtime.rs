@@ -41,27 +41,27 @@ pub(super) mod system_runtime;
 use system_runtime::*;
 mod office;
 use office::LibreOfficeRuntimeInfo;
+mod appearance;
+mod batch_rename;
+mod conversion_history;
+mod disk_space;
+mod file_search;
 mod quick_screenshot;
 mod screen_recording;
 mod shortcuts;
-mod file_search;
-mod appearance;
-mod batch_rename;
-mod disk_space;
-mod taskbar_appearance;
 mod system_settings;
+mod taskbar_appearance;
 mod workbench;
-mod conversion_history;
 pub(crate) use quick_screenshot::open_clipboard_image;
-mod local_translation;
+mod app_update;
 #[path = "native_runtime/ocr/mod.rs"]
 mod local_ocr;
-#[cfg(windows)]
-mod webview2_startup;
+mod local_translation;
+mod runner;
 #[cfg(windows)]
 mod uninstall;
-mod app_update;
-mod runner;
+#[cfg(windows)]
+mod webview2_startup;
 pub use runner::run;
 use runner::{minimize_main_window, show_main_window};
 #[cfg(test)]

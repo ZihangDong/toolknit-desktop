@@ -1,7 +1,8 @@
 use super::{
     format::{Container, VideoOutput},
     history::{self, Chapter},
-    windows_capture::{self, PublishedRecording}, AudioOptions,
+    windows_capture::{self, PublishedRecording},
+    AudioOptions,
 };
 use serde::{Deserialize, Serialize};
 use std::os::windows::process::CommandExt;
@@ -16,7 +17,12 @@ use std::{
 static FILE_OPERATION: Mutex<()> = Mutex::new(());
 
 fn report(code: &'static str, error: impl std::fmt::Display) -> &'static str {
-    super::diagnostics::warn_code(super::diagnostics::recording_id(code), "media-operation", code, error);
+    super::diagnostics::warn_code(
+        super::diagnostics::recording_id(code),
+        "media-operation",
+        code,
+        error,
+    );
     code
 }
 
@@ -126,7 +132,11 @@ fn run(command: &mut Command, error: &'static str) -> Result<(), &'static str> {
         .output()
         .map_err(|cause| report(error, cause))?;
     if !output.status.success() {
-        log::warn!("error_id={} stage=ffmpeg-exit exit_code={:?}", super::diagnostics::recording_id(error), output.status.code());
+        log::warn!(
+            "error_id={} stage=ffmpeg-exit exit_code={:?}",
+            super::diagnostics::recording_id(error),
+            output.status.code()
+        );
         return Err(report(error, String::from_utf8_lossy(&output.stderr)));
     }
     Ok(())
@@ -134,21 +144,47 @@ fn run(command: &mut Command, error: &'static str) -> Result<(), &'static str> {
 
 fn recovery_frame_count(input: &Path) -> Result<u64, &'static str> {
     let output = ffmpeg()?
-        .args(["-xerror", "-err_detect", "explode", "-progress", "pipe:1", "-i"])
+        .args([
+            "-xerror",
+            "-err_detect",
+            "explode",
+            "-progress",
+            "pipe:1",
+            "-i",
+        ])
         .arg(input)
-        .args(["-map", "0:v:0", "-map", "0:a?", "-fps_mode", "passthrough", "-f", "null", "-"])
+        .args([
+            "-map",
+            "0:v:0",
+            "-map",
+            "0:a?",
+            "-fps_mode",
+            "passthrough",
+            "-f",
+            "null",
+            "-",
+        ])
         .output()
         .map_err(|error| report("recoveryFailed", error))?;
     if !output.status.success() || !output.stderr.is_empty() {
-        return Err(report("recoveryFailed", String::from_utf8_lossy(&output.stderr)));
+        return Err(report(
+            "recoveryFailed",
+            String::from_utf8_lossy(&output.stderr),
+        ));
     }
     let progress = String::from_utf8_lossy(&output.stdout);
-    let frames = progress.lines()
+    let frames = progress
+        .lines()
         .rev()
         .find_map(|line| line.strip_prefix("frame="))
         .and_then(|frame| frame.trim().parse::<u64>().ok())
         .filter(|&frames| frames > 0);
-    frames.ok_or_else(|| report("recoveryFailed", "segment contains no decodable video frames"))
+    frames.ok_or_else(|| {
+        report(
+            "recoveryFailed",
+            "segment contains no decodable video frames",
+        )
+    })
 }
 
 #[derive(Serialize)]
@@ -780,7 +816,9 @@ pub(super) fn recovery_source<T>(
         }
         Err(error) => error,
     };
-    let operation_id = operation_id.filter(|id| super::trace::valid(id)).unwrap_or("unavailable");
+    let operation_id = operation_id
+        .filter(|id| super::trace::valid(id))
+        .unwrap_or("unavailable");
     let os_error = error.raw_os_error();
     let kind = error.kind();
     log::warn!("error_id=TK-REC-006 stage=recovery-source operation_id={operation_id} code=recoverySourceUnavailable os_error={os_error:?} io_kind={kind:?} outcome=warning");
@@ -893,14 +931,21 @@ impl Session {
         let mut parts = Vec::new();
         for entry in fs::read_dir(directory)? {
             let entry = entry?;
-            let Ok(name) = entry.file_name().into_string() else { continue; };
-            let Some((key, extension)) = name.split_once('.') else { continue; };
+            let Ok(name) = entry.file_name().into_string() else {
+                continue;
+            };
+            let Some((key, extension)) = name.split_once('.') else {
+                continue;
+            };
             if matches!(extension, "mp4" | "mp4.partial.mp4")
                 && key.len() == 6
                 && key.bytes().all(|x| x.is_ascii_digit())
             {
                 if !entry.file_type()?.is_file() {
-                    return Err(io::Error::new(io::ErrorKind::InvalidData, "invalid recording segment"));
+                    return Err(io::Error::new(
+                        io::ErrorKind::InvalidData,
+                        "invalid recording segment",
+                    ));
                 }
                 // A zero-byte file is only the reservation created by
                 // working_part. Any interrupted encoder that wrote data,
@@ -917,8 +962,12 @@ impl Session {
     }
 
     fn available_parts(&self) -> Result<Vec<String>, &'static str> {
-        recovery_source(self.parts(), self.target.parent(), self.operation_id.as_deref())
-            .map(Option::unwrap_or_default)
+        recovery_source(
+            self.parts(),
+            self.target.parent(),
+            self.operation_id.as_deref(),
+        )
+        .map(Option::unwrap_or_default)
     }
 
     pub(super) fn discard_if_empty(&self) {
@@ -978,7 +1027,10 @@ impl Session {
         for (index, name) in parts.iter().enumerate() {
             let temporary = recovering && *name == format!("{index:06}.mp4.partial.mp4");
             if !temporary && *name != format!("{index:06}.mp4") {
-                return Err(report("recoveryFailed", "recording contains a missing or duplicate segment"));
+                return Err(report(
+                    "recoveryFailed",
+                    "recording contains a missing or duplicate segment",
+                ));
             }
             let frames = match recovery_frame_count(&directory.join(name)) {
                 Ok(frames) => frames,
@@ -988,7 +1040,9 @@ impl Session {
                 }
                 Err(code) => return Err(code),
             };
-            expected_frames = expected_frames.checked_add(frames).ok_or("recoveryFailed")?;
+            expected_frames = expected_frames
+                .checked_add(frames)
+                .ok_or("recoveryFailed")?;
         }
         if partial {
             // Publish a copy of the valid prefix. Retain the entire sequence for retry.
@@ -1001,13 +1055,19 @@ impl Session {
                 let fingerprint = history::fingerprint(&part);
                 windows_capture::move_without_replace(&part, &target)
                     .map_err(|error| report("recoveryFailed", error))?;
-                PublishedRecording { path: target, fingerprint, partial: false }
+                PublishedRecording {
+                    path: target,
+                    fingerprint,
+                    partial: false,
+                }
             } else {
                 windows_capture::copy_recording(&part, &target)?
             };
             output.partial = partial;
             on_published(&output);
-            if !partial { self.cleanup(&parts); }
+            if !partial {
+                self.cleanup(&parts);
+            }
             return Ok(output);
         }
         let list = directory.join("parts.ffconcat");
@@ -1080,7 +1140,10 @@ impl Session {
             "recoveryFailed",
         )?;
         if recovery_frame_count(&temporary.path)? != expected_frames {
-            return Err(report("recoveryFailed", "merged recording does not contain every segment frame"));
+            return Err(report(
+                "recoveryFailed",
+                "merged recording does not contain every segment frame",
+            ));
         }
         let (mut published, warning) = temporary.publish_identified(target);
         if warning.is_some() {
@@ -1090,7 +1153,9 @@ impl Session {
         }
         published.partial = partial;
         on_published(&published);
-        if !partial { self.cleanup(&parts); }
+        if !partial {
+            self.cleanup(&parts);
+        }
         Ok(published)
     }
 }
@@ -1146,13 +1211,17 @@ pub(super) fn recoveries() -> Result<Vec<Recovery>, &'static str> {
 }
 
 pub(super) fn recovery_operation(id: &str) -> Option<String> {
-    session(id).ok()?.operation_id.filter(|id| super::trace::valid(id))
+    session(id)
+        .ok()?
+        .operation_id
+        .filter(|id| super::trace::valid(id))
 }
 
 pub(super) fn recover(id: &str, path: Option<&str>) -> Result<PublishedRecording, &'static str> {
     super::trace::stage("recording", "recovery", "started");
     log::info!("event=recording-recovery stage=start outcome=ok");
-    let job = session(id).inspect_err(|code| super::diagnostics::warn("TK-REC-006", "recovery-open", code))?;
+    let job = session(id)
+        .inspect_err(|code| super::diagnostics::warn("TK-REC-006", "recovery-open", code))?;
     let output = if let Some(path) = path {
         PathBuf::from(path)
     } else if job.target.exists() {
@@ -1276,23 +1345,36 @@ mod recording_recovery_tests {
     #[test]
     #[ignore = "requires the FFmpeg runtime"]
     fn recording_recovery_rejects_corrupt_parts_and_keeps_complete_recordings() {
-        let root = crate::test_temp_dir().join(format!("recording-recovery-validation-{}", std::process::id()));
+        let root = crate::test_temp_dir().join(format!(
+            "recording-recovery-validation-{}",
+            std::process::id()
+        ));
         fs::create_dir_all(&root).unwrap();
         crate::native_runtime::core_runtime::TEST_TOOLKNIT_APP_DATA_DIR
-            .set(root.join("app-data")).unwrap();
+            .set(root.join("app-data"))
+            .unwrap();
         let output = root.join("recovered.mp4");
-        let session = Session::new(&output, AudioOptions::default(), false, VideoOutput::default()).unwrap();
+        let session = Session::new(
+            &output,
+            AudioOptions::default(),
+            false,
+            VideoOutput::default(),
+        )
+        .unwrap();
         let part_dir = session.directory().unwrap();
         let journal = super::root().unwrap().join(format!("{}.json", session.id));
         let make_part = |part, color| {
             let raw = session.working_part(part).unwrap();
             run(
-                ffmpeg().unwrap().args(["-f", "lavfi", "-i"])
+                ffmpeg()
+                    .unwrap()
+                    .args(["-f", "lavfi", "-i"])
                     .arg(format!("color=c={color}:s=64x64:r=10:d=2"))
                     .args(["-c:v", "libx264", "-threads", "1"])
                     .arg(raw),
                 "recoveryFailed",
-            ).unwrap();
+            )
+            .unwrap();
             session.finish_part(part).unwrap();
         };
         make_part(0, "red");
@@ -1302,14 +1384,23 @@ mod recording_recovery_tests {
         let original_parts: Vec<_> = (0..3)
             .map(|index| fs::read(part_dir.join(format!("{index:06}.mp4"))).unwrap())
             .collect();
-        assert_eq!(session.publish(output.clone()).unwrap_err(), "recoveryFailed");
+        assert_eq!(
+            session.publish(output.clone()).unwrap_err(),
+            "recoveryFailed"
+        );
         assert!(!output.exists());
         assert!(journal.exists());
         for (index, bytes) in original_parts.iter().enumerate() {
-            assert_eq!(fs::read(part_dir.join(format!("{index:06}.mp4"))).unwrap(), *bytes);
+            assert_eq!(
+                fs::read(part_dir.join(format!("{index:06}.mp4"))).unwrap(),
+                *bytes
+            );
         }
         fs::remove_file(part_dir.join("000001.mp4")).unwrap();
-        assert_eq!(session.publish(output.clone()).unwrap_err(), "recoveryFailed");
+        assert_eq!(
+            session.publish(output.clone()).unwrap_err(),
+            "recoveryFailed"
+        );
         assert!(journal.exists());
         make_part(1, "green");
         let published = recover(&session.id, None).unwrap();
@@ -1319,9 +1410,17 @@ mod recording_recovery_tests {
         assert!(duration(&published.path).unwrap().abs_diff(6000) <= 100);
         assert!(!part_dir.exists());
         assert!(!journal.exists());
-        for (name, complete, damaged) in [("tail", 2, false), ("damaged", 2, true), ("only", 0, false)] {
+        for (name, complete, damaged) in
+            [("tail", 2, false), ("damaged", 2, true), ("only", 0, false)]
+        {
             let target = root.join(format!("{name}.mp4"));
-            let job = Session::new(&target, AudioOptions::default(), false, VideoOutput::default()).unwrap();
+            let job = Session::new(
+                &target,
+                AudioOptions::default(),
+                false,
+                VideoOutput::default(),
+            )
+            .unwrap();
             let directory = job.directory().unwrap();
             let journal = super::root().unwrap().join(format!("{}.json", job.id));
             for index in 0..complete {
@@ -1332,14 +1431,27 @@ mod recording_recovery_tests {
             let tail = job.working_part(complete).unwrap();
             fs::write(&tail, &original_parts[2]).unwrap();
             if damaged {
-                OpenOptions::new().write(true).open(&tail).unwrap().set_len(100).unwrap();
+                OpenOptions::new()
+                    .write(true)
+                    .open(&tail)
+                    .unwrap()
+                    .set_len(100)
+                    .unwrap();
             }
             let before = fs::read(&tail).unwrap();
-            let found = recoveries().unwrap().into_iter().find(|item| item.id == job.id).unwrap();
+            let found = recoveries()
+                .unwrap()
+                .into_iter()
+                .find(|item| item.id == job.id)
+                .unwrap();
             assert_eq!(found.parts, complete as usize + 1);
             let published = recover(&job.id, None).unwrap();
             assert_eq!(published.partial, damaged);
-            let seconds = if damaged { 4 } else { (complete as u64 + 1) * 2 };
+            let seconds = if damaged {
+                4
+            } else {
+                (complete as u64 + 1) * 2
+            };
             assert_eq!(recovery_frame_count(&published.path).unwrap(), seconds * 10);
             assert!(duration(&published.path).unwrap().abs_diff(seconds * 1000) <= 100);
             assert_eq!(journal.exists(), damaged);
@@ -1410,10 +1522,12 @@ mod target_size_tests {
         assert!(result.bytes <= 1_000_000, "exported {} bytes", result.bytes);
         assert!(duration(&result.path).unwrap().abs_diff(plan.duration_ms) <= 80);
         run(
-            ffmpeg().unwrap().arg("-i").arg(&result.path)
-                .args(["-xerror", "-map", "0:v:0", "-map", "0:a:0", "-f", "null", "-"]),
+            ffmpeg().unwrap().arg("-i").arg(&result.path).args([
+                "-xerror", "-map", "0:v:0", "-map", "0:a:0", "-f", "null", "-",
+            ]),
             "sizeExportFailed",
-        ).unwrap();
+        )
+        .unwrap();
         assert_eq!(Sha256::digest(fs::read(&input).unwrap()), original_hash);
         assert_eq!(fs::read_dir(&run_dir).unwrap().count(), 2);
         println!(

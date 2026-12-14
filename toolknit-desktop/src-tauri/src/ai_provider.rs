@@ -208,7 +208,15 @@ fn request_body(request: &AiProviderNativeRequest, endpoint: &url::Url) -> serde
 }
 
 fn provider_network_error(error: reqwest::Error) -> String {
-    let cause = if error.is_timeout() { "timeout" } else if error.is_connect() { "connect" } else if error.is_body() { "body" } else { "request" };
+    let cause = if error.is_timeout() {
+        "timeout"
+    } else if error.is_connect() {
+        "connect"
+    } else if error.is_body() {
+        "body"
+    } else {
+        "request"
+    };
     log::warn!(target: "toolknit::ai", "error_id=TK-AI-001 stage=provider-network reason={cause} http_status={:?}", error.status().map(|status| status.as_u16()));
     if error.is_timeout() {
         "ai-provider:timeout"
@@ -937,8 +945,12 @@ mod tests {
                     Err(error) => panic!("mock server accept failed: {error}"),
                 }
             };
-            stream.set_read_timeout(Some(std::time::Duration::from_secs(2))).unwrap();
-            stream.set_write_timeout(Some(std::time::Duration::from_secs(2))).unwrap();
+            stream
+                .set_read_timeout(Some(std::time::Duration::from_secs(2)))
+                .unwrap();
+            stream
+                .set_write_timeout(Some(std::time::Duration::from_secs(2)))
+                .unwrap();
             let mut bytes = [0u8; 8192];
             let _ = stream.read(&mut bytes);
             std::thread::sleep(std::time::Duration::from_millis(250));

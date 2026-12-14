@@ -65,7 +65,9 @@ fn configured_shortcut(app: &tauri::AppHandle) -> Option<String> {
 }
 
 fn shortcut_from_config(configured: Option<&Value>) -> Option<String> {
-    let previous_default = PREVIOUS_DEFAULT.parse::<Shortcut>().expect("valid previous default");
+    let previous_default = PREVIOUS_DEFAULT
+        .parse::<Shortcut>()
+        .expect("valid previous default");
     match configured {
         Some(value) => value["shortcut"].as_str().map(|saved| {
             if value.get("version").is_none()
@@ -87,17 +89,29 @@ mod tests {
     #[test]
     fn migrates_only_the_legacy_launcher_default() {
         assert_eq!(shortcut_from_config(None).as_deref(), Some(DEFAULT));
-        assert_eq!(shortcut_from_config(Some(&json!({"shortcut":"Shift+Control+Space"}))).as_deref(), Some(DEFAULT));
-        assert_eq!(shortcut_from_config(Some(&json!({"shortcut":"Alt+F8"}))).as_deref(), Some("Alt+F8"));
+        assert_eq!(
+            shortcut_from_config(Some(&json!({"shortcut":"Shift+Control+Space"}))).as_deref(),
+            Some(DEFAULT)
+        );
+        assert_eq!(
+            shortcut_from_config(Some(&json!({"shortcut":"Alt+F8"}))).as_deref(),
+            Some("Alt+F8")
+        );
         assert_eq!(shortcut_from_config(Some(&json!({"shortcut":null}))), None);
-        assert_eq!(shortcut_from_config(Some(&json!({"version":1,"shortcut":PREVIOUS_DEFAULT}))).as_deref(), Some(PREVIOUS_DEFAULT));
+        assert_eq!(
+            shortcut_from_config(Some(&json!({"version":1,"shortcut":PREVIOUS_DEFAULT})))
+                .as_deref(),
+            Some(PREVIOUS_DEFAULT)
+        );
     }
 }
 pub(crate) fn unregister(app: &tauri::AppHandle) -> Result<(), String> {
     change(app, None)
 }
 pub(crate) fn open(app: &tauri::AppHandle) {
-    app.state::<LauncherState>().pending.store(true, Ordering::Release);
+    app.state::<LauncherState>()
+        .pending
+        .store(true, Ordering::Release);
     super::super::runner::show_main_window(app);
     let _ = app.emit_to("main", "toolknit-launcher-open", ());
 }
@@ -123,14 +137,21 @@ pub(super) fn dispatch(app: &tauri::AppHandle, request: Value) -> Result<Value, 
             .filter(|value| !value.trim().is_empty())
             .map(str::to_string);
         let allow_conflict = request["allowConflict"].as_bool().unwrap_or(false);
-        if let Some(key) = value.as_deref() { super::super::shortcuts::validate(key)?; }
+        if let Some(key) = value.as_deref() {
+            super::super::shortcuts::validate(key)?;
+        }
         let old = state.shortcut.lock().map_err(|e| e.to_string())?.clone();
         let old_error = state.error.lock().map_err(|e| e.to_string())?.clone();
         let enabled = super::super::shortcuts::is_global(super::super::shortcuts::Action::Launcher);
-        let registration = if enabled { change(app, value.clone()) }
-            else { Ok(()) };
+        let registration = if enabled {
+            change(app, value.clone())
+        } else {
+            Ok(())
+        };
         if let Err(error) = registration {
-            if !allow_conflict || !matches!(error.as_str(), "shortcut:in-use" | "shortcut:input-method") {
+            if !allow_conflict
+                || !matches!(error.as_str(), "shortcut:in-use" | "shortcut:input-method")
+            {
                 return Err(error);
             }
             change(app, None)?;
@@ -139,7 +160,8 @@ pub(super) fn dispatch(app: &tauri::AppHandle, request: Value) -> Result<Value, 
         let folder = app_folder(app)?;
         if let Err(error) = std::fs::write(
             folder.join("launcher.json"),
-            serde_json::to_vec(&json!({"version":1,"shortcut":value})).map_err(|e| e.to_string())?,
+            serde_json::to_vec(&json!({"version":1,"shortcut":value}))
+                .map_err(|e| e.to_string())?,
         ) {
             let _ = change(app, old);
             *state.error.lock().map_err(|e| e.to_string())? = old_error;
@@ -153,5 +175,7 @@ pub(super) fn dispatch(app: &tauri::AppHandle, request: Value) -> Result<Value, 
     }
     let shortcut = state.shortcut.lock().map_err(|e| e.to_string())?.clone();
     let error = state.error.lock().map_err(|e| e.to_string())?.clone();
-    Ok(json!({"shortcut":configured_shortcut(app),"registered":shortcut,"error":error,"pending":state.pending.load(Ordering::Acquire)}))
+    Ok(
+        json!({"shortcut":configured_shortcut(app),"registered":shortcut,"error":error,"pending":state.pending.load(Ordering::Acquire)}),
+    )
 }

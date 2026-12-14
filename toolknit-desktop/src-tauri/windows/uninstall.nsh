@@ -59,13 +59,13 @@ Function un.CloseRunningToolKnit
   ${EndIf}
   ${If} $1 = 1602
     SetErrorLevel 1602
-    Abort
+    Quit
   ${ElseIf} $1 != 0
     StrCpy $UninstallItem "$INSTDIR\${MAINBINARYNAME}.exe"
     MessageBox MB_ICONEXCLAMATION|MB_RETRYCANCEL "$(uninstallTaskBlocked)" /SD IDCANCEL IDRETRY close_toolknit_retry
     Call un.ReportUninstallFailure
     SetErrorLevel 1603
-    Abort
+    Quit
   ${EndIf}
 FunctionEnd
 

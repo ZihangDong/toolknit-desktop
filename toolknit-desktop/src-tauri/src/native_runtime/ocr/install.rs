@@ -208,13 +208,19 @@ async fn fetch_part(
         if size > record.bytes {
             return Err("ocr:download".into());
         }
-        output.write_all(&chunk).await.map_err(|error| storage_error("download-write", error))?;
+        output
+            .write_all(&chunk)
+            .await
+            .map_err(|error| storage_error("download-write", error))?;
         if last.elapsed() >= Duration::from_millis(100) {
             report(size);
             last = Instant::now();
         }
     }
-    output.flush().await.map_err(|error| storage_error("download-flush", error))?;
+    output
+        .flush()
+        .await
+        .map_err(|error| storage_error("download-flush", error))?;
     if size != record.bytes {
         return Err("ocr:download".into());
     }
@@ -271,8 +277,10 @@ async fn install_at(
         include_str!("../../../../LICENSES/Apache-2.0.txt"),
     )
     .map_err(|error| storage_error("install-license", error))?;
-    std::fs::write(staging.join("manifest.json"), MANIFEST).map_err(|error| storage_error("install-manifest", error))?;
-    std::fs::write(staging.join("ready"), MANIFEST).map_err(|error| storage_error("install-ready", error))?;
+    std::fs::write(staging.join("manifest.json"), MANIFEST)
+        .map_err(|error| storage_error("install-manifest", error))?;
+    std::fs::write(staging.join("ready"), MANIFEST)
+        .map_err(|error| storage_error("install-ready", error))?;
     *lock(&state.engine) = None;
     let destination = root.join(VERSION);
     let backup = root.join(format!("previous-{VERSION}"));
@@ -282,7 +290,8 @@ async fn install_at(
     }
     if destination.exists() {
         safe_dir(&destination)?;
-        std::fs::rename(&destination, &backup).map_err(|error| storage_error("install-backup", error))?;
+        std::fs::rename(&destination, &backup)
+            .map_err(|error| storage_error("install-backup", error))?;
     }
     if let Err(error) = std::fs::rename(&staging, &destination) {
         storage_error("install-publish", error);

@@ -1,5 +1,8 @@
 use std::{
-    sync::{atomic::{AtomicBool, AtomicU64, Ordering}, Mutex, MutexGuard},
+    sync::{
+        atomic::{AtomicBool, AtomicU64, Ordering},
+        Mutex, MutexGuard,
+    },
     time::{Duration, Instant},
 };
 
@@ -89,11 +92,14 @@ pub(super) struct RecordingTimeline {
 
 impl RecordingTimeline {
     pub(super) fn lock(&self) -> MutexGuard<'_, Timeline> {
-        self.timeline.lock().unwrap_or_else(|error| error.into_inner())
+        self.timeline
+            .lock()
+            .unwrap_or_else(|error| error.into_inner())
     }
 
     pub(super) fn video_sample(&self, position: Duration) {
-        self.last_sample_ms.fetch_max(position.as_millis() as u64, Ordering::Relaxed);
+        self.last_sample_ms
+            .fetch_max(position.as_millis() as u64, Ordering::Relaxed);
     }
 
     pub(super) fn video_stalled(&self, elapsed_ms: u64, active: bool) -> bool {
@@ -103,7 +109,9 @@ impl RecordingTimeline {
 
     pub(super) fn update_video_health(&self, elapsed_ms: u64) {
         let stalled = self.video_stalled(elapsed_ms, true);
-        if self.stalled.swap(stalled, Ordering::Relaxed) == stalled { return; }
+        if self.stalled.swap(stalled, Ordering::Relaxed) == stalled {
+            return;
+        }
         if stalled {
             super::trace::warning("TK-REC-001", "video-progress", "videoSamplesStalled");
         } else {

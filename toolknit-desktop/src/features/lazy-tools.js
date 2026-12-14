@@ -322,6 +322,12 @@ export const LAZY_TOOL_SPECS = Object.freeze({
     load: () => import('./icon-generator/tool.js'),
     init: 'initIconGeneratorTool'
   }),
+  'logo-design': Object.freeze({
+    overlayId: 'logoDesignOverlay',
+    markup: () => import('./logo-design/template.js'),
+    load: () => import('./logo-design/tool.js'),
+    init: 'initLogoDesignTool'
+  }),
   'taskbar-appearance': Object.freeze({
     overlayId: 'systemSettingsOverlay',
     animatePageTransition: false,

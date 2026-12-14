@@ -246,7 +246,12 @@ impl Engine {
                 return Err("conflict");
             }
             if engine.exited()? {
-                let exit = engine.child.try_wait().ok().flatten().and_then(|status| status.code());
+                let exit = engine
+                    .child
+                    .try_wait()
+                    .ok()
+                    .flatten()
+                    .and_then(|status| status.code());
                 log::warn!(target: "toolknit::taskbar", "error_id=TK-SYS-001 stage=taskbar-component-window reason=process-exited-before-ready exit_code={exit:?}");
                 return Err("start");
             }

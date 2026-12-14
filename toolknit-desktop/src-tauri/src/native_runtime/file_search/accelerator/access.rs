@@ -157,7 +157,8 @@ mod tests {
     #[test]
     fn directory_visibility_uses_client_acl_and_denied_ancestors() {
         let sid = identity::current_sid().unwrap();
-        let root = crate::test_temp_dir().join(format!("toolknit-search-acl-{}", std::process::id()));
+        let root =
+            crate::test_temp_dir().join(format!("toolknit-search-acl-{}", std::process::id()));
         std::fs::create_dir(&root).unwrap();
         std::fs::create_dir(root.join("child")).unwrap();
         let allowed =

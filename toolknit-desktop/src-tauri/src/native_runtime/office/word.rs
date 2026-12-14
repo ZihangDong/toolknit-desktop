@@ -1,6 +1,6 @@
 use super::*;
-use std::path::{Path, PathBuf};
 use sha2::{Digest, Sha256};
+use std::path::{Path, PathBuf};
 mod word_zip;
 pub(crate) use word_zip::*;
 #[path = "word/watermark.rs"]
@@ -26,7 +26,10 @@ const WORD_SCRIPTS: &[(&str, &str)] = &[
         "word_font_metrics.py",
         include_str!("../../../resources/office/word_font_metrics.py"),
     ),
-    ("word_fields.py", include_str!("../../../resources/office/word_fields.py")),
+    (
+        "word_fields.py",
+        include_str!("../../../resources/office/word_fields.py"),
+    ),
 ];
 const WORD_MAX_BYTES: u64 = 50 * 1024 * 1024;
 const WORD_MAX_OUTPUT_BYTES: u64 = 150 * 1024 * 1024;
@@ -90,7 +93,8 @@ impl Drop for WordWork {
     }
 }
 fn word_io_error(code: &'static str, error: &std::io::Error) -> &'static str {
-    let error_id = super::super::core_runtime::incidents::word_error_id(code).unwrap_or("TK-OFFICE-000");
+    let error_id =
+        super::super::core_runtime::incidents::word_error_id(code).unwrap_or("TK-OFFICE-000");
     log::warn!(
         target: "toolknit::word",
         "error_id={error_id} stage=word-io code={code} reason=io io_kind={:?} os_code={:?}",
@@ -110,7 +114,8 @@ fn word_work_dir(parent: &Path, prefix: &str, code: &'static str) -> Result<Path
             Err(error) => return Err(word_io_error(code, &error).into()),
         }
     }
-    let error_id = super::super::core_runtime::incidents::word_error_id(code).unwrap_or("TK-OFFICE-000");
+    let error_id =
+        super::super::core_runtime::incidents::word_error_id(code).unwrap_or("TK-OFFICE-000");
     log::warn!(target: "toolknit::word", "error_id={error_id} stage=word-directory code={code} reason=directory-name-exhausted attempts=1000");
     Err(code.into())
 }
@@ -121,8 +126,10 @@ fn publish_word_pdf(output: &Path, name: &str, bytes: &[u8]) -> Result<PathBuf, 
     let partial = destination.join(".result.part");
     let result = std::fs::write(&partial, bytes)
         .map_err(|error| word_io_error("word-render:output-write", &error))
-        .and_then(|_| std::fs::rename(&partial, &target)
-            .map_err(|error| word_io_error("word-render:output-publish", &error)));
+        .and_then(|_| {
+            std::fs::rename(&partial, &target)
+                .map_err(|error| word_io_error("word-render:output-publish", &error))
+        });
     if let Err(code) = result {
         if let Err(error) = std::fs::remove_dir_all(&destination) {
             word_io_error("word-render:output-cleanup", &error);
@@ -166,7 +173,11 @@ fn inspect_word_input_path(value: &str, archive: bool) -> Result<PathBuf, String
         .and_then(|s| s.to_str())
         .unwrap_or("")
         .to_ascii_lowercase();
-    if !(if archive { extension == "zip" } else { matches!(extension.as_str(), "doc" | "docx") }) {
+    if !(if archive {
+        extension == "zip"
+    } else {
+        matches!(extension.as_str(), "doc" | "docx")
+    }) {
         return Err("word-render:invalid-extension".into());
     }
     if !path.is_absolute() || value.contains('\0') {
@@ -234,8 +245,15 @@ struct WordBatchStatus {
 }
 
 fn word_python(runtime: &LibreOfficeRuntimeInfo) -> Option<PathBuf> {
-    Some(Path::new(runtime.command.as_deref()?).parent()?
-        .join(if cfg!(windows) { "python.exe" } else { "python3" }))
+    Some(
+        Path::new(runtime.command.as_deref()?)
+            .parent()?
+            .join(if cfg!(windows) {
+                "python.exe"
+            } else {
+                "python3"
+            }),
+    )
 }
 
 pub(crate) fn word_uno_diagnosis(runtime: &LibreOfficeRuntimeInfo) -> &'static str {
@@ -243,7 +261,8 @@ pub(crate) fn word_uno_diagnosis(runtime: &LibreOfficeRuntimeInfo) -> &'static s
         return "python-missing";
     };
     let mut command = std::process::Command::new(&python);
-    command.args(["-c", "import uno, unohelper; uno.getComponentContext()"])
+    command
+        .args(["-c", "import uno, unohelper; uno.getComponentContext()"])
         .env("PYTHONDONTWRITEBYTECODE", "1")
         .stdin(std::process::Stdio::null())
         .stdout(std::process::Stdio::null())
@@ -388,7 +407,8 @@ fn run_word_renderer_batch(
                 Some(13) => "word-render:temp-status-write",
                 _ => "word-render:render-failed",
             };
-            let error_id = super::super::core_runtime::incidents::word_error_id(code).unwrap_or("TK-OFFICE-000");
+            let error_id = super::super::core_runtime::incidents::word_error_id(code)
+                .unwrap_or("TK-OFFICE-000");
             log::warn!(target: "toolknit::word", "error_id={error_id} stage=word-render code={code} reason=process-exit exit_code={:?}", status.code());
             return Err(code.into());
         }
@@ -413,7 +433,17 @@ fn convert_word_batch_with_archives(
     job_id: String,
     progress: impl FnMut(serde_json::Value),
 ) -> Result<WordBatchResult, String> {
-    convert_word_batch_with_options(input_paths, archive_inputs, refresh_fields, None, None, Vec::new(), output_dir, job_id, progress)
+    convert_word_batch_with_options(
+        input_paths,
+        archive_inputs,
+        refresh_fields,
+        None,
+        None,
+        Vec::new(),
+        output_dir,
+        job_id,
+        progress,
+    )
 }
 fn convert_word_batch_with_options(
     input_paths: Vec<String>,
@@ -429,7 +459,9 @@ fn convert_word_batch_with_options(
     if input_paths.is_empty() || input_paths.len() > 20 {
         return Err("word-render:invalid-file-count".into());
     }
-    if archive_inputs.len() > 20 { return Err("word-render:invalid-file-count".into()); }
+    if archive_inputs.len() > 20 {
+        return Err("word-render:invalid-file-count".into());
+    }
     let expected_hashes = history::expected_hashes(expected_hashes, &input_paths)?;
     let mut archive_map = std::collections::HashMap::new();
     for input in archive_inputs {
@@ -439,7 +471,9 @@ fn convert_word_batch_with_options(
         }
     }
     let mut archive_cache = word_zip::ArchiveCache::default();
-    use crate::native_runtime::image_commands::basic::{check_output_directory, OutputDirectoryError};
+    use crate::native_runtime::image_commands::basic::{
+        check_output_directory, OutputDirectoryError,
+    };
     let output_parent = check_output_directory(&output_dir).map_err(|error| {
         let code = match &error {
             OutputDirectoryError::Invalid => "word-render:output-dir-invalid",
@@ -458,9 +492,17 @@ fn convert_word_batch_with_options(
     if !runtime.available {
         return Err("word-render:runtime-missing".into());
     }
-    let work = WordWork(word_work_dir(&std::env::temp_dir(), "tk-word-batch", "word-render:temp-dir-create")?);
-    let watermark = watermark.map(|value| watermark::PreparedWatermark::prepare(value, &work.0)).transpose()?;
-    let encryption = encryption.map(encryption::PreparedEncryption::prepare).transpose()?;
+    let work = WordWork(word_work_dir(
+        &std::env::temp_dir(),
+        "tk-word-batch",
+        "word-render:temp-dir-create",
+    )?);
+    let watermark = watermark
+        .map(|value| watermark::PreparedWatermark::prepare(value, &work.0))
+        .transpose()?;
+    let encryption = encryption
+        .map(encryption::PreparedEncryption::prepare)
+        .transpose()?;
     let inputs_dir = work.0.join("inputs");
     let outputs_dir = work.0.join("outputs");
     for directory in [&inputs_dir, &outputs_dir] {
@@ -471,7 +513,10 @@ fn convert_word_batch_with_options(
     let mut manifest_items = Vec::new();
     let mut prepared = std::collections::BTreeSet::new();
     for (index, input) in input_paths.iter().enumerate() {
-        let source_name = archive_map.get(input).map(|item| item.entry_name.as_str()).unwrap_or(input);
+        let source_name = archive_map
+            .get(input)
+            .map(|item| item.entry_name.as_str())
+            .unwrap_or(input);
         let name = Path::new(source_name)
             .file_name()
             .and_then(|s| s.to_str())
@@ -506,17 +551,22 @@ fn convert_word_batch_with_options(
                 let source = inspect_word_path(input)?;
                 let mut data = Vec::new();
                 std::fs::File::open(source)
-                .map_err(|error| word_io_error("word-render:input-read", &error))?
-                .take(WORD_MAX_BYTES + 1)
-                .read_to_end(&mut data)
-                .map_err(|error| word_io_error("word-render:input-read", &error))?;
+                    .map_err(|error| word_io_error("word-render:input-read", &error))?
+                    .take(WORD_MAX_BYTES + 1)
+                    .read_to_end(&mut data)
+                    .map_err(|error| word_io_error("word-render:input-read", &error))?;
                 data
             };
             if data.len() as u64 > WORD_MAX_BYTES {
                 return Err("word-render:input-too-large".into());
             }
             let source_hash = format!("{:x}", Sha256::digest(&data));
-            if expected_hashes.get(input).is_some_and(|expected| expected != &source_hash) { return Err("word-render:source-changed".into()); }
+            if expected_hashes
+                .get(input)
+                .is_some_and(|expected| expected != &source_hash)
+            {
+                return Err("word-render:source-changed".into());
+            }
             row.source_hash = Some(source_hash);
             let extension = Path::new(source_name)
                 .extension()
@@ -558,69 +608,92 @@ fn convert_word_batch_with_options(
                 .map_err(|_| "word-render:temp-manifest-write")?,
         )
         .map_err(|error| word_io_error("word-render:temp-manifest-write", &error))?;
-        let batch_result = run_word_renderer_batch(&runtime, &manifest, &work.0, |index, result| {
-            if !prepared.contains(&index) || index >= files.len() {
-                return;
-            }
-            let row = &mut files[index];
-            let mut protected_pages = None;
-            let result = result.and_then(|(notices, summary)| {
-                if refresh_fields && !summary.as_ref().is_some_and(|value| value.enabled && value.stabilized) {
-                    Err("word-render:field-update-failed".into())
-                } else { Ok((notices, summary)) }
-            });
-            let result = result.and_then(|data| {
-                if let Some(stamp) = &watermark {
-                    row.watermark_pages = Some(stamp.apply(&outputs_dir.join(format!("{}.pdf", index)))?);
+        let batch_result =
+            run_word_renderer_batch(&runtime, &manifest, &work.0, |index, result| {
+                if !prepared.contains(&index) || index >= files.len() {
+                    return;
                 }
-                if let Some(protection) = &encryption {
-                    protected_pages = Some(protection.apply(&outputs_dir.join(format!("{}.pdf", index)))?);
-                }
-                if CANCEL_FLAG.load(Ordering::SeqCst) { return Err("word-render:cancelled".into()); }
-                Ok(data)
-            });
-            match result {
-                Ok((notices, summary)) => {
-                    row.font_notices = notices;
-                    row.field_update = summary;
-                    let pdf = outputs_dir.join(format!("{}.pdf", index));
-                    let published = read_word_pdf(&pdf, protected_pages).and_then(|(bytes, page_count)| {
-                        let target = publish_word_pdf(&output_parent, &row.source_name, &bytes)?;
-                        Ok((target, bytes, page_count))
-                    });
-                    match published {
-                        Ok((target, bytes, page_count)) => {
-                            row.output_path = Some(cleanup_display_path(&target));
-                            row.output_bytes = bytes.len() as u64;
-                            row.page_count = page_count;
-                            row.status = "success".into();
-                            row.encrypted = protected_pages.is_some();
-                            row.output_hash = Some(format!("{:x}", Sha256::digest(&bytes)));
-                        }
-                        Err(error) => {
-                            row.status = "failed".into();
-                            row.error = Some(error);
+                let row = &mut files[index];
+                let mut protected_pages = None;
+                let result = result.and_then(|(notices, summary)| {
+                    if refresh_fields
+                        && !summary
+                            .as_ref()
+                            .is_some_and(|value| value.enabled && value.stabilized)
+                    {
+                        Err("word-render:field-update-failed".into())
+                    } else {
+                        Ok((notices, summary))
+                    }
+                });
+                let result = result.and_then(|data| {
+                    if let Some(stamp) = &watermark {
+                        row.watermark_pages =
+                            Some(stamp.apply(&outputs_dir.join(format!("{}.pdf", index)))?);
+                    }
+                    if let Some(protection) = &encryption {
+                        protected_pages =
+                            Some(protection.apply(&outputs_dir.join(format!("{}.pdf", index)))?);
+                    }
+                    if CANCEL_FLAG.load(Ordering::SeqCst) {
+                        return Err("word-render:cancelled".into());
+                    }
+                    Ok(data)
+                });
+                match result {
+                    Ok((notices, summary)) => {
+                        row.font_notices = notices;
+                        row.field_update = summary;
+                        let pdf = outputs_dir.join(format!("{}.pdf", index));
+                        let published =
+                            read_word_pdf(&pdf, protected_pages).and_then(|(bytes, page_count)| {
+                                let target =
+                                    publish_word_pdf(&output_parent, &row.source_name, &bytes)?;
+                                Ok((target, bytes, page_count))
+                            });
+                        match published {
+                            Ok((target, bytes, page_count)) => {
+                                row.output_path = Some(cleanup_display_path(&target));
+                                row.output_bytes = bytes.len() as u64;
+                                row.page_count = page_count;
+                                row.status = "success".into();
+                                row.encrypted = protected_pages.is_some();
+                                row.output_hash = Some(format!("{:x}", Sha256::digest(&bytes)));
+                            }
+                            Err(error) => {
+                                row.status = "failed".into();
+                                row.error = Some(error);
+                            }
                         }
                     }
+                    Err(error) => {
+                        row.status = if error == "word-render:cancelled" {
+                            "cancelled"
+                        } else {
+                            "failed"
+                        }
+                        .into();
+                        row.error = Some(error);
+                    }
                 }
-                Err(error) => {
-                    row.status = if error == "word-render:cancelled" { "cancelled" } else { "failed" }.into();
-                    row.error = Some(error);
+                if row.status != "success" {
+                    row.watermark_pages = None;
                 }
-            }
-            if row.status != "success" { row.watermark_pages = None; }
-            progress(serde_json::json!({
-                "jobId": job_id,
-                "index": index,
-                "total": input_paths.len(),
-                "phase": "done",
-                "file": row,
-            }));
-        });
+                progress(serde_json::json!({
+                    "jobId": job_id,
+                    "index": index,
+                    "total": input_paths.len(),
+                    "phase": "done",
+                    "file": row,
+                }));
+            });
         if !CANCEL_FLAG.load(Ordering::SeqCst) {
             for (index, row) in files.iter_mut().enumerate() {
                 if prepared.contains(&index) && row.status == "pending" {
-                    let code = batch_result.as_ref().err().map(String::as_str)
+                    let code = batch_result
+                        .as_ref()
+                        .err()
+                        .map(String::as_str)
                         .unwrap_or("word-render:runtime-response-invalid");
                     row.status = "failed".into();
                     row.error = Some(code.into());
@@ -688,9 +761,19 @@ pub(crate) async fn convert_word_to_pdf(
         .map_err(|_| "word-render:busy")?;
     tauri::async_runtime::spawn_blocking(move || {
         let _conversion = conversion;
-        convert_word_batch_with_options(input_paths, archive_inputs.unwrap_or_default(), refresh_fields.unwrap_or(false), watermark, encryption, expected_hashes.unwrap_or_default(), output_dir, job_id, |event| {
-            let _ = app_handle.emit("word-to-pdf-progress", event);
-        })
+        convert_word_batch_with_options(
+            input_paths,
+            archive_inputs.unwrap_or_default(),
+            refresh_fields.unwrap_or(false),
+            watermark,
+            encryption,
+            expected_hashes.unwrap_or_default(),
+            output_dir,
+            job_id,
+            |event| {
+                let _ = app_handle.emit("word-to-pdf-progress", event);
+            },
+        )
     })
     .await
     .map_err(|_| "word-render:render-failed".to_string())?
@@ -717,15 +800,32 @@ mod tests {
     }
     #[test]
     fn word_output_reports_io_and_invalid_data_separately() {
-        let root = word_work_dir(&crate::test_temp_dir(), "tk-word-diagnostics", "test:directory").unwrap();
+        let root = word_work_dir(
+            &crate::test_temp_dir(),
+            "tk-word-diagnostics",
+            "test:directory",
+        )
+        .unwrap();
         let work = WordWork(root);
         let pdf = work.0.join("sample.pdf");
-        assert_eq!(read_word_pdf(&pdf, None).unwrap_err(), "word-render:temp-pdf-read");
+        assert_eq!(
+            read_word_pdf(&pdf, None).unwrap_err(),
+            "word-render:temp-pdf-read"
+        );
         std::fs::write(&pdf, []).unwrap();
-        assert_eq!(read_word_pdf(&pdf, None).unwrap_err(), "word-render:empty-output");
+        assert_eq!(
+            read_word_pdf(&pdf, None).unwrap_err(),
+            "word-render:empty-output"
+        );
         std::fs::write(&pdf, [b'x'; 128]).unwrap();
-        assert_eq!(read_word_pdf(&pdf, None).unwrap_err(), "word-render:output-invalid");
-        assert_eq!(publish_word_pdf(&pdf, "new.docx", b"pdf").unwrap_err(), "word-render:output-dir-create");
+        assert_eq!(
+            read_word_pdf(&pdf, None).unwrap_err(),
+            "word-render:output-invalid"
+        );
+        assert_eq!(
+            publish_word_pdf(&pdf, "new.docx", b"pdf").unwrap_err(),
+            "word-render:output-dir-create"
+        );
         let published = publish_word_pdf(&work.0, "new.docx", b"pdf").unwrap();
         assert_eq!(std::fs::read(published).unwrap(), b"pdf");
     }
@@ -740,11 +840,24 @@ mod tests {
         std::fs::create_dir(&before).unwrap();
         std::fs::create_dir(&after).unwrap();
         let _guard = begin_conversion().unwrap();
-        let default = convert_word_batch(vec![source.clone()], before.to_string_lossy().into_owned(), "field-default".into(), |_| {}).unwrap();
+        let default = convert_word_batch(
+            vec![source.clone()],
+            before.to_string_lossy().into_owned(),
+            "field-default".into(),
+            |_| {},
+        )
+        .unwrap();
         assert_eq!(default.files[0].status, "success");
         assert!(default.files[0].field_update.is_none());
-        let updated = convert_word_batch_with_archives(vec![source, invalid], Vec::new(), true,
-            after.to_string_lossy().into_owned(), "field-update".into(), |_| {}).unwrap();
+        let updated = convert_word_batch_with_archives(
+            vec![source, invalid],
+            Vec::new(),
+            true,
+            after.to_string_lossy().into_owned(),
+            "field-update".into(),
+            |_| {},
+        )
+        .unwrap();
         assert_eq!(updated.files[0].status, "success");
         assert_eq!(updated.files[1].status, "failed");
         let summary = updated.files[0].field_update.as_ref().unwrap();
@@ -753,9 +866,14 @@ mod tests {
         assert_eq!(summary.indexes, 5);
         assert!(summary.fields >= 3 && summary.skipped_fields >= 1);
         assert!(summary.passes <= 3);
-        std::fs::write(Path::new(&output).join("report.json"), serde_json::to_vec_pretty(&serde_json::json!({
-            "default": default, "updated": updated
-        })).unwrap()).unwrap();
+        std::fs::write(
+            Path::new(&output).join("report.json"),
+            serde_json::to_vec_pretty(&serde_json::json!({
+                "default": default, "updated": updated
+            }))
+            .unwrap(),
+        )
+        .unwrap();
     }
     #[test]
     #[ignore = "real LibreOffice integration, explicit fixture/output environment"]
@@ -775,7 +893,8 @@ mod tests {
         let cancel_output = Path::new(&output).join("cancelled-batch");
         std::fs::create_dir(&cancel_output).unwrap();
         drop(_guard);
-        let _guard = begin_owned_conversion(ConversionOwner::Word("native-cancel-qa".into())).unwrap();
+        let _guard =
+            begin_owned_conversion(ConversionOwner::Word("native-cancel-qa".into())).unwrap();
         let cancelled = convert_word_batch(
             vec![first_input.clone(), first_input],
             cancel_output.to_string_lossy().into_owned(),

@@ -273,7 +273,10 @@ impl Drop for ApplyGuard {
 }
 
 fn ensure_no_active_tasks(is_recording: impl FnOnce() -> bool) -> Result<(), &'static str> {
-    if IS_CONVERTING.load(Ordering::SeqCst) || is_recording() || screen_recording::has_active_file_tasks() {
+    if IS_CONVERTING.load(Ordering::SeqCst)
+        || is_recording()
+        || screen_recording::has_active_file_tasks()
+    {
         return Err("update:active-tasks");
     }
     Ok(())
@@ -325,7 +328,10 @@ mod tests {
 
         let _update = ApplyGuard::begin().unwrap();
         assert!(ensure_no_active_tasks(|| false).is_ok());
-        assert_eq!(screen_recording::export_blocking(|| Ok(())).await, Err("busy"));
+        assert_eq!(
+            screen_recording::export_blocking(|| Ok(())).await,
+            Err("busy")
+        );
         assert!(ensure_no_active_tasks(|| false).is_ok());
     }
 

@@ -326,7 +326,9 @@ async fn measure_inner(app: &tauri::AppHandle, engine: &index::Index) -> Result<
           return true;
         })()"#).await?;
     }
-    for _ in 0..100 {notify(app);}
+    for _ in 0..100 {
+        notify(app);
+    }
     tokio::time::sleep(Duration::from_millis(1900)).await;
     for label in [BAR, RESULTS] {
         let report=eval(app,label,r#"(() => {
@@ -334,8 +336,13 @@ async fn measure_inner(app: &tauri::AppHandle, engine: &index::Index) -> Result<
           const value={mutations:probe.mutations,rowRetained:probe.first===root.querySelector('.fs-row'),optionRetained:probe.option===root.querySelector('.fs-extension option')};
           delete window.__idlePaint;return value;
         })()"#).await?;
-        if report["mutations"]!=0 || report["rowRetained"]!=true || report["optionRetained"]!=true {
-            return Err(format!("idle:unchanged-native-state-repainted {label} {report}"));
+        if report["mutations"] != 0
+            || report["rowRetained"] != true
+            || report["optionRetained"] != true
+        {
+            return Err(format!(
+                "idle:unchanged-native-state-repainted {label} {report}"
+            ));
         }
         println!("WEBVIEW_IDLE surface={label} broadcasts=100 mutations=0 nodes_retained=true");
     }

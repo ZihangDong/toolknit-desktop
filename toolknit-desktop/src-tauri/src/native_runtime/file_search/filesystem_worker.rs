@@ -18,10 +18,22 @@ use tokio::io::{AsyncReadExt, AsyncWriteExt};
 #[derive(Serialize, Deserialize)]
 #[serde(tag = "action", rename_all = "kebab-case", deny_unknown_fields)]
 enum Request {
-    Normalize { path: Vec<u8> },
-    Scan { path: Vec<u8>, #[serde(default)] policy: Option<super::scope_policy::Spec> },
-    Reveal { path: Vec<u8>, root: Vec<u8> },
-    Thumbnail { path: Vec<u8>, root: Vec<u8> },
+    Normalize {
+        path: Vec<u8>,
+    },
+    Scan {
+        path: Vec<u8>,
+        #[serde(default)]
+        policy: Option<super::scope_policy::Spec>,
+    },
+    Reveal {
+        path: Vec<u8>,
+        root: Vec<u8>,
+    },
+    Thumbnail {
+        path: Vec<u8>,
+        root: Vec<u8>,
+    },
 }
 #[derive(Serialize, Deserialize)]
 #[serde(tag = "kind", rename_all = "kebab-case", deny_unknown_fields)]
@@ -120,7 +132,9 @@ pub(super) fn scan(
     scan_policy(root, cancel, None, receive)
 }
 pub(super) fn scan_policy(
-    root: &Path, cancel: &AtomicBool, policy: Option<super::scope_policy::Spec>,
+    root: &Path,
+    cancel: &AtomicBool,
+    policy: Option<super::scope_policy::Spec>,
     mut receive: impl FnMut(Entry) -> Result<(), String>,
 ) -> Result<usize, String> {
     run(
@@ -179,14 +193,34 @@ pub(super) fn reveal(path: &Path, root: &Path) -> Result<(), String> {
     )
     .map(|_| ())
 }
-pub(super) fn thumbnail(path: &Path, root: &Path, cancel: &AtomicBool) -> Result<Option<Vec<u8>>, String> {
+pub(super) fn thumbnail(
+    path: &Path,
+    root: &Path,
+    cancel: &AtomicBool,
+) -> Result<Option<Vec<u8>>, String> {
     let mut image = None;
-    run(Request::Thumbnail { path: storage::encode(path), root: storage::encode(root) }, cancel, Duration::from_secs(3), |response| {
-        if let Response::Thumbnail { image: value } = response {
-            if value.as_ref().is_some_and(|v| v.len() > super::thumbnails::MAX_PNG) { return Err("file-search:protocol".into()); }
-            image = Some(value); Ok(())
-        } else { Err("file-search:protocol".into()) }
-    })?;
+    run(
+        Request::Thumbnail {
+            path: storage::encode(path),
+            root: storage::encode(root),
+        },
+        cancel,
+        Duration::from_secs(3),
+        |response| {
+            if let Response::Thumbnail { image: value } = response {
+                if value
+                    .as_ref()
+                    .is_some_and(|v| v.len() > super::thumbnails::MAX_PNG)
+                {
+                    return Err("file-search:protocol".into());
+                }
+                image = Some(value);
+                Ok(())
+            } else {
+                Err("file-search:protocol".into())
+            }
+        },
+    )?;
     image.ok_or("file-search:protocol".into())
 }
 fn command() -> Result<tokio::process::Command, String> {
@@ -214,7 +248,10 @@ fn run(
         .block_on(run_command(&mut command, request, cancel, limit, receive))
 }
 const THUMBNAIL_MEMORY: usize = 256 * 1024 * 1024;
-fn own(child: &tokio::process::Child, thumbnail: bool) -> Result<std::os::windows::io::OwnedHandle, String> {
+fn own(
+    child: &tokio::process::Child,
+    thumbnail: bool,
+) -> Result<std::os::windows::io::OwnedHandle, String> {
     use std::os::windows::io::{FromRawHandle, OwnedHandle};
     use windows::Win32::{Foundation::HANDLE, System::JobObjects::*};
     let result = || -> windows::core::Result<OwnedHandle> {
@@ -396,10 +433,18 @@ fn execute(request: Request, out: &mut impl Write) -> Result<(), String> {
             crate::platform::file_location::reveal_file(&path)?;
             protocol::write_frame(out, &Response::Done { skipped: 0 })
         }
-        Request::Scan { path, policy } => scan_child(&decoded(&path)?, out, super::scope_policy::Policy::from_spec(policy)?),
+        Request::Scan { path, policy } => scan_child(
+            &decoded(&path)?,
+            out,
+            super::scope_policy::Policy::from_spec(policy)?,
+        ),
     }
 }
-fn scan_child(root: &Path, out: &mut impl Write, policy: super::scope_policy::Policy) -> Result<(), String> {
+fn scan_child(
+    root: &Path,
+    out: &mut impl Write,
+    policy: super::scope_policy::Policy,
+) -> Result<(), String> {
     let root_meta = std::fs::symlink_metadata(root).map_err(|_| "file-search:scope-unavailable")?;
     if !storage::can_descend(root, &root_meta, true) {
         return Err("file-search:scope".into());
@@ -412,7 +457,9 @@ fn scan_child(root: &Path, out: &mut impl Write, policy: super::scope_policy::Po
     let mut bytes = 0usize;
     let mut last = Instant::now();
     while let Some(dir) = stack.pop() {
-        if policy.excludes(&dir) { continue; }
+        if policy.excludes(&dir) {
+            continue;
+        }
         queued_bytes = queued_bytes.saturating_sub(dir.as_os_str().len() * 2);
         if !std::fs::symlink_metadata(&dir)
             .is_ok_and(|m| storage::can_descend(&dir, &m, dir == root))
@@ -452,7 +499,9 @@ fn scan_child(root: &Path, out: &mut impl Write, policy: super::scope_policy::Po
                 }
             };
             let path = item.path();
-            if policy.excludes(&path) { continue; }
+            if policy.excludes(&path) {
+                continue;
+            }
             let meta = match std::fs::symlink_metadata(&path) {
                 Ok(v) => v,
                 Err(_) => {
@@ -598,10 +647,24 @@ mod tests {
                 use std::os::windows::io::AsRawHandle;
                 use windows::Win32::{Foundation::HANDLE, System::JobObjects::*};
                 let mut info = JOBOBJECT_EXTENDED_LIMIT_INFORMATION::default();
-                unsafe { QueryInformationJobObject(HANDLE(job.as_raw_handle() as isize), JobObjectExtendedLimitInformation,
-                    (&mut info as *mut JOBOBJECT_EXTENDED_LIMIT_INFORMATION).cast(), std::mem::size_of_val(&info) as u32, None).unwrap(); }
-                assert_eq!(info.ProcessMemoryLimit, THUMBNAIL_MEMORY, "the actual Windows job must enforce the thumbnail memory ceiling");
-                assert!(info.BasicLimitInformation.LimitFlags.contains(JOB_OBJECT_LIMIT_PROCESS_MEMORY));
+                unsafe {
+                    QueryInformationJobObject(
+                        HANDLE(job.as_raw_handle() as isize),
+                        JobObjectExtendedLimitInformation,
+                        (&mut info as *mut JOBOBJECT_EXTENDED_LIMIT_INFORMATION).cast(),
+                        std::mem::size_of_val(&info) as u32,
+                        None,
+                    )
+                    .unwrap();
+                }
+                assert_eq!(
+                    info.ProcessMemoryLimit, THUMBNAIL_MEMORY,
+                    "the actual Windows job must enforce the thumbnail memory ceiling"
+                );
+                assert!(info
+                    .BasicLimitInformation
+                    .LimitFlags
+                    .contains(JOB_OBJECT_LIMIT_PROCESS_MEMORY));
             }
             drop(job);
             assert!(
@@ -621,8 +684,8 @@ mod tests {
     #[test]
     #[ignore = "requires TOOLKNIT_FILE_SEARCH_IO_TEST_EXE pointing to a built desktop executable"]
     fn built_filesystem_helper_preserves_sources_and_bounds_missing_share() {
-        let path =
-            crate::test_temp_dir().join(format!("toolknit-filesystem-worker-{}", std::process::id()));
+        let path = crate::test_temp_dir()
+            .join(format!("toolknit-filesystem-worker-{}", std::process::id()));
         std::fs::create_dir(&path).unwrap();
         let fixture = Fixture(path.canonicalize().unwrap());
         std::fs::create_dir(fixture.0.join("nested")).unwrap();

@@ -213,7 +213,11 @@ pub(crate) async fn local_ocr(
         }
         "recognize" => {
             use super::super::core_runtime::capture_diagnostics as operation;
-            let id = if main { None } else { quick_screenshot::session_operation(&app, request.session) };
+            let id = if main {
+                None
+            } else {
+                quick_screenshot::session_operation(&app, request.session)
+            };
             operation::scope(id, async {
                 let result = async {
                     use base64::Engine;
@@ -228,7 +232,8 @@ pub(crate) async fn local_ocr(
                     let bytes = base64::engine::general_purpose::STANDARD
                         .decode(encoded)
                         .map_err(|_| "ocr:invalid-image")?;
-                    let result = recognize(&app, window.label(), &request.request_id, bytes).await?;
+                    let result =
+                        recognize(&app, window.label(), &request.request_id, bytes).await?;
                     if !main {
                         quick_screenshot::require_session(
                             &app.state::<quick_screenshot::ScreenshotState>(),
@@ -236,12 +241,17 @@ pub(crate) async fn local_ocr(
                         )?;
                     }
                     Ok::<_, String>(result)
-                }.await;
+                }
+                .await;
                 if !main {
-                    quick_screenshot::diagnostics::record_ocr_result(&app, result.as_ref().map(|_| ()).map_err(String::as_str));
+                    quick_screenshot::diagnostics::record_ocr_result(
+                        &app,
+                        result.as_ref().map(|_| ()).map_err(String::as_str),
+                    );
                 }
                 result
-            }).await
+            })
+            .await
         }
         _ => Err("ocr:forbidden".into()),
     }

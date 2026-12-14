@@ -44,8 +44,7 @@ enum QpdfInputProblem {
 
 fn qpdf_input_problem(output: &std::process::Output) -> Option<QpdfInputProblem> {
     let details = String::from_utf8_lossy(&output.stderr).to_ascii_lowercase();
-    if details.contains(": invalid password")
-        || details.contains("password supplied is incorrect")
+    if details.contains(": invalid password") || details.contains("password supplied is incorrect")
     {
         Some(QpdfInputProblem::Password)
     } else if details.contains("not a pdf")
@@ -75,10 +74,15 @@ fn qpdf_failed_to_write(output: &std::process::Output, destination: &std::path::
     let path = destination.to_string_lossy();
     let display_path = cleanup_display_path(destination);
     let stderr = String::from_utf8_lossy(&output.stderr);
-    [path.as_ref(), display_path.as_str()].into_iter().any(|path| {
-        let prefix = format!("qpdf: open {path}: ");
-        stderr.lines().any(|line| line.starts_with(&prefix))
-    }) || stderr.lines().any(|line| line.starts_with("qpdf: error writing"))
+    [path.as_ref(), display_path.as_str()]
+        .into_iter()
+        .any(|path| {
+            let prefix = format!("qpdf: open {path}: ");
+            stderr.lines().any(|line| line.starts_with(&prefix))
+        })
+        || stderr
+            .lines()
+            .any(|line| line.starts_with("qpdf: error writing"))
 }
 
 // PDF security, compression, audio conversion and cancellation each own their

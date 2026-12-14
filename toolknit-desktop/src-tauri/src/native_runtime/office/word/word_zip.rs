@@ -389,7 +389,8 @@ mod tests {
         let cancelled_output = Path::new(&output).join("cancelled");
         std::fs::create_dir(&cancelled_output).unwrap();
         drop(_guard);
-        let _guard = begin_owned_conversion(ConversionOwner::Word("zip-native-cancel".into())).unwrap();
+        let _guard =
+            begin_owned_conversion(ConversionOwner::Word("zip-native-cancel".into())).unwrap();
         let selected = inputs[..2].to_vec();
         let cancelled = convert_word_batch_with_archives(
             selected.iter().map(|input| input.identity()).collect(),

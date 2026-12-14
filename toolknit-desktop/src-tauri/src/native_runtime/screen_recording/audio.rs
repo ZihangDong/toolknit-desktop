@@ -10,11 +10,10 @@ use windows::Win32::{
     Media::Audio::{
         eCapture, eMultimedia, eRender, Endpoints::IAudioMeterInformation, IAudioCaptureClient,
         IAudioClient, IMMDevice, IMMDeviceEnumerator, MMDeviceEnumerator,
-        AUDCLNT_BUFFERFLAGS_SILENT, AUDCLNT_BUFFERFLAGS_TIMESTAMP_ERROR, AUDCLNT_E_DEVICE_INVALIDATED,
-        AUDCLNT_SHAREMODE_SHARED,
-        AUDCLNT_STREAMFLAGS_AUTOCONVERTPCM, AUDCLNT_STREAMFLAGS_LOOPBACK,
-        AUDCLNT_STREAMFLAGS_SRC_DEFAULT_QUALITY, DEVICE_STATE_ACTIVE, WAVEFORMATEX,
-        WAVE_FORMAT_PCM,
+        AUDCLNT_BUFFERFLAGS_SILENT, AUDCLNT_BUFFERFLAGS_TIMESTAMP_ERROR,
+        AUDCLNT_E_DEVICE_INVALIDATED, AUDCLNT_SHAREMODE_SHARED, AUDCLNT_STREAMFLAGS_AUTOCONVERTPCM,
+        AUDCLNT_STREAMFLAGS_LOOPBACK, AUDCLNT_STREAMFLAGS_SRC_DEFAULT_QUALITY, DEVICE_STATE_ACTIVE,
+        WAVEFORMATEX, WAVE_FORMAT_PCM,
     },
     System::{
         Com::{CoCreateInstance, CoTaskMemFree, CLSCTX_INPROC_SERVER, STGM_READ},
@@ -349,9 +348,10 @@ impl Endpoint {
         running: bool,
     ) -> Result<Self, (&'static str, windows::core::Error)> {
         #[cfg(test)]
-        if !loopback && TEST_MICROPHONE_OFFLINE_UNTIL.with(|until| {
-            until.get().is_some_and(|end| Instant::now() < end)
-        }) {
+        if !loopback
+            && TEST_MICROPHONE_OFFLINE_UNTIL
+                .with(|until| until.get().is_some_and(|end| Instant::now() < end))
+        {
             return Err((
                 "audioReconnectDeviceUnavailable",
                 windows::core::Error::from_hresult(AUDCLNT_E_DEVICE_INVALIDATED),
@@ -399,7 +399,9 @@ impl Endpoint {
         let result = unsafe { device.GetState(&mut state) };
         windows::core::HRESULT(result.0 as i32).ok()?;
         if state != DEVICE_STATE_ACTIVE.0 {
-            return Err(windows::core::Error::from_hresult(AUDCLNT_E_DEVICE_INVALIDATED));
+            return Err(windows::core::Error::from_hresult(
+                AUDCLNT_E_DEVICE_INVALIDATED,
+            ));
         }
         Ok(())
     }
@@ -567,9 +569,15 @@ impl AudioCapture {
         for (index, endpoint) in self.endpoints.iter_mut().enumerate() {
             let system = self.has_system_sound && index == 0;
             let status = statuses[usize::from(!system)];
-            let stage = if system { "system-audio-live" } else { "microphone-live" };
+            let stage = if system {
+                "system-audio-live"
+            } else {
+                "microphone-live"
+            };
             #[cfg(test)]
-            let offline = !system && TEST_MICROPHONE_OFFLINE_UNTIL.with(|until| until.get().is_some_and(|end| now < end));
+            let offline = !system
+                && TEST_MICROPHONE_OFFLINE_UNTIL
+                    .with(|until| until.get().is_some_and(|end| now < end));
             if endpoint.disconnected {
                 if !poll_devices {
                     continue;
@@ -591,7 +599,11 @@ impl AudioCapture {
                     Err((code, error)) => {
                         let failure = (code, error.code().0);
                         if endpoint.last_reconnect_failure != Some(failure) {
-                            super::super::diagnostics::warn_interruption(reconnect_stage, code, error);
+                            super::super::diagnostics::warn_interruption(
+                                reconnect_stage,
+                                code,
+                                error,
+                            );
                             endpoint.last_reconnect_failure = Some(failure);
                         }
                         continue;
@@ -606,7 +618,9 @@ impl AudioCapture {
             let result = (|| {
                 #[cfg(test)]
                 if offline {
-                    return Err(windows::core::Error::from_hresult(AUDCLNT_E_DEVICE_INVALIDATED));
+                    return Err(windows::core::Error::from_hresult(
+                        AUDCLNT_E_DEVICE_INVALIDATED,
+                    ));
                 }
                 if poll_devices {
                     if let Some(device) = endpoint.device.as_ref() {

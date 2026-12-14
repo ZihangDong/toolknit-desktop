@@ -10,7 +10,9 @@ use tauri::Manager;
 pub(crate) use folders::FolderState;
 pub(crate) use launcher::LauncherState;
 pub(crate) use launcher::{apply_scope as apply_launcher_shortcut_scope, open as open_launcher};
-pub(crate) use launcher::{bootstrap as register_launcher_shortcut, unregister as unregister_launcher_shortcut};
+pub(crate) use launcher::{
+    bootstrap as register_launcher_shortcut, unregister as unregister_launcher_shortcut,
+};
 pub(crate) fn bootstrap(app: &tauri::AppHandle) {
     launcher::bootstrap(app);
     folders::bootstrap(app);
@@ -33,15 +35,19 @@ fn string<'a>(value: &'a Value, key: &str) -> Result<&'a str, String> {
 }
 fn database_error(stage: &'static str, error: rusqlite::Error) -> String {
     match &error {
-        rusqlite::Error::SqliteFailure(code, _) => log::warn!(target: "toolknit::workbench", "error_id=TK-FILE-001 stage={stage} reason=sqlite sqlite={:?} extended={}", code.code, code.extended_code),
-        _ => log::warn!(target: "toolknit::workbench", "error_id=TK-FILE-001 stage={stage} reason=database-protocol"),
+        rusqlite::Error::SqliteFailure(code, _) => {
+            log::warn!(target: "toolknit::workbench", "error_id=TK-FILE-001 stage={stage} reason=sqlite sqlite={:?} extended={}", code.code, code.extended_code)
+        }
+        _ => {
+            log::warn!(target: "toolknit::workbench", "error_id=TK-FILE-001 stage={stage} reason=database-protocol")
+        }
     }
     error.to_string()
 }
 
 fn db(folder: &Path) -> Result<rusqlite::Connection, String> {
-    let connection =
-        rusqlite::Connection::open(folder.join("workbench.sqlite")).map_err(|error| database_error("workbench-open", error))?;
+    let connection = rusqlite::Connection::open(folder.join("workbench.sqlite"))
+        .map_err(|error| database_error("workbench-open", error))?;
     connection
         .busy_timeout(std::time::Duration::from_secs(5))
         .map_err(|error| database_error("workbench-timeout-policy", error))?;
