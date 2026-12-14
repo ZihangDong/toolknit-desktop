@@ -50,7 +50,11 @@ function splitCells(row) {
   for (const fragment of row.fragments.sort((left, right) => left.x - right.x)) {
     const previous = cells.at(-1);
     const gap = previous ? fragment.x - (previous.x + previous.width) : Infinity;
-    if (!previous || gap > Math.max(12, row.height * 1.6)) {
+    // PDF text extraction can place adjacent table cells closer than the
+    // previous word-grouping threshold. Keep the threshold tied to the glyph
+    // height so right-aligned numeric cells remain separate while ordinary
+    // words on the same line still combine.
+    if (!previous || gap > Math.max(12, row.height)) {
       cells.push({ text: fragment.text, x: fragment.x, width: fragment.width });
     } else {
       previous.text += ` ${fragment.text}`;

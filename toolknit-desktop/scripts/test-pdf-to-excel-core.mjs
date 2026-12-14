@@ -41,7 +41,7 @@ const rightAlignedRows = [
 ];
 const rightAlignedItems = rightAlignedRows.flatMap((values, index) => {
   const y = 300 - 40 * index;
-  const textWidth = (value, factor = 6) => value.length * factor;
+  const textWidth = (value, factor = 26) => value.length * factor;
   return [
     item(values[0], 45, y, textWidth(values[0])),
     item(values[1], 300 - textWidth(values[1]), y, textWidth(values[1])),

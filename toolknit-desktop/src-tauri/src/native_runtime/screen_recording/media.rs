@@ -979,6 +979,27 @@ impl Session {
         Ok(())
     }
 
+    fn discard_empty_partial_files(&self) -> Result<(), &'static str> {
+        let directory = self.directory()?;
+        for entry in fs::read_dir(&directory).map_err(|error| report("recoveryFailed", error))? {
+            let entry = entry.map_err(|error| report("recoveryFailed", error))?;
+            let name = entry.file_name();
+            let Some(name) = name.to_str() else {
+                continue;
+            };
+            if !name.ends_with(".mp4.partial.mp4") {
+                continue;
+            }
+            let metadata = entry
+                .metadata()
+                .map_err(|error| report("recoveryFailed", error))?;
+            if metadata.is_file() && metadata.len() == 0 {
+                fs::remove_file(entry.path()).map_err(|error| report("recoveryFailed", error))?;
+            }
+        }
+        Ok(())
+    }
+
     pub(super) fn discard_working_part_if_empty(&self, index: u32) {
         let _ = self.discard_empty_part_reservation(index);
     }
@@ -1013,6 +1034,7 @@ impl Session {
 
     fn available_parts(&self) -> Result<Vec<String>, &'static str> {
         self.discard_empty_part_reservations()?;
+        self.discard_empty_partial_files()?;
         recovery_source(
             self.parts(),
             self.target.parent(),
@@ -1023,6 +1045,9 @@ impl Session {
 
     pub(super) fn discard_if_empty(&self) {
         if self.discard_empty_part_reservations().is_err() {
+            return;
+        }
+        if self.discard_empty_partial_files().is_err() {
             return;
         }
         if self.parts().is_ok_and(|parts| parts.is_empty()) {
@@ -1401,10 +1426,10 @@ mod recording_recovery_tests {
         assert_eq!(restored.parts().unwrap(), vec!["000000.mp4.partial.mp4"]);
         restored.discard_if_empty();
         assert!(
-            unknown_empty.exists(),
-            "a placeholder from a prior process is retained"
+            !unknown_empty.exists(),
+            "a zero-byte placeholder is disposable"
         );
-        assert!(recovery_directory.exists());
+        assert!(!recovery_directory.exists());
         let _ = fs::remove_dir_all(recovery_parent);
     }
 
