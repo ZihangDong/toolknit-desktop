@@ -170,4 +170,32 @@ await flush();
 assert.equal(automaticDialogs, 1, 'Disposed windows reject late responses');
 win.dispatchEvent(new Event('online'));
 assert.equal(automaticCalls, 3, 'Automatic check listeners are removed at pagehide');
+let silentDownloads = 0;
+let silentDialogs = 0;
+let silentState = null;
+const silentDocument = new EventTarget();
+silentDocument.hidden = false;
+const silentWindow = new EventTarget();
+const stopSilent = scheduleAutomaticUpdateCheck({
+  enabled: true,
+  silent: true,
+  runtime: {
+    runCheck: async () => ({ release: { version: '3.4.0' } }),
+    getLocalAppVersion: async () => '3.1.0',
+    service: { shouldPrompt: () => true },
+    setState: (kind, version) => { silentState = { kind, version }; }
+  },
+  document: silentDocument,
+  window: silentWindow,
+  delayMs: 0,
+  getDialogController: () => ({
+    open: () => silentDialogs++,
+    downloadInBackground: async () => { silentDownloads++; return true; }
+  })
+});
+await flush();
+assert.equal(silentDownloads, 1, 'Silent mode downloads an available update in the background');
+assert.equal(silentDialogs, 0, 'Silent mode does not open the update dialog');
+assert.deepEqual(silentState, { kind: 'staged', version: '3.4.0' }, 'A staged update is reflected in settings');
+stopSilent();
 console.log('Update contracts passed: dual tags, stable semver, bounds, timeout, concurrency, cache and download destination.');

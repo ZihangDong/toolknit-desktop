@@ -154,6 +154,7 @@ export function initUpdateDialog({ nativeUpdater, openExternalUrl, refreshBackgr
     const focusedWebsite = document.activeElement === websiteButton;
     render();
     if (dialog.open && focusedWebsite && websiteStatus !== 'opening') button.focus({ preventScroll: true });
+    return phase === 'available';
   }
 
   async function openWebsite() {
@@ -194,7 +195,7 @@ export function initUpdateDialog({ nativeUpdater, openExternalUrl, refreshBackgr
     }
   }
 
-  async function downloadUpdate() {
+  async function downloadUpdate({ applyAfterDownload = true } = {}) {
     phase = 'downloading';
     transfer = null;
     updateError = '';
@@ -223,7 +224,23 @@ export function initUpdateDialog({ nativeUpdater, openExternalUrl, refreshBackgr
     render();
     // Dismissing the dialog during a download leaves the verified package ready
     // for a later install without unexpectedly closing an active workspace.
-    if (dialog.open) await applyUpdate();
+    if (applyAfterDownload && dialog.open) await applyUpdate();
+  }
+
+  async function downloadInBackground(value) {
+    const version = stableTagVersion(value?.version);
+    const currentVersion = normalizeVersion(value?.currentVersion)?.raw;
+    if (scope.disposed || !nativeUpdater || !version || !currentVersion
+      || compareVersions(version, currentVersion) <= 0
+      || (release && ['downloading', 'verifying', 'applying'].includes(phase))) return false;
+    release = { version, currentVersion };
+    transfer = null;
+    updateError = '';
+    phase = 'checking';
+    await checkInstaller();
+    if (phase !== 'available') return false;
+    await downloadUpdate({ applyAfterDownload: false });
+    return phase === 'ready';
   }
 
   function requestClose() {
@@ -267,5 +284,5 @@ export function initUpdateDialog({ nativeUpdater, openExternalUrl, refreshBackgr
   };
   scope.event(window, 'pagehide', dispose);
   refreshIcons?.();
-  return { open, dispose };
+  return { open, downloadInBackground, dispose };
 }

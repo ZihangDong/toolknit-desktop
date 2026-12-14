@@ -24,6 +24,29 @@ const INSTALLER: &str = "ToolKnit-Setup.exe";
 const WORKER: &str = "ToolKnit-Update.exe";
 static STAGED: Mutex<Option<Staged>> = Mutex::const_new(None);
 static APPLYING: AtomicBool = AtomicBool::new(false);
+static SILENT_UPDATES: AtomicBool = AtomicBool::new(false);
+
+pub(super) fn set_silent_updates(enabled: bool) {
+    SILENT_UPDATES.store(enabled, Ordering::SeqCst);
+}
+
+pub(in crate::native_runtime) async fn apply_staged_on_quit(
+    window: &WebviewWindow,
+) -> Result<bool, &'static str> {
+    if !SILENT_UPDATES.load(Ordering::SeqCst) {
+        return Ok(false);
+    }
+    let version = STAGED
+        .lock()
+        .await
+        .as_ref()
+        .map(|staged| staged.version.clone());
+    let Some(version) = version else {
+        return Ok(false);
+    };
+    apply(window, &version).await?;
+    Ok(true)
+}
 
 struct Directory {
     path: PathBuf,

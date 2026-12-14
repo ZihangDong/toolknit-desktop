@@ -31,12 +31,12 @@ try {
     const page = await browser.newPage();
     page.on('pageerror', error => console.error('Update harness page error:', error.message));
     page.on('requestfailed', request => console.error('Update harness request failed:', request.url(), request.failure()?.errorText));
-    // Vite's dev server converts JSON modules to JavaScript while leaving
-    // dynamic import attributes in the source. Serve raw JSON to this harness.
+    // Serve JSON imports as JavaScript modules so the browser can load them
+    // without import attributes in this harness.
     await page.route(/\/src\/locales\/(en|zh)\.json\?import$/, async route => {
       const filename = path.posix.basename(new URL(route.request().url()).pathname);
       const body = await readFile(new URL(`../src/locales/${filename}`, import.meta.url));
-      await route.fulfill({ contentType: 'application/json', body });
+      await route.fulfill({ contentType: 'application/javascript', body: `export default ${body.toString()};` });
     });
     await page.route('**/__update-dialog-harness.html', route => route.fulfill({ contentType: 'text/html',
       body: '<html data-tk-auxiliary><head><link rel="stylesheet" href="/src/styles/index.css"></head><body><button id="origin">Origin</button></body></html>' }));
@@ -184,7 +184,7 @@ try {
       check(attempts === 2 && button.disabled && meter.position === -1, 'Repeated click starts only one download and begins with indeterminate progress');
       progress.send({ downloadedBytes: 24 * 1024 * 1024, totalBytes: 48 * 1024 * 1024 });
       check(meter.value === 50 && matches('downloading'), 'Download renders streaming byte progress');
-      window.updateDialogAcceptance = { progress, completeDownload, calls, check, matches, button, closeButton, settle,
+      window.updateDialogAcceptance = { controller, progress, completeDownload, calls, check, matches, button, closeButton, settle,
         endWork: () => { activeWork = false; preserveWork = false; },
         permitSave: () => { preserveWork = true; },
         setHandoffWork: starts => { activeWork = false; workStartsDuringHandoff = starts; },
@@ -225,7 +225,30 @@ try {
       check(saveCount() === 3, 'Each native apply triggers exactly one persistence request');
       check(calls.at(-3) === 'flush' && calls.filter(call => call[0] === 'app_update_download').length === 2, 'Retry after active work flushes the task center and reuses the download');
     });
-    console.log('Native update UI passed with a mocked IPC bridge: eligibility, independent official link, download progress, integrity retry, persistence guard and automatic installer handoff.');
+    await page.evaluate(async () => {
+      const { controller: previousController } = window.updateDialogAcceptance;
+      previousController.dispose();
+      const { initUpdateDialog } = await import('/src/update-dialog.js');
+      const dialog = document.querySelector('#updateDialog');
+      let downloads = 0;
+      let applies = 0;
+      const controller = initUpdateDialog({
+        nativeUpdater: {
+          check: async () => true,
+          download: async (_version, onProgress) => {
+            downloads++;
+            onProgress({ downloadedBytes: 32, totalBytes: 32 });
+          },
+          apply: async () => { applies++; }
+        }
+      });
+      const ready = await controller.downloadInBackground({ version: '6.0.0', currentVersion: '5.0.0' });
+      if (!ready || downloads !== 1 || applies !== 0 || dialog.open) {
+        throw Error('Silent update must stage a verified download without opening a dialog or applying it');
+      }
+      controller.dispose();
+    });
+    console.log('Native update UI passed with a mocked IPC bridge: eligibility, independent official link, background staging, download progress, integrity retry, persistence guard and automatic installer handoff.');
     await page.close();
     report.passed = true;
   } finally { await dev.close(); }

@@ -6,7 +6,9 @@ mod metadata;
 #[cfg(all(windows, target_arch = "x86_64"))]
 mod windows_update;
 #[cfg(all(windows, target_arch = "x86_64"))]
-pub(super) use windows_update::{blocks_new_work, dispatch, maintain_staging};
+pub(super) use windows_update::{
+    apply_staged_on_quit, blocks_new_work, dispatch, maintain_staging,
+};
 
 #[cfg(all(windows, target_arch = "x86_64"))]
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -74,4 +76,12 @@ pub(super) async fn app_update_apply(
         let _ = (window, version);
         Err("update:unsupported")
     }
+}
+
+#[tauri::command]
+pub(super) fn app_update_set_silent(enabled: bool) {
+    #[cfg(all(windows, target_arch = "x86_64"))]
+    windows_update::set_silent_updates(enabled);
+    #[cfg(not(all(windows, target_arch = "x86_64")))]
+    let _ = enabled;
 }

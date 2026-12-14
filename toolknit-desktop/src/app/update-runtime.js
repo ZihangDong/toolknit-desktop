@@ -7,6 +7,11 @@ import { createLifecycleScope } from './tool-lifecycle.js';
 /** Native update IPC is available only in the desktop application. */
 export function createNativeUpdateClient({ isTauri, tauriCorePromise, center = taskCenter, windowRef = globalThis.window }) {
   if (!isTauri) return null;
+  const recheckWork = ({ detail }) => {
+    try { center.flush(); } catch {}
+    detail.blocked = Boolean(activeTaskRows(center).length || activeLocalWork(windowRef).length);
+  };
+  windowRef.addEventListener('toolknit:update-quit-check', recheckWork);
   return {
     async check(version) {
       const { invoke } = await tauriCorePromise;
@@ -22,14 +27,16 @@ export function createNativeUpdateClient({ isTauri, tauriCorePromise, center = t
       const { invoke } = await tauriCorePromise;
       const hasActiveWork = () => activeTaskRows(center).length || activeLocalWork(windowRef).length;
       if (hasActiveWork()) throw new Error('update:active-tasks');
-      const recheckWork = ({ detail }) => { detail.blocked = Boolean(hasActiveWork()); };
       center.flush();
-      windowRef.addEventListener('toolknit:update-quit-check', recheckWork);
-      try {
-        await invoke('app_update_apply', { version });
-      } finally {
-        windowRef.removeEventListener('toolknit:update-quit-check', recheckWork);
-      }
+      await invoke('app_update_apply', { version });
+    },
+    async configureSilentUpdates(enabled) {
+      const { invoke } = await tauriCorePromise;
+      await invoke('app_update_set_silent', { enabled });
+    },
+    async configureCloseToTray(enabled) {
+      const { invoke } = await tauriCorePromise;
+      await invoke('app_set_close_to_tray', { enabled });
     }
   };
 }
@@ -73,6 +80,8 @@ export function createUpdateRuntime({
         ? translate('settings.versionAvailable', { version })
         : kind === 'up-to-date'
           ? translate('settings.versionUpToDate', { version })
+        : kind === 'staged'
+          ? translate('settings.versionUpdateReady', { version })
           : kind === 'error'
             ? translate('settings.versionUpdateFailed')
             : translate('settings.versionCurrent', { version });
@@ -128,6 +137,7 @@ export function createUpdateRuntime({
 
 export function scheduleAutomaticUpdateCheck({
   enabled = false,
+  silent = false,
   runtime,
   getDialogController = () => null,
   document: doc = globalThis.document,
@@ -150,7 +160,12 @@ export function scheduleAutomaticUpdateCheck({
       completed = true;
       const currentVersion = await runtime.getLocalAppVersion();
       if (scope.isCurrent(token) && runtime.service.shouldPrompt(result, currentVersion)) {
-        getDialogController()?.open({ ...result.release, currentVersion });
+        const release = { ...result.release, currentVersion };
+        if (silent) {
+          const ready = await getDialogController()?.downloadInBackground(release);
+          if (ready) runtime.setState('staged', release.version);
+        }
+        else getDialogController()?.open(release);
       }
     } catch { /* Optional automatic check retries on visibility or connectivity. */ }
     finally { running = false; }

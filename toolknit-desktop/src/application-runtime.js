@@ -665,6 +665,22 @@
       const checkVersionUpdateBtn = document.getElementById('checkVersionUpdateBtn');
       const openAvailableUpdateBtn = document.getElementById('openAvailableUpdateBtn');
       const openReleasePageBtn = document.getElementById('openReleasePageBtn');
+      const silentUpdateToggle = document.getElementById('silentUpdateToggle');
+      const closeToTrayToggle = document.getElementById('closeToTrayToggle');
+      const SILENT_UPDATE_KEY = 'toolknit.silent-update.v1';
+      const CLOSE_TO_TRAY_KEY = 'toolknit.close-to-tray.v1';
+      let silentUpdatesEnabled = false;
+      let closeToTrayEnabled = true;
+      try { silentUpdatesEnabled = localStorage.getItem(SILENT_UPDATE_KEY) === '1'; } catch {}
+      try { closeToTrayEnabled = localStorage.getItem(CLOSE_TO_TRAY_KEY) !== '0'; } catch {}
+      let automaticUpdateChecksReady = false;
+      let disposeAutomaticUpdateCheck = null;
+      const renderSilentUpdateToggle = () => {
+        silentUpdateToggle?.setAttribute('aria-pressed', String(silentUpdatesEnabled));
+      };
+      const renderCloseToTrayToggle = () => {
+        closeToTrayToggle?.setAttribute('aria-pressed', String(closeToTrayEnabled));
+      };
       const APP_VERSION_FALLBACK = '3.5.0';
       let updateDialogController = null;
       const updateRuntime = createUpdateRuntime({
@@ -686,6 +702,44 @@
       const renderVersionUpdateStatus = updateRuntime.render;
       const setVersionUpdateState = updateRuntime.setState;
       const runVersionUpdateCheck = updateRuntime.runCheck;
+
+      const updateNativeClient = createNativeUpdateClient({ isTauri: isTauri && !isScreenPickerWindow, tauriCorePromise });
+      const configureSilentUpdates = async () => {
+        try { await updateNativeClient?.configureSilentUpdates(silentUpdatesEnabled); }
+        catch (error) { reportFeatureFailure('app-update', 'configure-silent-updates', error); }
+      };
+      const configureCloseToTray = async () => {
+        try { await updateNativeClient?.configureCloseToTray(closeToTrayEnabled); }
+        catch (error) { reportFeatureFailure('app-update', 'configure-close-to-tray', error); }
+      };
+      const refreshAutomaticUpdateChecks = () => {
+        disposeAutomaticUpdateCheck?.();
+        disposeAutomaticUpdateCheck = automaticUpdateChecksReady
+          ? scheduleAutomaticUpdateCheck({
+            enabled: isTauri && !isScreenPickerWindow,
+            silent: silentUpdatesEnabled,
+            runtime: updateRuntime,
+            getDialogController: () => updateDialogController
+          })
+          : null;
+      };
+      renderSilentUpdateToggle();
+      renderCloseToTrayToggle();
+      void configureSilentUpdates();
+      void configureCloseToTray();
+      silentUpdateToggle?.addEventListener('click', () => {
+        silentUpdatesEnabled = !silentUpdatesEnabled;
+        try { localStorage.setItem(SILENT_UPDATE_KEY, silentUpdatesEnabled ? '1' : '0'); } catch {}
+        renderSilentUpdateToggle();
+        void configureSilentUpdates();
+        refreshAutomaticUpdateChecks();
+      });
+      closeToTrayToggle?.addEventListener('click', () => {
+        closeToTrayEnabled = !closeToTrayEnabled;
+        try { localStorage.setItem(CLOSE_TO_TRAY_KEY, closeToTrayEnabled ? '1' : '0'); } catch {}
+        renderCloseToTrayToggle();
+        void configureCloseToTray();
+      });
 
       checkVersionUpdateBtn?.addEventListener('click', () => void runVersionUpdateCheck());
       openAvailableUpdateBtn?.addEventListener('click', () => updateRuntime.openAvailableUpdate());
@@ -2075,7 +2129,7 @@
       if (isAiTableDemoEntry) void lazyFeatureRegistry.open('ai-table');
 
       updateDialogController = initUpdateDialog({
-        nativeUpdater: createNativeUpdateClient({ isTauri: isTauri && !isScreenPickerWindow, tauriCorePromise }),
+        nativeUpdater: updateNativeClient,
         openExternalUrl,
         refreshBackgroundRendering: syncHomeV2Background,
         refreshIcons: () => createIcons({ icons })
@@ -2095,9 +2149,6 @@
         releaseAnnouncement.openIfNeeded();
         await releaseAnnouncement.acknowledged;
         if (releaseAnnouncement.disposed) return;
-        scheduleAutomaticUpdateCheck({
-          enabled: isTauri && !isScreenPickerWindow,
-          runtime: updateRuntime,
-          getDialogController: () => updateDialogController
-        });
+        automaticUpdateChecksReady = true;
+        refreshAutomaticUpdateChecks();
       });

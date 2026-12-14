@@ -1,13 +1,19 @@
 use super::office;
 use super::*;
 use std::sync::{
-    atomic::{AtomicU32, Ordering},
+    atomic::{AtomicBool, AtomicU32, Ordering},
     Mutex,
 };
 use tokio::sync::oneshot;
 
 static NEXT_TRAY_QUIT: AtomicU32 = AtomicU32::new(1);
 static PENDING_TRAY_QUIT: Mutex<Option<QuitSaveRequest>> = Mutex::new(None);
+static CLOSE_TO_TRAY: AtomicBool = AtomicBool::new(true);
+
+#[tauri::command]
+fn app_set_close_to_tray(enabled: bool) {
+    CLOSE_TO_TRAY.store(enabled, Ordering::SeqCst);
+}
 
 struct QuitSaveRequest {
     id: u32,
@@ -120,6 +126,8 @@ pub fn run() {
             app_update::app_update_check,
             app_update::app_update_download,
             app_update::app_update_apply,
+            app_update::app_update_set_silent,
+            app_set_close_to_tray,
             uninstall_task_choice,
             complete_uninstall_tasks,
             uninstall_task_status,
@@ -354,8 +362,12 @@ pub fn run() {
                     // close-to-tray behavior used by ToolKnit.
                     "main" => {
                         api.prevent_close();
-                        if platform::window_visibility::hide_on_main_thread(window).is_err() {
-                            log::warn!("error_id=TK-CORE-003 stage=main-window-hide reason=window-operation-failed");
+                        if CLOSE_TO_TRAY.load(Ordering::SeqCst) {
+                            if platform::window_visibility::hide_on_main_thread(window).is_err() {
+                                log::warn!("error_id=TK-CORE-003 stage=main-window-hide reason=window-operation-failed");
+                            }
+                        } else {
+                            request_tray_quit(window.app_handle());
                         }
                     }
                     // The picker minimizes the main window while it is active.
@@ -547,6 +559,10 @@ pub(super) fn request_tray_quit(app: &tauri::AppHandle) {
     };
     let app = app.clone();
     tauri::async_runtime::spawn(async move {
+        #[cfg(all(windows, target_arch = "x86_64"))]
+        if let Ok(true) = app_update::apply_staged_on_quit(&window).await {
+            return;
+        }
         match save_before_quit(&window, false).await {
             Ok(()) => app.exit(0),
             Err("update:busy") => {}
