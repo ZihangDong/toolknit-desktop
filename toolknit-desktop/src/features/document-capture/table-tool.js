@@ -76,31 +76,37 @@ export function initTableScanTool(context, { toolId = 'table-scan', extractPdfTe
       const { canvas: preview } = state.view;
       return withPdfTableSections(pdf, page + 1, operation, async (sections, source = preview) => {
         const results = [];
-        try {
-          for (const [index, section] of sections.entries()) {
-            operation.check();
-            if (section.table) {
-              results.push(section.table);
-              continue;
-            }
-            if (!hasOcr) throw new Error('capture:ocr-unavailable');
-            const table = await readTable(source, section.crop, ocr, operation,
-              value => progress((index * 100 + value) / sections.length));
-            if (section.crop && table.values.flat().filter(value => value.trim()).length < 2) {
-              throw new Error('capture:table-recognition-incomplete');
-            }
-            results.push(table);
+        let partial = false;
+        for (const [index, section] of sections.entries()) {
+          operation.check();
+          if (section.table) {
+            results.push(section.table);
+            continue;
           }
-        } catch (error) {
-          const nativeTables = sections.filter(section => section.table).map(section => section.table);
-          if (nativeTables.length && error.message === 'capture:table-recognition-incomplete'
-            && window.confirm(tr('pdfExcel.nativeOnlyConfirm'))) {
-            return combinePdfTables(nativeTables);
+          if (!hasOcr) {
+            partial = true;
+            continue;
           }
-          throw error;
+          const table = await readTable(source, section.crop, ocr, operation,
+            value => progress((index * 100 + value) / sections.length)).catch(error => {
+            if (error?.message !== 'capture:grid') throw error;
+            return null;
+          });
+          if (!table || table.values.flat().filter(value => value.trim()).length < 2) {
+            partial = true;
+            continue;
+          }
+          results.push(table);
         }
-        return combinePdfTables(results);
-      }, { ignoreSmallMarginDecorations: extractPdfText });
+        operation.check();
+        if (partial) {
+          const confirmKey = hasOcr ? 'pdfExcel.skipUnrecognizedConfirm' : 'pdfExcel.skipUnavailableConfirm';
+          if (!sections.some(section => section.table?.values.length) || !window.confirm(tr(confirmKey))) {
+            throw new Error(hasOcr ? 'capture:table-recognition-incomplete' : 'capture:ocr-unavailable');
+          }
+        }
+        return { ...combinePdfTables(results), partial };
+      });
     }
     function recognize() {
       if (!state.view || !(hasOcr || (extractPdfText && state.source?.pdf))) return;
@@ -126,7 +132,8 @@ export function initTableScanTool(context, { toolId = 'table-scan', extractPdfTe
         clearOutput();
         show();
         annotations();
-        notice(result.values.some(row => row.some(Boolean)) ? `${prefix}.recognized` : 'table.noText');
+        if (result.partial) notice('pdfExcel.partial');
+        else notice(result.values.some(row => row.some(Boolean)) ? `${prefix}.recognized` : 'table.noText');
       });
     }
     event('recognize', 'click', recognize);

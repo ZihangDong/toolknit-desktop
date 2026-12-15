@@ -43,6 +43,7 @@ export const DESKTOP_COVERAGE = Object.freeze([
   entry('markdown-editor', ['markdown_html'], 'partial', 'Standalone safe HTML and MathML; Mermaid remains code and images are not embedded. Interactive editor/drafts are excluded.'),
   entry('image-color-replace', ['image_color_replace']), entry('image-convert', ['image_convert']), entry('image-compress', ['image_compress']), entry('image-crop', ['image_crop']),
   entry('image-stitch', ['image_stitch']), entry('icon-gen', ['image_icons']),
+  entry('logo-design', [], 'desktop-only', 'Logo editing, live preview and SVG/PNG export are available in the desktop designer.'),
   entry('taskbar-appearance', [], 'desktop-only', 'Windows system settings and taskbar appearance controls require the interactive desktop app.'),
   entry('hardware-overview', ['hardware_overview']), entry('hardware-cpu-memory', ['hardware_cpu_memory', 'hardware_cpu_memory_live_stats']),
   entry('hardware-gpu-display', ['hardware_gpu_display']), entry('hardware-mainboard', ['hardware_mainboard_firmware']), entry('hardware-storage', ['hardware_storage_health']),

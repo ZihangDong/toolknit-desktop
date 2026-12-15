@@ -6314,7 +6314,7 @@
         "grid": "No regular grid found. Select a single table with a complete outside border and clear row and column lines.",
         "grid-size": "The table exceeds 1,200 cells or 50 columns. Select a smaller area.",
         "cell-size": "A cell exceeds Excel's 32,767-character limit. Split the content before exporting.",
-        "ocr-unavailable": "This page has no extractable text. Scanned pages require local OCR.",
+        "ocr-unavailable": "Local OCR is required to read scanned regions.",
         "ocr-result": "Local OCR returned an invalid result. Try again.",
         "not-installed": "Install the local OCR model first.",
         "output-size": "The redacted copy exceeds 64 MB. Split the source document first.",
@@ -6398,7 +6398,9 @@
         "exporting": "Creating the Excel workbook…",
         "saved": "Exported extracted pages, with one worksheet per page.",
         "sheet": "Page {page}",
-        "nativeOnlyConfirm": "OCR could not confidently identify a scanned table. Extract only the native PDF text tables on this page and leave scanned regions out?"
+        "skipUnrecognizedConfirm": "OCR could not confirm a table in some scanned regions. Skip those regions and keep the tables already extracted?",
+        "skipUnavailableConfirm": "Local OCR is unavailable. Skip the scanned regions and extract only the native PDF text tables?",
+        "partial": "Some scanned regions were skipped. Review the extracted tables before exporting."
       }
     },
     "pdfObjectRemove": {

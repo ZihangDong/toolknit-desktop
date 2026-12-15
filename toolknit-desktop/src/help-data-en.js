@@ -714,6 +714,19 @@ toolknit ppt draft --outline-file outline.json --output-dir out --theme minimal-
     </div>`
   },
 
+  'logo-design': {
+    title: 'Logo Designer',
+    html: `<div class="help-doc">
+      <h2>Logo Designer</h2>
+      <ol class="help-steps">
+        <li>Enter a brand name and an optional tagline.</li>
+        <li>Choose a mark, layout, and primary color. The preview updates as you make changes. Choose the wordmark layout for text only.</li>
+        <li>Export SVG to continue editing in a vector editor, or export a 1600 × 600 pixel PNG.</li>
+      </ol>
+      <p>Drawing and export happen on this device.</p>
+    </div>`
+  },
+
   'icon-gen': {
     title: 'Icon Generator',
     html: `<div class="help-doc">

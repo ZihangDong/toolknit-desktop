@@ -184,10 +184,16 @@ try {
     }) : route.continue());
   const page = await context.newPage();
   const errors = [];
+  const dialogs = [];
   let recognitionCalls = 0;
   let unobstructedScan;
   let active;
   page.on('pageerror', error => errors.push(error.message));
+  page.on('dialog', async dialog => {
+    dialogs.push(dialog.message());
+    if (active.confirmSkip) await dialog.accept();
+    else await dialog.dismiss();
+  });
   await page.exposeFunction('__recognizePdfExcelFixture', async imageData => {
     recognitionCalls++;
     active.calls++;
@@ -197,6 +203,7 @@ try {
     }
     if (active.failSecond && active.calls === 2) throw new Error('ocr:inference');
     if (active.fail) throw new Error('ocr:inference');
+    if (active.checkLogo && active.calls <= 2) return { width: 300, height: 150, lines: [] };
     if (active.pageNumberOnly) return {
       width: 600, height: 300,
       lines: [{ text: 'Page 1', x: 500, y: 250, width: 50, height: 12, confidence: 1 }]
@@ -248,18 +255,21 @@ try {
   async function recognize(name, options) {
     active = { ...options, calls: 0 };
     const before = recognitionCalls;
+    const previousDialogs = dialogs.length;
     await part('file').setInputFiles(await writePdf(name, options));
     await page.waitForFunction(name => document.querySelector('#pdfToExcelOverlay [data-part="fileName"]')
       ?.textContent === name + '.pdf', name);
     await part('recognize').click();
     await page.waitForFunction(() => !window.__pdfExcel.busy);
     const calls = recognitionCalls - before;
-    const scanCount = options.repeatedScans?.length ?? (options.secondScan ? 2 : 1);
+    const scanCount = options.scan ? options.repeatedScans?.length ?? (options.secondScan ? 2 : 1) : 0;
+    const logoCalls = options.checkLogo ? 2 : 0;
     const detail = name + ' (' + await part('status').textContent() + ')';
-    if (!options.scan || options.unavailable) assert.equal(calls, 0, detail);
-    else if (modelRunner && !options.fail && !options.pageNumberOnly && !options.failSecond && !options.pause) {
-      assert(calls >= scanCount, detail);
-    } else assert.equal(calls, scanCount, detail);
+    if (options.unavailable) assert.equal(calls, 0, detail);
+    else if (scanCount && modelRunner && !options.fail && !options.pageNumberOnly && !options.failSecond && !options.pause) {
+      assert(calls >= scanCount + logoCalls, detail);
+    } else assert.equal(calls, scanCount + logoCalls, detail);
+    assert.equal(dialogs.length - previousDialogs, Object.hasOwn(options, 'confirmSkip') ? 1 : 0, detail);
   }
 
   async function assertWorkbook(name, expected) {
@@ -293,16 +303,39 @@ try {
       `${name} Amount column sum`);
   }
 
-  const logoNativeRows = table;
-  for (const [name, width, height] of [
-    ['native-table-with-geometric-header-logo', 30, 15],
-    ['native-table-with-large-geometric-header-logo', 60, 30],
-    ['native-table-with-extra-large-geometric-header-logo', 120, 60]
+  const compactScan = { x: 40, y: 380, width: 120, height: 60 };
+  const nativeRows = [['Item', 'Qty'], ['Paper', 5]];
+  for (const [position, y, expected] of [
+    ['header', 380, [...table, ...nativeRows]],
+    ['body', 285, [...table, ...nativeRows]],
+    ['footer', 15, [...nativeRows, ...table]]
   ]) {
-    await recognize(name, { items: nativeTable, pageHeight: 460, withLogo: true,
-      logoBounds: { x: 40, y: 380, width, height } });
-    await assertWorkbook(name, logoNativeRows);
+    const name = `compact-${position}-scan`;
+    await recognize(name, { items: mixedNativeItems, scan: { ...compactScan, y }, pageHeight: 460 });
+    await assertWorkbook(name, expected);
   }
+  await recognize('compact-header-scan-ocr-error', {
+    items: mixedNativeItems, scan: compactScan, pageHeight: 460, fail: true
+  });
+  assert.equal(await part('save').isEnabled(), false);
+
+  const logoOptions = { items: nativeTable, pageHeight: 460, withLogo: true };
+  await recognize('native-table-with-geometric-header-logo', {
+    ...logoOptions, logoBounds: { ...compactScan, width: 30, height: 15 }
+  });
+  await assertWorkbook('native table with small logo', table);
+
+  await recognize('native-table-with-large-geometric-header-logo', {
+    ...logoOptions, logoBounds: { ...compactScan, width: 60, height: 30 }, checkLogo: true, confirmSkip: false
+  });
+  assert.equal(await part('save').isEnabled(), false, 'declining to skip an unreadable region must leave export disabled');
+
+  await recognize('mixed-page-with-unreadable-header-logo', {
+    ...logoOptions, items: mixedNativeItems, logoBounds: compactScan, scan: { ...compactScan, y: 285 },
+    checkLogo: true, confirmSkip: true
+  });
+  assert.equal(await part('status').textContent(), '已跳过部分扫描区域。导出前请核对已提取的表格。');
+  await assertWorkbook('skipping an unreadable logo preserves both extracted tables', [...table, ...nativeRows]);
 
   for (const [name, options, expected] of [
     ['native-edge-table', { items: nativeTable }, table],
@@ -379,7 +412,17 @@ try {
     items: nativeTable, pageHeight: 460, withLogo: true, unavailable: true,
     logoBounds: { x: 40, y: 380, width: 30, height: 15 }
   });
-  await assertWorkbook('geometric header logo without OCR runtime', logoNativeRows);
+  await assertWorkbook('geometric header logo without OCR runtime', table);
+  await recognize('compact-header-scan-no-ocr', {
+    items: mixedNativeItems, scan: compactScan, pageHeight: 460, unavailable: true, confirmSkip: false
+  });
+  assert.equal(await part('save').isEnabled(), false);
+  await recognize('compact-header-scan-no-ocr-confirm-skip', {
+    items: mixedNativeItems, scan: compactScan, pageHeight: 460, unavailable: true, confirmSkip: true
+  });
+  assert.match(dialogs.at(-1), /Local OCR is unavailable/);
+  assert.match(await part('status').textContent(), /Some scanned regions were skipped/);
+  await assertWorkbook('native table after confirming skip without OCR', nativeRows);
   assert.deepEqual(errors, []);
   console.log('PASS native and scanned PDF routing, OCR error handling and XLSX cell readback (' + (modelRunner ? 'local OCR model' : 'simulated OCR') + ')');
 } finally {

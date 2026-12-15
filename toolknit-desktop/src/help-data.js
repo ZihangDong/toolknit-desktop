@@ -744,6 +744,19 @@ toolknit ppt draft --outline-file outline.json --output-dir out --theme minimal-
     </div>`
   },
 
+  'logo-design': {
+    title: 'Logo 设计器',
+    html: `<div class="help-doc">
+      <h2>Logo 设计器</h2>
+      <ol class="help-steps">
+        <li>输入品牌名称和可选的副标题。</li>
+        <li>选择图形、排版和主色，在右侧实时预览。使用「纯字标」可只显示文字。</li>
+        <li>导出 SVG 可在矢量编辑器中继续调整，或导出 1600 × 600 像素的 PNG。</li>
+      </ol>
+      <p>绘制和导出均在本机完成。</p>
+    </div>`
+  },
+
   'icon-gen': {
     title: '图标生成器',
     html: `<div class="help-doc">

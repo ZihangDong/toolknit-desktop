@@ -137,6 +137,7 @@ const toolToHelp = new Map([
   ['image-compress', 'img-compress'],
   ['image-stitch', 'image-stitch'],
   ['icon-gen', 'icon-gen'],
+  ['logo-design', 'logo-design'],
   ['convert', 'audio-convert'],
   ['bpm-detect', 'bpm-detect'],
   ['audio-clip', 'audio-clip'],

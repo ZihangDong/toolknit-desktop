@@ -4567,6 +4567,12 @@
       "note": ""
     },
     {
+      "desktop": "logo-design",
+      "scope": "desktop-only",
+      "tools": [],
+      "note": "Logo editing, live preview and SVG/PNG export are available in the desktop designer."
+    },
+    {
       "desktop": "taskbar-appearance",
       "scope": "desktop-only",
       "tools": [],

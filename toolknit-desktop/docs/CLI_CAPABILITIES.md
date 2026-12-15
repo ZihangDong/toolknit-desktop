@@ -91,7 +91,7 @@
 
 ## 桌面覆盖
 
-94 个桌面工具：61 项支持、6 项按明确范围部分支持、27 项保留桌面。MCP 另有 PDF 检查、模型管理和工程编辑等辅助接口，因此数量与桌面卡片数不同。
+95 个桌面工具：61 项支持、6 项按明确范围部分支持、28 项保留桌面。MCP 另有 PDF 检查、模型管理和工程编辑等辅助接口，因此数量与桌面卡片数不同。
 
 | 桌面工具 ID | 覆盖 | MCP 接口 / 说明 |
 | --- | --- | --- |
@@ -162,6 +162,7 @@
 | `image-crop` | 支持 | `toolknit_image_crop` |
 | `image-stitch` | 支持 | `toolknit_image_stitch` |
 | `icon-gen` | 支持 | `toolknit_image_icons` |
+| `logo-design` | 保留桌面 |  Logo editing, live preview and SVG/PNG export are available in the desktop designer. |
 | `taskbar-appearance` | 保留桌面 |  Windows system settings and taskbar appearance controls require the interactive desktop app. |
 | `hardware-overview` | 支持 | `toolknit_hardware_overview` |
 | `hardware-cpu-memory` | 支持 | `toolknit_hardware_cpu_memory`, `toolknit_hardware_cpu_memory_live_stats` |

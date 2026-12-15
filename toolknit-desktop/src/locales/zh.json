@@ -6314,7 +6314,7 @@
         "grid": "未找到规则网格。请框选一个表格，确保完整保留外框和清晰的行列边线。",
         "grid-size": "当前表格超过 1,200 个单元格或 50 列，请分区处理。",
         "cell-size": "单元格超过 Excel 的 32,767 字符限制，请拆分内容后再导出。",
-        "ocr-unavailable": "此页面没有可提取文字。扫描件识别需要可用的本地 OCR。",
+        "ocr-unavailable": "识别扫描区域需要可用的本地 OCR。",
         "ocr-result": "本地 OCR 返回了无效结果，请重试。",
         "not-installed": "请先安装本地 OCR 模型。",
         "output-size": "脱敏副本超过 64 MB，请先拆分原文档。",
@@ -6398,7 +6398,9 @@
         "exporting": "正在生成 Excel 工作簿…",
         "saved": "已导出所提取页面，每页对应一个工作表。",
         "sheet": "第 {page} 页",
-        "nativeOnlyConfirm": "OCR 未能可靠确认扫描表格。是否仅提取此页 PDF 原生文字表格，并跳过扫描区域？"
+        "skipUnrecognizedConfirm": "OCR 未能确认部分扫描区域中的表格。是否跳过这些区域，保留已提取的表格？",
+        "skipUnavailableConfirm": "本地 OCR 不可用。是否跳过扫描区域，仅提取 PDF 原生文字表格？",
+        "partial": "已跳过部分扫描区域。导出前请核对已提取的表格。"
       }
     },
     "pdfObjectRemove": {
