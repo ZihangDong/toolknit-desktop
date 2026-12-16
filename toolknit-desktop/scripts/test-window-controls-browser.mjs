@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { createRequire } from 'node:module';
-import { mkdir, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { preview } from 'vite';
 
@@ -11,7 +11,8 @@ const server = await preview({ configFile: false, logLevel: 'error', preview: { 
 const browser = await chromium.launch({ channel: 'msedge', headless: true });
 const url = `http://127.0.0.1:${server.httpServer.address().port}/`;
 const report = { checks: [], errors: [], scope: 'Real app DOM with simulated native replies; actual HWND visibility is covered by Rust tests.' };
-await mkdir('tmp/window-close-fix', { recursive: true });
+await mkdir('tmp/test-runs', { recursive: true });
+const output = await mkdtemp(path.resolve('tmp/test-runs/window-controls-'));
 try {
   for (const theme of ['light', 'dark']) {
     const context = await browser.newContext({ viewport: { width: 1400, height: 920 } });
@@ -19,19 +20,22 @@ try {
       ? route.continue() : route.fulfill({ body: '[]', contentType: 'application/json' }));
     await context.addInitScript(theme => {
       localStorage.setItem('toolknit.theme.v3', theme);
-      localStorage.setItem('toolknit-lang', 'zh');
+      localStorage.setItem('toolknit-lang', theme === 'dark' ? 'en' : 'zh');
+      localStorage.setItem('toolknit_release_notice_acknowledged_version', '3.5.0');
       let id = 0, resizable = false;
       const callbacks = new Map(), listeners = new Map();
-      window.__windowTest = { calls: [], visible: true, fail: false };
+      window.__windowTest = { calls: [], visible: true, tray: null, quits: 0 };
       window.__TAURI_EVENT_PLUGIN_INTERNALS__ = { unregisterListener: (_, key) => listeners.delete(key) };
       window.__TAURI_INTERNALS__ = {
         metadata: { currentWindow: { label: 'main' }, currentWebview: { label: 'main' } },
         transformCallback: fn => { callbacks.set(++id, fn); return id; }, unregisterCallback: key => callbacks.delete(key),
         invoke: async (command, args = {}) => {
           const state = window.__windowTest; state.calls.push(command);
-          if (command === 'hide_main_window') {
-            if (state.fail) throw Error('window:hide-failed');
-            state.visible = false; return;
+          if (command === 'app_set_close_to_tray') { state.tray = args.enabled; return; }
+          if (command === 'plugin:window|close') {
+            if (state.tray) state.visible = false;
+            else state.quits++;
+            return;
           }
           if (command === 'plugin:window|hide') throw Error('Unexpected cached hide path');
           if (command === 'plugin:event|listen') { listeners.set(++id, args); return id; }
@@ -40,10 +44,14 @@ try {
           if (command === 'plugin:window|is_resizable') return resizable;
           if (/plugin:window\|(?:is_maximized|is_fullscreen|is_decorated)/.test(command)) return false;
           if (command === 'plugin:window|current_monitor') return { scaleFactor: 1, size: { width: 1920, height: 1080 }, workArea: { position: { x: 0, y: 0 }, size: { width: 1920, height: 1040 } } };
-          if (command === 'plugin:app|version') return '3.2.0';
+          if (command === 'plugin:app|version') return '3.5.0';
           if (command === 'get_install_lang') return 'zh';
           if (/get_(?:output_root|default_output_root|documents_dir|download_dir)/.test(command)) return 'C:/TestOutput';
-          if (command === 'get_autostart') return { supported: true, enabled: false };
+          if (command === 'get_autostart' || command === 'get_f12_devtools') return { supported: true, enabled: false };
+          if (command === 'local_ocr') return { ready: false, installing: false };
+          if (command === 'shortcut_scopes') return {};
+          if (command === 'get_screen_picker_shortcut') return { value: null };
+          if (command === 'launcher_settings' || command === 'screen_recording_hotkey') return { shortcut: null };
           if (command === 'clipboard_history') return { enabled: false, total: 0, items: [] };
           if (command === 'local_translation') return { ready: false, installing: false, progress: {}, targetLanguage: 'zh-Hans' };
           if (command === 'quick_screenshot') return { history: false, shortcut: 'Alt+Q' };
@@ -63,10 +71,10 @@ try {
     await page.waitForSelector('#homeToolGrid .tool-result-card'); await settle();
     const closeAndRestore = async (name, selector, overlay) => {
       for (let iteration = 0; iteration < 3; iteration++) {
-        const before = await page.evaluate(() => window.__windowTest.calls.filter(name => name === 'hide_main_window').length);
+        const before = await page.evaluate(() => window.__windowTest.calls.filter(name => name === 'plugin:window|close').length);
         await page.locator(selector).click();
         await page.waitForFunction(() => !window.__windowTest.visible);
-        assert.equal(await page.evaluate(() => window.__windowTest.calls.filter(name => name === 'hide_main_window').length), before + 1);
+        assert.equal(await page.evaluate(() => window.__windowTest.calls.filter(name => name === 'plugin:window|close').length), before + 1);
         if (overlay) assert.equal(await page.locator(overlay).evaluate(node => node.classList.contains('visible') && !node.inert), true,
           'closing to tray must retain the current page');
         await page.evaluate(() => { window.__windowTest.visible = true; window.dispatchEvent(new Event('focus')); });
@@ -82,10 +90,34 @@ try {
     await page.locator('[data-tool="pdf-merge"]').first().evaluate(node => node.click());
     await page.waitForSelector('#pdfMergeOverlay.visible'); await settle();
     await closeAndRestore('PDF tool', '#pdfMergeOverlay [data-action="close"]', '#pdfMergeOverlay');
+    await page.reload();
+    await page.waitForSelector('#homeToolGrid .tool-result-card'); await settle();
+    await page.locator('#homeV2Settings').click(); await settle();
+    const toggle = page.locator('#closeToTrayToggle');
+    assert.equal(await toggle.getAttribute('aria-pressed'), 'true');
+    await toggle.click();
+    await page.waitForFunction(() => window.__windowTest.tray === false);
+    assert.equal(await toggle.getAttribute('aria-pressed'), 'false');
+    const requestQuit = async selector => {
+      const before = await page.evaluate(() => window.__windowTest.quits);
+      await page.locator(selector).click();
+      await page.waitForFunction(before => window.__windowTest.quits === before + 1, before);
+      assert.equal(await page.evaluate(() => window.__windowTest.calls.includes('hide_main_window')), false);
+    };
+    await requestQuit('#settingsOverlay [data-action="close"]');
+    await page.locator('#settingsBack').click(); await settle();
+    await requestQuit('.app > .home-v2-topbar [data-action="close"]');
+    await page.reload();
+    await page.waitForFunction(() => window.__windowTest.tray === false); await settle();
+    await requestQuit('.app > .home-v2-topbar [data-action="close"]');
+    await page.locator('[data-tool="logo-design"]').first().evaluate(node => node.click());
+    await page.waitForSelector('#logoDesignOverlay.visible'); await settle();
+    await requestQuit('#logoDesignOverlay [data-tool-window="close"]');
+    report.checks.push(`${theme}: settings, home and Logo Designer request quit including after reload`);
     await context.close();
   }
   assert.deepEqual(report.errors, []);
-  await writeFile('tmp/window-close-fix/browser.json', JSON.stringify(report, null, 2));
+  await writeFile(path.join(output, 'browser.json'), JSON.stringify(report, null, 2));
   console.log(JSON.stringify(report));
 } finally {
   await browser.close(); await new Promise(resolve => server.httpServer.close(resolve));

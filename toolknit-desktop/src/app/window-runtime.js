@@ -237,9 +237,9 @@ export function createWindowRuntime({
         release = scope.use(() => { clearTimeout(timer); resolve(); });
       });
       try {
-        // Screenshot restoration can show the HWND without updating Tao's
-        // visibility cache. The native command verifies the actual hide.
-        const operation = action === 'close' ? tauriCorePromise.then(({ invoke }) => invoke('hide_main_window'))
+        // Request the same native CloseRequested policy as Alt+F4. Explicit
+        // hide operations remain independent of the close-to-tray setting.
+        const operation = action === 'close' ? appWindow.close()
           : action === 'minimize' ? appWindow.minimize() : appWindow.toggleMaximize();
         await Promise.race([operation, expired]);
         if (!scope.disposed && action === 'maximize') scheduleFrameSync();
