@@ -468,17 +468,71 @@ async fn blocking<T: Send + 'static>(
 }
 
 #[cfg(windows)]
-static ACTIVE_FILE_TASKS: AtomicU64 = AtomicU64::new(0);
+struct FileTasks {
+    count: AtomicU64,
+    closing: AtomicBool,
+}
 
 #[cfg(windows)]
-struct ActiveFileTask;
+impl FileTasks {
+    const fn new() -> Self {
+        Self {
+            count: AtomicU64::new(0),
+            closing: AtomicBool::new(false),
+        }
+    }
+
+    fn register(&self) -> Result<ActiveFileTask<'_>, &'static str> {
+        // Each exit path closes its gate before checking for active work.
+        self.count.fetch_add(1, Ordering::SeqCst);
+        let task = ActiveFileTask(self);
+        if self.closing.load(Ordering::SeqCst) {
+            return Err("busy");
+        }
+        Ok(task)
+    }
+
+    fn close(&self) {
+        self.closing.store(true, Ordering::SeqCst);
+    }
+
+    fn has_active(&self) -> bool {
+        self.count.load(Ordering::SeqCst) != 0
+    }
+}
 
 #[cfg(windows)]
-impl ActiveFileTask {
+static FILE_TASKS: FileTasks = FileTasks::new();
+
+#[cfg(all(windows, test))]
+mod file_task_tests {
+    use super::FileTasks;
+
+    #[test]
+    fn exit_drains_existing_recording_file_tasks_and_rejects_new_ones() {
+        let tasks = FileTasks::new();
+        let recovery = tasks.register().unwrap();
+        let export = tasks.register().unwrap();
+        tasks.close();
+
+        assert!(tasks.has_active());
+        assert_eq!(tasks.register().err(), Some("busy"));
+        drop(recovery);
+        assert!(tasks.has_active());
+        drop(export);
+        assert!(!tasks.has_active());
+        assert_eq!(tasks.register().err(), Some("busy"));
+        assert!(!tasks.has_active());
+    }
+}
+
+#[cfg(windows)]
+struct ActiveFileTask<'a>(&'a FileTasks);
+
+#[cfg(windows)]
+impl ActiveFileTask<'static> {
     fn begin() -> Result<Self, &'static str> {
-        // Exit gates close before checking for active work.
-        ACTIVE_FILE_TASKS.fetch_add(1, Ordering::SeqCst);
-        let task = Self;
+        let task = FILE_TASKS.register()?;
         #[cfg(target_arch = "x86_64")]
         if super::app_update::blocks_new_work() {
             return Err("busy");
@@ -491,16 +545,16 @@ impl ActiveFileTask {
 }
 
 #[cfg(windows)]
-impl Drop for ActiveFileTask {
+impl Drop for ActiveFileTask<'_> {
     fn drop(&mut self) {
-        ACTIVE_FILE_TASKS.fetch_sub(1, Ordering::SeqCst);
+        self.0.count.fetch_sub(1, Ordering::SeqCst);
     }
 }
 
 #[cfg(windows)]
 struct RecoveryGuard {
     app: AppHandle,
-    _task: ActiveFileTask,
+    _task: ActiveFileTask<'static>,
 }
 
 #[cfg(windows)]
@@ -599,9 +653,11 @@ pub(super) fn has_active_recording(app: &AppHandle) -> bool {
     app.state::<RecordingState>().lock().stop.is_some()
 }
 
-#[cfg(windows)]
 pub(super) fn has_active_file_tasks() -> bool {
-    ACTIVE_FILE_TASKS.load(Ordering::SeqCst) != 0
+    #[cfg(windows)]
+    return FILE_TASKS.has_active();
+    #[cfg(not(windows))]
+    false
 }
 
 fn toggle_pause(app: &AppHandle) {
@@ -619,9 +675,12 @@ pub(super) fn on_exit_requested(
     api: &tauri::ExitRequestApi,
     code: Option<i32>,
 ) -> bool {
+    #[cfg(windows)]
+    FILE_TASKS.close();
     let state = app.state::<RecordingState>();
     let mut recording = state.lock();
-    if recording.stop.is_none() {
+    let capturing = recording.stop.is_some();
+    if !capturing && !has_active_file_tasks() {
         recording.exiting = true;
         return false;
     }
@@ -630,13 +689,17 @@ pub(super) fn on_exit_requested(
         return true;
     }
     recording.exiting = true;
-    recording.stop();
+    if capturing {
+        recording.stop();
+    }
     drop(recording);
-    update_tray(app);
+    if capturing {
+        update_tray(app);
+    }
     let app = app.clone();
     tauri::async_runtime::spawn(async move {
         loop {
-            if app.state::<RecordingState>().lock().stop.is_none() {
+            if app.state::<RecordingState>().lock().stop.is_none() && !has_active_file_tasks() {
                 break;
             }
             tokio::time::sleep(std::time::Duration::from_millis(100)).await;

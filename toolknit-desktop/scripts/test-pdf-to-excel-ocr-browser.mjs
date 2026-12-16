@@ -7,7 +7,7 @@ import { promisify } from 'node:util';
 import { createCanvas, loadImage } from '@napi-rs/canvas';
 import {
   PDFDocument, StandardFonts, clip, concatTransformationMatrix, degrees, drawObject, endPath,
-  popGraphicsState, pushGraphicsState, rectangle
+  popGraphicsState, pushGraphicsState, rectangle, setTextRenderingMode, TextRenderingMode
 } from 'pdf-lib';
 import { createServer } from 'vite';
 
@@ -46,7 +46,8 @@ const scanLines = table.flatMap((row, i) => row.map((text, column) => ({
   y: [0.29, 0.52, 0.74][i]
 })));
 
-function positionedScanLines(firstRow) {
+function positionedScanLines(firstRow, height) {
+  if (height < 24) return scanLines.slice(0, 4).map((line, index) => ({ ...line, y: index < 2 ? 0.38 : 0.8 }));
   return firstRow ? scanLines.map((line, index) => index < 2 ? { ...line, y: firstRow } : line) : scanLines;
 }
 
@@ -56,8 +57,8 @@ function makeScan({ width, height }, firstRow) {
   ctx.fillStyle = '#fff';
   ctx.fillRect(0, 0, canvas.width, canvas.height);
   ctx.fillStyle = '#222';
-  ctx.font = (height < 100 ? 28 : 36) + 'px Arial';
-  for (const { text, x, y } of positionedScanLines(firstRow)) ctx.fillText(text, x * canvas.width, y * canvas.height);
+  ctx.font = (height < 24 ? Math.floor(height * 0.66) : height < 100 ? 28 : 36) + 'px Arial';
+  for (const { text, x, y } of positionedScanLines(firstRow, height)) ctx.fillText(text, x * canvas.width, y * canvas.height);
   return canvas.toBuffer('image/png');
 }
 
@@ -77,7 +78,7 @@ logoContext.stroke();
 async function writePdf(name, {
   items = [], scan, secondScan, firstRow, withLogo = false, logoBounds,
   clippedLogo = false, rotate = 0, repeatedScans = [], pageHeight: documentPageHeight = pageHeight,
-  fontSize = 10, rightAlignedTable = false, drawTableLines = false
+  fontSize = 10, rightAlignedTable = false, drawTableLines = false, invisibleText = false
 } = {}) {
   const doc = await PDFDocument.create();
   const page = doc.addPage(rotate === 90
@@ -125,10 +126,12 @@ async function writePdf(name, {
       }
     }
   }
+  if (invisibleText) page.pushOperators(pushGraphicsState(), setTextRenderingMode(TextRenderingMode.Invisible));
   for (const [text, x, y] of renderedItems) {
     const [left, baseline] = rotate === 90 ? [documentPageHeight - y, x] : [x, y];
     page.drawText(text, { x: left, y: baseline, font, size: fontSize, rotate: degrees(rotate) });
   }
+  if (invisibleText) page.pushOperators(popGraphicsState());
   const filename = path.join(output, name + '.pdf');
   await writeFile(filename, await doc.save());
   return filename;
@@ -145,7 +148,7 @@ window.__pdfExcel = initPdfToExcelTool({
   isTauri: false,
   ocrRuntime: {
     browserAvailable: !location.search,
-    ensure: async () => {},
+    ensure: async () => window.__ensurePdfExcelFixture(),
     recognize: async imageData => window.__recognizePdfExcelFixture(imageData)
   }
 });
@@ -194,6 +197,9 @@ try {
     if (active.confirmSkip) await dialog.accept();
     else await dialog.dismiss();
   });
+  await page.exposeFunction('__ensurePdfExcelFixture', async () => {
+    if (active.setupDenied) throw new Error('ocr:cancelled');
+  });
   await page.exposeFunction('__recognizePdfExcelFixture', async imageData => {
     recognitionCalls++;
     active.calls++;
@@ -219,7 +225,9 @@ try {
     const ctx = canvas.getContext('2d');
     ctx.drawImage(inputImage, 0, 0);
     const scan = active.scan;
-    assert(Math.abs((canvas.width / canvas.height) / (scan.width / scan.height) - 1) < 0.04,
+    const pageHeightPixels = (active.pageHeight ?? pageHeight) * 2.5;
+    assert(Math.abs(canvas.width - scan.width * 2.5) <= pageWidth * 2.5 * 3 / 256 + 2
+      && Math.abs(canvas.height - scan.height * 2.5) <= pageHeightPixels * 3 / 256 + 2,
       'OCR uses the raster region within the renderer’s bounding-box precision');
     const sx = canvas.width / scan.width;
     const sy = canvas.height / scan.height;
@@ -228,7 +236,7 @@ try {
       assert(!containsInk(ctx, (x - scan.x) * sx, (scan.y + scan.height - y - 10) * sy, 14 * sx, 11 * sy),
         'OCR input still contains native margin text: ' + label);
     }
-    const lines = positionedScanLines(active.firstRow).map(({ text, x, y }) => ({
+    const lines = positionedScanLines(active.firstRow, scan.height).map(({ text, x, y }) => ({
       text, x: x * canvas.width, y: y * canvas.height - 20,
       width: 70, height: 20, confidence: 1
     }));
@@ -305,6 +313,13 @@ try {
 
   const compactScan = { x: 40, y: 380, width: 120, height: 60 };
   const nativeRows = [['Item', 'Qty'], ['Paper', 5]];
+  const shortScan = { x: 80, y: 28, width: 155, height: 22 };
+  await recognize('native-table-with-short-scan', { items: mixedNativeItems, scan: shortScan });
+  await assertWorkbook('short scan contributes to the exported workbook', [...nativeRows, ...table.slice(0, 2)]);
+  await recognize('keep-native-table-after-declining-ocr-model-setup', {
+    items: mixedNativeItems, withLogo: true, logoBounds: fullScan, setupDenied: true, confirmSkip: true
+  });
+  await assertWorkbook('declining the model keeps the native table after confirmation', nativeRows);
   for (const [position, y, expected] of [
     ['header', 380, [...table, ...nativeRows]],
     ['body', 285, [...table, ...nativeRows]],
@@ -321,7 +336,7 @@ try {
 
   const logoOptions = { items: nativeTable, pageHeight: 460, withLogo: true };
   await recognize('native-table-with-geometric-header-logo', {
-    ...logoOptions, logoBounds: { ...compactScan, width: 30, height: 15 }
+    ...logoOptions, logoBounds: { ...compactScan, width: 30, height: 20 }, checkLogo: true, confirmSkip: true
   });
   await assertWorkbook('native table with small logo', table);
 
@@ -340,8 +355,8 @@ try {
   for (const [name, options, expected] of [
     ['native-edge-table', { items: nativeTable }, table],
     ['native-table-on-rotated-page', { items: nativeTable, rotate: 90 }, table],
-    ['native-edge-table-logo', { items: nativeTable, withLogo: true }, table],
-    ['native-table-with-clipped-decoration', { items: nativeTable, clippedLogo: true }, table],
+    ['native-edge-table-logo', { items: nativeTable, withLogo: true, checkLogo: true, confirmSkip: true }, table],
+    ['native-table-with-clipped-decoration', { items: nativeTable, clippedLogo: true, checkLogo: true, confirmSkip: true }, table],
     ['native-page-number', { items: [['Page 2', 480, 10]] }, [['Page 2']]],
     ['scan-only', { scan: fullScan }, table],
     ['full-scan-with-inset-header-footer', { scan: fullScan, items: marginText }, table],
@@ -349,6 +364,8 @@ try {
     ['scan-with-ink-near-edge', { scan: fullScan, firstRow: 0.14, rememberRaster: true }, table],
     ['scan-with-native-text-over-ink', { scan: fullScan, firstRow: 0.14, overlap: true,
       items: [['Inventory', 40, 219], ['Amounts', 306, 219]] }, table],
+    ['scan-with-invisible-text-layer', { scan: fullScan, firstRow: 0.14, overlap: true,
+      items: mixedNativeItems, invisibleText: true }, table],
     ['native-table-and-separate-scan', { scan: scanBelowNativeTable, items: mixedNativeItems },
       [['Item', 'Qty'], ['Paper', 5], ...table]],
     ['native-table-beside-scan', { scan: scanBesideNativeTable, items: mixedNativeItems },
@@ -405,14 +422,33 @@ try {
     assert.equal(await part('status').evaluate(node => node.classList.contains('is-error')), true, name);
   }
   await recognize('sparse-native-table-with-logo-no-ocr', {
-    items: nativeTable.slice(0, 3), withLogo: true, unavailable: true
+    items: nativeTable.slice(0, 3), withLogo: true, unavailable: true, confirmSkip: true
   });
   await assertWorkbook('sparse native table with logo', [['Name', 'Amount'], ['Books', '']]);
-  await recognize('geometric-header-logo-is-independent-of-ocr', {
-    items: nativeTable, pageHeight: 460, withLogo: true, unavailable: true,
+  await recognize('geometric-header-logo-may-be-skipped-without-ocr', {
+    items: nativeTable, pageHeight: 460, withLogo: true, unavailable: true, confirmSkip: true,
     logoBounds: { x: 40, y: 380, width: 30, height: 15 }
   });
   await assertWorkbook('geometric header logo without OCR runtime', table);
+  await recognize('native-table-over-full-page-background-without-ocr', {
+    items: mixedNativeItems, withLogo: true, logoBounds: fullScan, unavailable: true, confirmSkip: true
+  });
+  await assertWorkbook('all native cells over a full-page raster background', nativeRows);
+  for (const [position, y] of [['header', 244], ['footer', 42]]) {
+    const items = [['Item', 40, y], ['Qty', 230, y], ['Paper', 40, y - 27], ['5', 230, y - 27]];
+    const name = `native-${position}-table-over-raster-background`;
+    await recognize(name, { items, withLogo: true, logoBounds: fullScan, unavailable: true, confirmSkip: true });
+    await assertWorkbook(name, nativeRows);
+  }
+  await recognize('native-title-and-table-over-raster-background', {
+    items: [['Inventory', 40, 240], ['Item', 40, 155], ['Qty', 230, 155], ['Paper', 40, 125], ['5', 230, 125]],
+    withLogo: true, logoBounds: fullScan, unavailable: true, confirmSkip: true
+  });
+  await assertWorkbook('isolated native title above the body table', [['Inventory', ''], ...nativeRows]);
+  await recognize('short-scan-needs-explicit-skip-without-ocr', {
+    items: mixedNativeItems, scan: shortScan, unavailable: true, confirmSkip: false
+  });
+  assert.equal(await part('save').isEnabled(), false);
   await recognize('compact-header-scan-no-ocr', {
     items: mixedNativeItems, scan: compactScan, pageHeight: 460, unavailable: true, confirmSkip: false
   });

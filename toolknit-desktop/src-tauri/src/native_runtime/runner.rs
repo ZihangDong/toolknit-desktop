@@ -1,7 +1,7 @@
 use super::office;
 use super::*;
 use std::sync::{
-    atomic::{AtomicBool, AtomicU32, Ordering},
+    atomic::{AtomicBool, AtomicU32, AtomicU8, Ordering},
     Mutex,
 };
 use tokio::sync::oneshot;
@@ -10,9 +10,88 @@ static NEXT_TRAY_QUIT: AtomicU32 = AtomicU32::new(1);
 static PENDING_TRAY_QUIT: Mutex<Option<QuitSaveRequest>> = Mutex::new(None);
 static CLOSE_TO_TRAY: AtomicBool = AtomicBool::new(true);
 
+#[derive(Clone, Copy, PartialEq, Eq)]
+#[repr(u8)]
+pub(super) enum ExitIntent {
+    Quit = 1,
+    #[cfg(any(all(windows, target_arch = "x86_64"), test))]
+    Update,
+    #[cfg(any(windows, test))]
+    Uninstall,
+}
+
+struct ExitGate(AtomicU8);
+
+impl ExitGate {
+    const fn new() -> Self {
+        Self(AtomicU8::new(0))
+    }
+
+    fn is_idle(&self) -> bool {
+        self.0.load(Ordering::SeqCst) == 0
+    }
+
+    fn try_begin(&self, intent: ExitIntent) -> bool {
+        self.0
+            .compare_exchange(0, intent as u8, Ordering::SeqCst, Ordering::SeqCst)
+            .is_ok()
+    }
+
+    fn owns(&self, intent: ExitIntent) -> bool {
+        self.0.load(Ordering::SeqCst) == intent as u8
+    }
+
+    fn end(&self, intent: ExitIntent) {
+        let _ = self
+            .0
+            .compare_exchange(intent as u8, 0, Ordering::SeqCst, Ordering::SeqCst);
+    }
+}
+
+static EXIT_GATE: ExitGate = ExitGate::new();
+
+pub(super) fn begin_exit(intent: ExitIntent) -> bool {
+    EXIT_GATE.try_begin(intent)
+}
+
+pub(super) fn owns_exit(intent: ExitIntent) -> bool {
+    EXIT_GATE.owns(intent)
+}
+
+pub(super) fn end_exit(intent: ExitIntent) {
+    EXIT_GATE.end(intent);
+}
+
+#[cfg(test)]
+mod exit_tests {
+    use super::{ExitGate, ExitIntent};
+
+    #[test]
+    fn quit_update_and_uninstall_reserve_exit_exclusively() {
+        let gate = ExitGate::new();
+        let intents = [ExitIntent::Quit, ExitIntent::Update, ExitIntent::Uninstall];
+        for first in intents {
+            assert!(gate.try_begin(first));
+            for competing in intents {
+                assert!(!gate.try_begin(competing));
+                if first != competing {
+                    gate.end(competing);
+                    assert!(gate.owns(first));
+                }
+            }
+            gate.end(first);
+            assert!(gate.is_idle());
+        }
+    }
+}
+
 #[tauri::command]
-fn app_set_close_to_tray(enabled: bool) {
+fn app_set_close_to_tray(window: tauri::WebviewWindow, enabled: bool) -> Result<(), &'static str> {
+    if window.label() != "main" {
+        return Err("window:main-only");
+    }
     CLOSE_TO_TRAY.store(enabled, Ordering::SeqCst);
+    Ok(())
 }
 
 struct QuitSaveRequest {
@@ -549,31 +628,53 @@ fn take_quit_save_request(request_id: u32) -> Option<QuitSaveRequest> {
 }
 
 pub(super) fn request_tray_quit(app: &tauri::AppHandle) {
-    #[cfg(all(windows, target_arch = "x86_64"))]
-    if app_update::blocks_new_work() {
+    if !EXIT_GATE.is_idle() {
         return;
     }
-    let Some(window) = app.get_webview_window("main") else {
-        app.exit(0);
-        return;
-    };
     let app = app.clone();
     tauri::async_runtime::spawn(async move {
         #[cfg(all(windows, target_arch = "x86_64"))]
-        if let Ok(true) = app_update::apply_staged_on_quit(&window).await {
-            return;
-        }
-        match save_before_quit(&window, false).await {
-            Ok(()) => app.exit(0),
-            Err("update:busy") => {}
-            Err(_) => {
-                #[cfg(windows)]
-                super::uninstall::tray_quit_failed();
-                log::warn!("error_id=TK-CORE-003 stage=tray-quit reason=webview-save-failed");
-                show_main_window(&app);
+        if let Some(window) = app.get_webview_window("main") {
+            if let Ok(true) = app_update::apply_staged_on_quit(&window).await {
+                return;
             }
         }
+        if begin_exit(ExitIntent::Quit) {
+            quit_after_save(&app, ExitIntent::Quit).await;
+        }
     });
+}
+
+#[cfg(windows)]
+pub(super) fn request_uninstall_quit(app: &tauri::AppHandle) {
+    let app = app.clone();
+    tauri::async_runtime::spawn(async move {
+        quit_after_save(&app, ExitIntent::Uninstall).await;
+    });
+}
+
+async fn quit_after_save(app: &tauri::AppHandle, intent: ExitIntent) {
+    if !owns_exit(intent) {
+        return;
+    }
+    let saved = match app.get_webview_window("main") {
+        Some(window) => save_before_quit(&window, false).await,
+        None => Ok(()),
+    };
+    if !owns_exit(intent) {
+        return;
+    }
+    if saved.is_ok() {
+        app.exit(0);
+        return;
+    }
+    match intent {
+        #[cfg(windows)]
+        ExitIntent::Uninstall => super::uninstall::quit_failed(),
+        _ => end_exit(intent),
+    }
+    log::warn!("error_id=TK-CORE-003 stage=tray-quit reason=webview-save-failed");
+    show_main_window(app);
 }
 
 pub(super) async fn save_before_quit(

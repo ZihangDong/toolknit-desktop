@@ -72,37 +72,39 @@ const nativePdfItems = [
   item('Books', 40, 120), item('12', 230, 120)
 ];
 const viewport = { width: 580, height: 255, convertToViewportPoint: (x, y) => [x, 255 - y] };
-const logoTable = planPdfTableSections(nativePdfItems, viewport, [[40, 0, 70, 15]]);
-assert.equal(logoTable.length, 1, 'a small logo must not replace a vector-text table with OCR');
-assert.deepEqual(logoTable[0].table.values, [['Name', 'Amount'], ['Books', '12']]);
+for (const box of [[40, 0, 70, 60], [40, 0, 195, 22]]) {
+  const { scans, readNative } = planPdfTableSections(nativePdfItems, viewport, [box]);
+  assert.equal(scans.length, 1, 'either short dimension can occur on a second table');
+  assert.deepEqual(readNative()[0].table.values, [['Name', 'Amount'], ['Books', '12']]);
+}
 for (const box of [[40, 0, 160, 60], [40, 195, 160, 255]]) {
-  const sections = planPdfTableSections(nativePdfItems, viewport, [box]);
-  assert.equal(sections.filter(section => section.crop).length, 1,
-    'a scan in the header or footer can contain a second table');
-  assert.deepEqual(sections.find(section => section.table).table.values, [['Name', 'Amount'], ['Books', '12']]);
+  const { scans, readNative } = planPdfTableSections(nativePdfItems, viewport, [box]);
+  assert.equal(scans.length, 1, 'a scan in the header or footer can contain a second table');
+  assert.deepEqual(readNative()[0].table.values, [['Name', 'Amount'], ['Books', '12']]);
 }
 
 const edgeText = [item('Inventory', 40, 230), item('2026', 430, 230),
   item('Internal', 40, 10), item('Page 1', 430, 10)];
 const scanWithEdgeText = planPdfTableSections(edgeText, viewport, [[0, 0, 580, 255]]);
-assert.equal(scanWithEdgeText.length, 1);
-assert.deepEqual(scanWithEdgeText[0].crop, { x: 0, y: 0, width: 1, height: 1 },
+assert.equal(scanWithEdgeText.scans.length, 1);
+assert.deepEqual(scanWithEdgeText.scans[0].crop, { x: 0, y: 0, width: 1, height: 1 },
   'a page-sized raster must request OCR even with native header and footer text');
-assert.equal(scanWithEdgeText[0].masks.length, 4);
+const nativeOverBackground = planPdfTableSections(nativePdfItems, viewport, [[0, 0, 580, 255]], [
+  [40, 96, 88, 103], [230, 96, 278, 103], [40, 125, 88, 133], [230, 125, 278, 133]
+]);
+assert.deepEqual(nativeOverBackground.readNative()[0].table.values, [['Name', 'Amount'], ['Books', '12']]);
 const mixedNativeAndScan = planPdfTableSections(nativePdfItems, viewport, [[90, 80, 500, 225]]);
-assert.equal(mixedNativeAndScan.filter(section => section.crop).length, 1,
-  'a body scan beside native table text remains an OCR section');
-assert.equal(mixedNativeAndScan.filter(section => section.table).length, 1,
-  'native table text remains available beside a scanned table');
+assert.equal(mixedNativeAndScan.scans.length, 1, 'a body scan beside native table text remains an OCR section');
+assert.equal(mixedNativeAndScan.readNative().length, 1, 'native table text remains available beside a scanned table');
 
 const cornerTiles = planPdfTableSections(nativePdfItems, viewport, [[0, 0, 200, 100], [200, 100, 400, 200]]);
-assert.equal(cornerTiles.filter(section => section.crop).length, 2);
-assert.deepEqual(cornerTiles.filter(section => section.table).flatMap(section => section.table.values),
+assert.equal(cornerTiles.scans.length, 2);
+assert.deepEqual(cornerTiles.readNative().flatMap(section => section.table.values),
   [['Name'], ['Books']], 'native cells in the gap must survive even if images touch at a corner');
 
 const alignedTiles = planPdfTableSections([], viewport, [[0, 0, 290, 255], [290, 0, 580, 255]]);
-assert.equal(alignedTiles.length, 1);
-assert.deepEqual(alignedTiles[0].crop, { x: 0, y: 0, width: 1, height: 1 });
+assert.equal(alignedTiles.scans.length, 1);
+assert.deepEqual(alignedTiles.scans[0].crop, { x: 0, y: 0, width: 1, height: 1 });
 
 const ocrLine = (left, right, y, offset = 0) => ({
   text: left + ' ' + right,

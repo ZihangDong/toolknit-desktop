@@ -1,10 +1,11 @@
 //! Graceful shutdown for Windows uninstall. Match the installed executable
 //! before contacting a window so portable copies and other installs can stay open.
 use super::{dependencies_runtime::IS_CONVERTING, read_initial_lang, runner, screen_recording};
+use runner::ExitIntent;
 use std::{
     os::windows::ffi::OsStringExt,
     path::PathBuf,
-    sync::atomic::{AtomicBool, AtomicU32, Ordering},
+    sync::atomic::{AtomicU32, Ordering},
     time::{Duration, Instant},
 };
 use tauri::{AppHandle, Manager, WebviewWindow};
@@ -40,8 +41,11 @@ const SETTLING: u32 = 2;
 const EXITING: u32 = 3;
 const LAST_HEARTBEAT: u32 = 1024;
 static MESSAGE: AtomicU32 = AtomicU32::new(0);
-static REQUESTED: AtomicBool = AtomicBool::new(false);
 static RESULT: AtomicU32 = AtomicU32::new(0);
+
+fn requested() -> bool {
+    runner::owns_exit(ExitIntent::Uninstall)
+}
 
 fn message() -> u32 {
     unsafe { RegisterWindowMessageW(w!("ToolKnitDesktop.PrepareUninstall.1")) }
@@ -252,7 +256,7 @@ fn native_tasks(app: &AppHandle) -> (bool, bool, bool) {
 }
 
 pub(super) fn task_status(window: WebviewWindow) -> (bool, bool, bool) {
-    if window.label() != "main" || !REQUESTED.load(Ordering::Acquire) {
+    if window.label() != "main" || !requested() {
         return (false, false, false);
     }
     // Advance the heartbeat as long as the WebView continues polling.
@@ -290,15 +294,19 @@ unsafe extern "system" fn receive(
                 return LRESULT(READY as isize);
             }
             INTERACTIVE | QUIET => {
-                if !REQUESTED.swap(true, Ordering::AcqRel) {
-                    RESULT.store(0, Ordering::Release);
-                    let target = window.clone();
-                    if window
-                        .run_on_main_thread(move || request(&target, mode.0 == QUIET))
-                        .is_err()
-                    {
-                        finish(BLOCKED);
-                    }
+                if requested() {
+                    return LRESULT(READY as isize);
+                }
+                if !runner::begin_exit(ExitIntent::Uninstall) {
+                    return LRESULT(BLOCKED as isize);
+                }
+                RESULT.store(0, Ordering::Release);
+                let target = window.clone();
+                if window
+                    .run_on_main_thread(move || request(&target, mode.0 == QUIET))
+                    .is_err()
+                {
+                    finish(BLOCKED);
                 }
                 return LRESULT(READY as isize);
             }
@@ -309,6 +317,9 @@ unsafe extern "system" fn receive(
 }
 
 fn request(window: &WebviewWindow, quiet: bool) {
+    if !requested() {
+        return;
+    }
     let (recording, converting, recording_file_work) = native_tasks(window.app_handle());
     let script = format!(
         r#"window.dispatchEvent(new CustomEvent('toolknit:prepare-uninstall', {{
@@ -328,7 +339,7 @@ pub(super) fn task_choice(
     can_stop: bool,
     reply: tauri::ipc::Channel<String>,
 ) {
-    if window.label() != "main" || !REQUESTED.load(Ordering::Acquire) {
+    if window.label() != "main" || !requested() {
         return;
     }
     let zh = read_initial_lang() == "zh";
@@ -351,6 +362,9 @@ pub(super) fn task_choice(
     };
     RESULT.store(WAITING_FOR_USER, Ordering::Release);
     let respond = move |choice: &str| {
+        if !requested() {
+            return;
+        }
         RESULT.store(SETTLING, Ordering::Release);
         if reply.send(choice.to_owned()).is_err() {
             finish(BLOCKED);
@@ -396,17 +410,19 @@ pub(super) fn task_choice(
 }
 
 pub(super) fn complete_tasks(window: WebviewWindow, outcome: String) {
-    if window.label() != "main" || !REQUESTED.load(Ordering::Acquire) {
+    if window.label() != "main" || !requested() {
         return;
     }
     match outcome.as_str() {
         "ready" => {
-            RESULT.store(EXITING, Ordering::SeqCst);
+            if RESULT.swap(EXITING, Ordering::SeqCst) == EXITING {
+                return;
+            }
             if task_status(window.clone()) != (false, false, false) {
                 finish(BLOCKED);
                 return;
             }
-            runner::request_tray_quit(window.app_handle());
+            runner::request_uninstall_quit(window.app_handle());
         }
         "stop-recording" => screen_recording::request_stop(window.app_handle()),
         "stop-conversion" => {
@@ -418,15 +434,15 @@ pub(super) fn complete_tasks(window: WebviewWindow, outcome: String) {
     }
 }
 
-pub(super) fn tray_quit_failed() {
-    if REQUESTED.load(Ordering::Acquire) {
-        finish(BLOCKED);
-    }
+pub(super) fn quit_failed() {
+    finish(BLOCKED);
 }
 
 fn finish(result: u32) {
-    RESULT.store(result, Ordering::Release);
-    REQUESTED.store(false, Ordering::Release);
+    if requested() {
+        RESULT.store(result, Ordering::Release);
+        runner::end_exit(ExitIntent::Uninstall);
+    }
 }
 
 #[cfg(test)]

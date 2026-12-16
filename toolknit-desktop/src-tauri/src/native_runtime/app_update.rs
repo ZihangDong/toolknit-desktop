@@ -79,9 +79,16 @@ pub(super) async fn app_update_apply(
 }
 
 #[tauri::command]
-pub(super) fn app_update_set_silent(enabled: bool) {
+pub(super) fn app_update_set_silent(
+    window: WebviewWindow,
+    enabled: bool,
+) -> Result<(), &'static str> {
+    if window.label() != "main" {
+        return Err("update:unsupported");
+    }
     #[cfg(all(windows, target_arch = "x86_64"))]
     windows_update::set_silent_updates(enabled);
     #[cfg(not(all(windows, target_arch = "x86_64")))]
     let _ = enabled;
+    Ok(())
 }

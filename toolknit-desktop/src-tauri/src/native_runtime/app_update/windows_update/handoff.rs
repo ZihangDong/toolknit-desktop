@@ -24,7 +24,9 @@ use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use windows::{
     core::{w, PCWSTR, PWSTR},
     Win32::{
-        Foundation::{CloseHandle, ERROR_SUCCESS, HANDLE, WAIT_OBJECT_0},
+        Foundation::{
+            CloseHandle, GetLastError, ERROR_ALREADY_EXISTS, ERROR_SUCCESS, HANDLE, WAIT_OBJECT_0,
+        },
         Storage::FileSystem::{
             GetFileVersionInfoSizeW, GetFileVersionInfoW, VerQueryValueW, FILE_SHARE_READ,
             VS_FIXEDFILEINFO,
@@ -39,9 +41,9 @@ use windows::{
                 RRF_SUBKEY_WOW6464KEY,
             },
             Threading::{
-                GetExitCodeProcess, OpenProcess, QueryFullProcessImageNameW, WaitForSingleObject,
-                CREATE_NO_WINDOW, INFINITE, PROCESS_NAME_FORMAT, PROCESS_QUERY_LIMITED_INFORMATION,
-                PROCESS_SYNCHRONIZE,
+                CreateMutexExW, GetExitCodeProcess, OpenProcess, QueryFullProcessImageNameW,
+                WaitForSingleObject, CREATE_NO_WINDOW, INFINITE, PROCESS_NAME_FORMAT,
+                PROCESS_QUERY_LIMITED_INFORMATION, PROCESS_SYNCHRONIZE,
             },
         },
         UI::{
@@ -66,7 +68,10 @@ const WORKER_READY: u8 = b'R';
 const WORKER_INTEGRITY_ERROR: u8 = b'I';
 const WORKER_NETWORK_ERROR: u8 = b'N';
 const WORKER_UNAVAILABLE: u8 = b'U';
+const WORKER_BUSY: u8 = b'B';
 const COMMIT: u8 = b'Y';
+// The NSIS uninstaller holds the same named mutex while removing the installation.
+const INSTALLATION_CHANGE: PCWSTR = w!(r"Global\com.toolknit.desktop.update-uninstall");
 
 impl InstallScope {
     fn hive(self) -> HKEY {
@@ -217,6 +222,7 @@ pub(super) async fn start(
         WORKER_INTEGRITY_ERROR => return Err(INTEGRITY_ERROR),
         WORKER_NETWORK_ERROR => return Err(super::NETWORK_ERROR),
         WORKER_UNAVAILABLE => return Err(super::UNAVAILABLE),
+        WORKER_BUSY => return Err(super::BUSY),
         _ => return Err(INSTALL_ERROR),
     }
 
@@ -264,6 +270,55 @@ impl Drop for Process {
         unsafe {
             let _ = CloseHandle(self.0);
         }
+    }
+}
+
+struct InstallationChangeLock(HANDLE);
+
+impl InstallationChangeLock {
+    fn try_acquire(name: PCWSTR) -> Result<Self, &'static str> {
+        // Like the NSIS setup lock, the object exists while a process owns a handle.
+        const SYNCHRONIZE_ACCESS: u32 = 0x0010_0000;
+        let handle = unsafe { CreateMutexExW(None, name, 0, SYNCHRONIZE_ACCESS) }
+            .map_err(|_| super::BUSY)?;
+        let exists = unsafe { GetLastError() } == ERROR_ALREADY_EXISTS;
+        let lock = Self(handle);
+        if exists {
+            return Err(super::BUSY);
+        }
+        Ok(lock)
+    }
+}
+
+impl Drop for InstallationChangeLock {
+    fn drop(&mut self) {
+        unsafe {
+            let _ = CloseHandle(self.0);
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::InstallationChangeLock;
+    use windows::core::PCWSTR;
+
+    #[test]
+    fn installer_lock_is_exclusive_and_reopens_after_release() {
+        let mut suffix = [0; 16];
+        getrandom::getrandom(&mut suffix).unwrap();
+        let name: Vec<u16> = format!(r"Local\ToolKnit-update-test-{}", hex::encode(suffix))
+            .encode_utf16()
+            .chain([0])
+            .collect();
+        let name = PCWSTR(name.as_ptr());
+        let first = InstallationChangeLock::try_acquire(name).unwrap();
+        assert_eq!(
+            InstallationChangeLock::try_acquire(name).err(),
+            Some("update:busy")
+        );
+        drop(first);
+        assert!(InstallationChangeLock::try_acquire(name).is_ok());
     }
 }
 
@@ -338,6 +393,13 @@ fn run(pid: u32) -> Result<(), &'static str> {
             return Err(error);
         }
     };
+    let change_lock = match InstallationChangeLock::try_acquire(INSTALLATION_CHANGE) {
+        Ok(lock) => lock,
+        Err(error) => {
+            reply(WORKER_BUSY)?;
+            return Err(error);
+        }
+    };
     reply(WORKER_READY)?;
     let mut commit = [0];
     if input.read_exact(&mut commit).is_err() || commit != [COMMIT] {
@@ -346,6 +408,7 @@ fn run(pid: u32) -> Result<(), &'static str> {
 
     let success = unsafe { WaitForSingleObject(old.0, 30_000) } == WAIT_OBJECT_0
         && install_and_verify(&installer, &install, &request);
+    drop(change_lock);
     drop(verified);
     let _ = fs::remove_file(installer);
     if prompt_restart(zh, success, &request.version) {

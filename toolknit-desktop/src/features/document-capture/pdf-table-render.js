@@ -69,32 +69,44 @@ async function render(page, canvas, viewport, operation, options, inspect) {
   }
 }
 
-function marginTextOperators(list, bounds, ops, masks) {
+function paintedTextOperators(list, bounds, ops) {
+  const textPaint = new Set([ops.showText, ops.showSpacedText, ops.nextLineShowText, ops.nextLineSetSpacingShowText]);
+  return list.fnArray.flatMap((code, index) => {
+    const box = textPaint.has(code) && boundsAt(bounds, index);
+    return box ? [{ index, box }] : [];
+  });
+}
+
+function excludeScanText(list, ops, paintedText, scans) {
+  const affected = new Map();
+  for (const { index, box: [left, top, right, bottom] } of paintedText) {
+    const overlapping = scans.filter(({ crop: { x, y, width, height } }) =>
+      left < x + width && right > x && top < y + height && bottom > y);
+    if (overlapping.length) affected.set(index, overlapping);
+  }
+  if (!affected.size) return new Set();
+
   const names = Object.fromEntries(Object.entries(ops).map(([name, code]) => [code, name]));
   const operations = list.fnArray.map((code, index) => ({ name: names[code] ?? '', args: list.argsArray[index] }));
-  // PDF.js quantizes to a 256-step grid and font fallback can slightly extend the glyphs.
-  const tolerance = 4 / 256;
-  const matches = index => {
-    const box = boundsAt(bounds, index);
-    return box && masks.some(({ x, y, width, height }) =>
-      box[0] >= x - tolerance && box[1] >= y - tolerance
-      && box[2] <= x + width + tolerance && box[3] <= y + height + tolerance);
-  };
+  const visible = new Set(paintedText.map(({ index }) => index));
   const excluded = new Set();
-  for (const group of independentTextGroups(operations, { relativeMoves: true })) {
-    const visible = group.filter(index => boundsAt(bounds, index));
-    if (visible.length && visible.every(matches)) {
-      for (const index of group) excluded.add(index);
+  // PDF text clipping modes add glyphs to the clip path and must keep their
+  // paint operators intact. Unreadable crops can use the partial-result flow.
+  if (!operations.some(({ name, args }) => name === 'setTextRenderingMode' && args[0] >= 4)) {
+    for (const group of independentTextGroups(operations, { relativeMoves: true })) {
+      if (group.some(index => affected.has(index)) && group.every(index => !visible.has(index) || affected.has(index))) {
+        for (const index of group) excluded.add(index);
+      }
     }
   }
-  const textPaint = new Set([ops.showText, ops.showSpacedText, ops.nextLineShowText, ops.nextLineSetSpacingShowText]);
-  if (list.fnArray.some((code, index) => textPaint.has(code) && matches(index) && !excluded.has(index))) {
-    throw captureError('table-recognition-incomplete');
+  for (const [index, overlapping] of affected) {
+    if (excluded.has(index)) continue;
+    for (const section of overlapping) section.unreadable = true;
   }
   return excluded;
 }
 
-export async function withPdfTableSections(pdf, pageNumber, operation, readSections) {
+export async function withPdfTableSections(pdf, pageNumber, operation, readSections, { hasOcr } = {}) {
   operation.check();
   const page = await pdf.getPage(pageNumber);
   let canvas;
@@ -133,17 +145,20 @@ export async function withPdfTableSections(pdf, pageNumber, operation, readSecti
           ? [[left * base.width, top * base.height, right * base.width, bottom * base.height]] : [];
       });
     });
-    const sections = planPdfTableSections(items, base, boxes);
-    const masks = sections.flatMap(section => section.masks ?? []);
-    if (masks.length) {
-      const excluded = marginTextOperators(list, bounds, OPS, masks);
+    const paintedText = paintedTextOperators(list, bounds, OPS);
+    const plan = planPdfTableSections(items, base, boxes, paintedText.map(({ box: [left, top, right, bottom] }) =>
+      [left * base.width, top * base.height, right * base.width, bottom * base.height]));
+    if (hasOcr) {
+      const excluded = excludeScanText(list, OPS, paintedText, plan.scans);
       if (excluded.size) {
-        // Removing text paint operations preserves the pixels underneath them.
+        // Render the raster under native text without duplicating those cells in OCR.
         const filtered = await render(page, canvas, viewport, operation, { operationsFilter: index => !excluded.has(index) });
-        if (filtered !== list) throw captureError('table-recognition-incomplete');
+        if (filtered !== list) {
+          for (const section of plan.scans) section.unreadable = true;
+        }
       }
     }
-    return await readSections(sections, canvas);
+    return await readSections(plan, canvas);
   } finally {
     if (canvas) page.recordedBBoxes = null;
     releaseCanvas(canvas);

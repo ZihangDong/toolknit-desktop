@@ -74,39 +74,46 @@ export function initTableScanTool(context, { toolId = 'table-scan', extractPdfTe
       operation.check();
       const { pdf } = state.source;
       const { canvas: preview } = state.view;
-      return withPdfTableSections(pdf, page + 1, operation, async (sections, source = preview) => {
+      return withPdfTableSections(pdf, page + 1, operation, async ({ scans, readNative }, source = preview) => {
         const results = [];
-        let partial = false;
-        for (const [index, section] of sections.entries()) {
+        const skipped = new Set();
+        let ocrAvailable = hasOcr;
+        for (const [index, section] of scans.entries()) {
           operation.check();
-          if (section.table) {
-            results.push(section.table);
-            continue;
-          }
-          if (!hasOcr) {
-            partial = true;
+          if (!ocrAvailable || section.unreadable) {
+            skipped.add(section);
             continue;
           }
           const table = await readTable(source, section.crop, ocr, operation,
-            value => progress((index * 100 + value) / sections.length)).catch(error => {
+            value => progress((index * 100 + value) / scans.length)).catch(error => {
+            operation.check();
+            // Declining the model setup leaves the operation live. Cancelling
+            // recognition itself is handled by the operation check above.
+            if (['ocr:not-installed', 'ocr:runtime-unavailable', 'ocr:desktop-only', 'ocr:cancelled'].includes(error?.message)) {
+              ocrAvailable = false;
+              return null;
+            }
             if (error?.message !== 'capture:grid') throw error;
             return null;
           });
           if (!table || table.values.flat().filter(value => value.trim()).length < 2) {
-            partial = true;
+            skipped.add(section);
             continue;
           }
-          results.push(table);
+          results.push({ x: section.x, y: section.y, table });
         }
         operation.check();
+        const native = readNative(skipped);
+        const partial = skipped.size > 0;
         if (partial) {
-          const confirmKey = hasOcr ? 'pdfExcel.skipUnrecognizedConfirm' : 'pdfExcel.skipUnavailableConfirm';
-          if (!sections.some(section => section.table?.values.length) || !window.confirm(tr(confirmKey))) {
-            throw new Error(hasOcr ? 'capture:table-recognition-incomplete' : 'capture:ocr-unavailable');
+          const confirmKey = ocrAvailable ? 'pdfExcel.skipUnrecognizedConfirm' : 'pdfExcel.skipUnavailableConfirm';
+          if (!native.some(section => section.table.values.length) || !window.confirm(tr(confirmKey))) {
+            throw new Error(ocrAvailable ? 'capture:table-recognition-incomplete' : 'capture:ocr-unavailable');
           }
         }
-        return { ...combinePdfTables(results), partial };
-      });
+        const tables = [...results, ...native].sort((a, b) => a.y - b.y || a.x - b.x).map(({ table }) => table);
+        return { ...combinePdfTables(tables), partial };
+      }, { hasOcr });
     }
     function recognize() {
       if (!state.view || !(hasOcr || (extractPdfText && state.source?.pdf))) return;

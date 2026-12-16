@@ -466,6 +466,8 @@ LangString uninstallClose ${LANG_ENGLISH} "Close"
 LangString uninstallClose ${LANG_SIMPCHINESE} "关闭"
 LangString uninstallTaskBlocked ${LANG_ENGLISH} "ToolKnit is still running. Finish or save tasks and exit ToolKnit in its Windows session, then Retry."
 LangString uninstallTaskBlocked ${LANG_SIMPCHINESE} "ToolKnit 仍在运行。请在对应 Windows 会话内完成或保存任务并退出 ToolKnit，然后重试。"
+LangString uninstallChangeInProgress ${LANG_ENGLISH} "An update or another uninstall is in progress. Try uninstalling again when it finishes."
+LangString uninstallChangeInProgress ${LANG_SIMPCHINESE} "正在更新或卸载 ToolKnit。请等待该操作完成后再重试卸载。"
 
 Function .onInit
   ; NSIS has already parsed /D= here; MultiUser initialization otherwise overwrites it.
@@ -817,6 +819,16 @@ Section Uninstall
   StrCpy $UninstallRegistryResult "$(uninstallIncomplete)"
   StrCpy $UninstallServiceResult "$(uninstallKept)"
   DetailPrint "$(uninstallChecking)"
+  ; The background updater holds the same mutex through the install. Keep this
+  ; handle until process exit, including while waiting for the running app.
+  System::Call 'kernel32::CreateMutexExW(p 0, w "Global\${BUNDLEID}.update-uninstall", i 0, i 0x100000) p .r0 ?e'
+  Pop $1
+  ${If} $0 P= 0
+  ${OrIf} $1 = 183
+    MessageBox MB_ICONEXCLAMATION "$(uninstallChangeInProgress)" /SD IDOK
+    SetErrorLevel 1618
+    Quit
+  ${EndIf}
   Call un.CloseRunningToolKnit
   !insertmacro CheckUninstallFile "$INSTDIR\${MAINBINARYNAME}.exe"
   !insertmacro CheckUninstallFile "$INSTDIR\WebView2-Setup-Guide.txt"

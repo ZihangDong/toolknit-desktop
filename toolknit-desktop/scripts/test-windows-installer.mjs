@@ -40,6 +40,7 @@ const config = JSON.parse(await readFile(new URL('../src-tauri/tauri.conf.json',
 const upgrade = await readFile(new URL('../src-tauri/windows/upgrade.nsh', import.meta.url), 'utf8');
 const cleanup = await readFile(new URL('../src-tauri/windows/uninstall.nsh', import.meta.url), 'utf8');
 const autostart = await readFile(new URL('../src-tauri/src/native_runtime/core/autostart.rs', import.meta.url), 'utf8');
+const updateHandoff = await readFile(new URL('../src-tauri/src/native_runtime/app_update/windows_update/handoff.rs', import.meta.url), 'utf8');
 const guide = await readFile(new URL('../src-tauri/windows/WebView2-Setup-Guide.txt', import.meta.url), 'utf8');
 assert.equal(config.bundle.windows.webviewInstallMode.type, 'skip');
 assert.doesNotMatch(source, /WebView2(?!-Setup-Guide\.txt)|EdgeUpdate|NSISdl::|inetc::|ExecShell\s+"open"\s+"https?:/i);
@@ -59,7 +60,7 @@ assert.match(cleanup, /\$0 == '\$\\"\$INSTDIR\\\$\{MAINBINARYNAME\}\.exe\$\\" --
 assert.match(cleanup, /GetShellWindow/);
 assert.match(cleanup, /ImpersonateLoggedOnUser/);
 assert.doesNotMatch(source, /!insertmacro CheckIfAppIsRunning/);
-for (const label of ['upgradeUninstallFailed', 'upgradeUninstallReboot', 'appFileReleaseFailed', 'fileSearchCleanupFailed', 'uninstallTitle', 'uninstallPurge', 'uninstallLeftovers']) {
+for (const label of ['upgradeUninstallFailed', 'upgradeUninstallReboot', 'appFileReleaseFailed', 'fileSearchCleanupFailed', 'uninstallTitle', 'uninstallPurge', 'uninstallLeftovers', 'uninstallChangeInProgress']) {
   for (const language of ['ENGLISH', 'SIMPCHINESE']) {
     assert.ok(source.includes(`LangString ${label} \${LANG_${language}}`));
   }
@@ -75,6 +76,9 @@ assert.match(reinstall, /\$PassiveMode = 1\s+StrCpy \$R1 1/, 'passive setup must
 assert.match(reinstall, /"reboot-required"[\s\S]*SetErrorLevel 3010\s+Quit/, 'do not overwrite files pending deletion on reboot');
 assert.ok(source.indexOf('!include "${TOOLKNIT_WINDOWS_DIR}\\upgrade.nsh"') < source.indexOf('Function PageReinstall'));
 const uninstall = source.slice(source.indexOf('Section Uninstall'), source.indexOf('Function RestorePreviousInstallLocation'));
+assert.ok(updateHandoff.includes(`w!(r"Global\\${config.identifier}.update-uninstall")`), 'the update worker and NSIS must name the same global mutex');
+assert.match(uninstall, /CreateMutexExW[^\n]+"Global\\\$\{BUNDLEID\}\.update-uninstall"[^\n]*\n[\s\S]*SetErrorLevel 1618[\s\S]*Quit[\s\S]*Call un\.CloseRunningToolKnit/);
+assert.match(reinstall, /\$\{If\} \$UpdateMode = 1\s+Goto reinst_done[\s\S]*reinst_uninstall:\s+[\s\S]*Call InvokePreviousUninstaller/, 'background updates use the overlay path and will not invoke the locked uninstaller');
 assert.ok(uninstall.lastIndexOf('!insertmacro CheckUninstallFile') < uninstall.indexOf('TOOLKNIT_SEARCH_PREUNINSTALL'));
 assert.ok(uninstall.indexOf('TOOLKNIT_SEARCH_PREUNINSTALL') < uninstall.indexOf('RemoveUninstallFile "$INSTDIR\\${MAINBINARYNAME}.exe"'), 'service helper must run before the executable is removed');
 assert.ok(uninstall.indexOf('Call un.PurgeAppData') < uninstall.indexOf('RemoveUninstallRegistryKey SHCTX $UninstallHive "${UNINSTKEY}"'), 'keep uninstall registration until data removal succeeds');

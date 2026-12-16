@@ -1,7 +1,8 @@
 mod handoff;
 
 use super::{metadata, InstallScope, UpdateAvailability, UpdateProgress};
-use crate::native_runtime::{dependencies_runtime::IS_CONVERTING, screen_recording};
+use crate::native_runtime::{dependencies_runtime::IS_CONVERTING, runner, screen_recording};
+use runner::ExitIntent;
 use sha2::{Digest, Sha256};
 use std::{
     fs,
@@ -23,7 +24,6 @@ const NETWORK_ERROR: &str = "update:network";
 const INSTALLER: &str = "ToolKnit-Setup.exe";
 const WORKER: &str = "ToolKnit-Update.exe";
 static STAGED: Mutex<Option<Staged>> = Mutex::const_new(None);
-static APPLYING: AtomicBool = AtomicBool::new(false);
 static SILENT_UPDATES: AtomicBool = AtomicBool::new(false);
 
 pub(super) fn set_silent_updates(enabled: bool) {
@@ -36,16 +36,20 @@ pub(in crate::native_runtime) async fn apply_staged_on_quit(
     if !SILENT_UPDATES.load(Ordering::SeqCst) {
         return Ok(false);
     }
-    let version = STAGED
-        .lock()
-        .await
-        .as_ref()
-        .map(|staged| staged.version.clone());
-    let Some(version) = version else {
+    let Some(version) = staged_version_for_quit(&STAGED) else {
         return Ok(false);
     };
     apply(window, &version).await?;
     Ok(true)
+}
+
+fn staged_version_for_quit(staged: &Mutex<Option<Staged>>) -> Option<String> {
+    // A download owns the lock until its package is verified. Quit can proceed while it runs.
+    staged
+        .try_lock()
+        .ok()?
+        .as_ref()
+        .map(|item| item.version.clone())
 }
 
 struct Directory {
@@ -275,23 +279,23 @@ fn send_progress(
 }
 
 pub(in crate::native_runtime) fn blocks_new_work() -> bool {
-    APPLYING.load(Ordering::SeqCst)
+    runner::owns_exit(ExitIntent::Update)
 }
 
 struct ApplyGuard;
 
 impl ApplyGuard {
     fn begin() -> Result<Self, &'static str> {
-        APPLYING
-            .compare_exchange(false, true, Ordering::SeqCst, Ordering::SeqCst)
-            .map_err(|_| BUSY)?;
+        if !runner::begin_exit(ExitIntent::Update) {
+            return Err(BUSY);
+        }
         Ok(Self)
     }
 }
 
 impl Drop for ApplyGuard {
     fn drop(&mut self) {
-        APPLYING.store(false, Ordering::SeqCst);
+        runner::end_exit(ExitIntent::Update);
     }
 }
 
@@ -327,8 +331,19 @@ pub(super) async fn apply(window: &WebviewWindow, version: &str) -> Result<(), &
 
 #[cfg(test)]
 mod tests {
-    use super::{ensure_no_active_tasks, parse_version, screen_recording, ApplyGuard};
+    use super::{
+        ensure_no_active_tasks, parse_version, screen_recording, staged_version_for_quit,
+        ApplyGuard,
+    };
     use std::{sync::mpsc, time::Duration};
+    use tokio::sync::Mutex;
+
+    #[test]
+    fn quit_does_not_wait_for_a_background_download() {
+        let staged = Mutex::new(None);
+        let _downloading = staged.try_lock().unwrap();
+        assert_eq!(staged_version_for_quit(&staged), None);
+    }
 
     #[tokio::test]
     async fn slow_recording_export_blocks_update_without_an_open_review() {
@@ -343,6 +358,7 @@ mod tests {
 
         // Closing the review does not end the native export. No capture is active.
         let update = ApplyGuard::begin().unwrap();
+        assert!(ApplyGuard::begin().is_err());
         assert_eq!(ensure_no_active_tasks(|| false), Err("update:active-tasks"));
         drop(update);
 

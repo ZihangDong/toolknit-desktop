@@ -57,6 +57,17 @@ check(
   'The frontend must not receive generic shell, filesystem, process, HTTP, or opener permissions'
 );
 
+const nativeRuntime = 'toolknit-desktop/src-tauri/src/native_runtime';
+for (const [file, command] of [
+  ['app_update.rs', 'app_update_set_silent'],
+  ['runner.rs', 'app_set_close_to_tray']
+]) {
+  const mainWindowGuard = new RegExp(
+    String.raw`fn ${command}\(\s*window:\s*(?:tauri::)?WebviewWindow\b[^)]*\)[^{]*\{\s*if window\.label\(\) != "main" \{\s*return Err\(`
+  );
+  check(mainWindowGuard.test(read(`${nativeRuntime}/${file}`)), `${command} must reject auxiliary webviews before changing global settings`);
+}
+
 // A same-repository reusable workflow is loaded from the caller's commit.
 // Allow only this reviewed, fixed path; remote actions still require a SHA.
 const localWorkflowReferences = new Set(['./.github/workflows/browser-smoke.yml']);

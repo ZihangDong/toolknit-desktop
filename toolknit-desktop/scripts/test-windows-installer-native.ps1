@@ -309,6 +309,15 @@ try {
 
   Case 'plain-install-with-guide'
   $installedApp = Join-Path $installRoot $appFileName
+  $updateLock = [System.Threading.Mutex]::new($false, "Global\$bundleId.update-uninstall")
+  try {
+    $code = Run (Join-Path $installRoot 'uninstall.exe') "/S /CurrentUser _?=$installRoot"
+    Assert ($code -eq 1618) "Uninstall during background update returned $code, expected 1618"
+    Assert (Test-Path -LiteralPath $installedApp) 'Blocked uninstall removed the application'
+    Assert (Test-Path -LiteralPath $uninstallKey) 'Blocked uninstall removed registration'
+    $results.Add([pscustomobject]@{case='background-update-lock-blocks-uninstall';exitCode=$code})
+    Write-Output 'PASS background-update-lock-blocks-uninstall'
+  } finally { $updateLock.Dispose() }
   $qpdfDll = Join-Path $installRoot 'resources\qpdf\msvcp140_codecvt_ids.dll'
   $qpdfDllHash = FileHash $qpdfDll
   # Give the installed EXE and DLL distinct contents so a partial update is observable.

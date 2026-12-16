@@ -3,8 +3,6 @@ import { MAX_TABLE_CELL_LENGTH } from './table-limits.js';
 const MAX_ROWS = 1200;
 const MAX_COLUMNS = 50;
 const COLUMN_ALIGNMENT = 8;
-const MIN_SCAN_WIDTH = 48;
-const MIN_SCAN_HEIGHT = 24;
 
 function textFragments(items) {
   return items.flatMap(item => {
@@ -105,14 +103,6 @@ function areNeighboringRows(upper, lower) {
   return upper.y - lower.y <= 5 * Math.max(upper.height, lower.height);
 }
 
-function hasNativeCells(rows) {
-  return rows.some((row, index) => {
-    const next = rows[index + 1];
-    return row.cells.length > 1 || (next && areNeighboringRows(row, next)
-      && Math.abs(row.cells[0].x - next.cells[0].x) <= COLUMN_ALIGNMENT);
-  });
-}
-
 function pdfRows(items, viewport) {
   const fragments = textFragments(items);
   const turn = rowRotation(fragments);
@@ -204,6 +194,15 @@ function joinedImageBounds(images) {
   return regions;
 }
 
+function isPageNumber(fragment) {
+  return /^(?:page\s+\d+(?:\s+of\s+\d+)?|第\s*\d+\s*页)$/iu.test(fragment.text);
+}
+
+function sharesColumns(row, next) {
+  return row.cells.filter(cell => next.cells.some(candidate => Math.abs(cell.x - candidate.x) <= COLUMN_ALIGNMENT
+    || Math.abs(cell.x + cell.width - candidate.x - candidate.width) <= COLUMN_ALIGNMENT)).length >= 2;
+}
+
 function marginFragments(rows, viewport) {
   const blocks = [];
   for (const row of rows) {
@@ -211,61 +210,78 @@ function marginFragments(rows, viewport) {
     if (previous && areNeighboringRows(previous.at(-1), row)) previous.push(row);
     else blocks.push([row]);
   }
-  return new Set(blocks.flatMap(block => {
+  const margins = new Set();
+  const tables = new Set();
+  for (const block of blocks) {
     const fragments = block.flatMap(row => row.fragments);
-    const boxes = fragments.map(fragment => fragment.box);
     const edge = viewport.height * 0.25;
-    return boxes.every(box => box[3] <= edge) || boxes.every(box => box[1] >= viewport.height - edge)
-      ? fragments : [];
-  }));
+    if (!fragments.every(({ box }) => box[3] <= edge) && !fragments.every(({ box }) => box[1] >= viewport.height - edge)) continue;
+    const isTable = !fragments.some(isPageNumber)
+      && block.some((row, index) => block[index + 1] && sharesColumns(row, block[index + 1]));
+    for (const fragment of fragments) {
+      margins.add(fragment);
+      if (isTable) tables.add(fragment);
+    }
+  }
+  return { margins, tables };
 }
 
-function pageSections(rows, scans, viewport) {
-  const margins = marginFragments(rows, viewport);
-  const decorations = [...margins].map(fragment => fragment.box);
-  const sections = scans.map(bounds => ({
-    y: bounds[1], x: bounds[0], crop: normalizeBox(bounds, viewport),
-    masks: decorations.filter(box => box[0] < bounds[2] && box[2] > bounds[0]
-      && box[1] < bounds[3] && box[3] > bounds[1]).map(box => normalizeBox(box, viewport))
-  }));
+function overlaps([left, top, right, bottom], box) {
+  return left < box[2] && right > box[0] && top < box[3] && bottom > box[1];
+}
+
+function containsCenter([scanLeft, scanTop, scanRight, scanBottom], [left, top, right, bottom]) {
+  const x = (left + right) / 2;
+  const y = (top + bottom) / 2;
+  return x >= scanLeft && x <= scanRight && y >= scanTop && y <= scanBottom;
+}
+
+function nativeSections(rows, scans, viewport, paintedText, skipped) {
+  const { margins, tables } = marginFragments(rows, viewport);
+  const isPainted = fragment => paintedText.some(box => overlaps(box, fragment.box));
+  const body = skipped.size && rows.some(row => row.fragments.some(fragment => !margins.has(fragment) && isPainted(fragment)));
+  const skippedBounds = [...skipped].map(section => section.bounds);
   const native = [];
   for (const [rowIndex, row] of rows.entries()) {
-    const outside = row.fragments.filter(fragment => {
-      const [left, top, right, bottom] = fragment.box;
-      const x = (left + right) / 2;
-      const y = (top + bottom) / 2;
-      return !scans.some(box => x >= box[0] && x <= box[2] && y >= box[1] && y <= box[3]);
+    const fragments = row.fragments.filter(fragment => {
+      if (!scans.some(section => containsCenter(section.bounds, fragment.box))) return true;
+      // A paint operation verifies text over a raster background. Invisible OCR
+      // layers still belong to the scan. Recover visible edge tables or titles
+      // when the user skips the raster, since it may be a page background.
+      if (!isPainted(fragment)) return false;
+      return !margins.has(fragment) || (!isPageNumber(fragment) && (body || tables.has(fragment))
+        && skippedBounds.some(bounds => containsCenter(bounds, fragment.box)));
     });
-    if (!outside.length) continue;
+    if (!fragments.length) continue;
     const above = rows[rowIndex - 1];
     const below = rows[rowIndex + 1];
     const isolated = !(above && areNeighboringRows(above, row)) && !(below && areNeighboringRows(row, below));
-    if (isolated && outside.length === 1 && margins.has(outside[0])
-      && /^(?:page\s+\d+(?:\s+of\s+\d+)?|第\s*\d+\s*页)$/iu.test(outside[0].text)) continue;
-    const [x, y] = outside[0].box;
-    const nativeRow = { ...row, cells: splitCells({ ...row, fragments: outside }) };
+    if (isolated && fragments.length === 1 && margins.has(fragments[0]) && isPageNumber(fragments[0])) continue;
+    const [x, y] = fragments[0].box;
+    const nativeRow = { ...row, cells: splitCells({ ...row, fragments }) };
     const previous = native.at(-1);
-    if (!previous || scans.some(box => box[1] >= previous.lastY && box[3] <= y)) {
+    if (!previous || scans.some(({ bounds }) => bounds[1] >= previous.lastY && bounds[3] <= y)) {
       native.push({ x, y, lastY: y, rows: [nativeRow] });
     } else {
       previous.rows.push(nativeRow);
       previous.lastY = y;
     }
   }
-  sections.push(...native.map(({ x, y, rows }) => ({ x, y, table: extractRows(rows) })));
-  return sections.sort((a, b) => a.y - b.y || a.x - b.x);
+  return native.map(({ x, y, rows }) => ({ x, y, table: extractRows(rows) }));
 }
 
-export function planPdfTableSections(items, viewport, imageBoxes = []) {
+export function planPdfTableSections(items, viewport, imageBoxes = [], paintedText = []) {
   const rows = pdfRows(items, viewport);
-  const images = joinedImageBounds(imageBoxes);
-  // A page number alone cannot rule out a small scanned table.
-  const hasNativeTable = hasNativeCells(rows);
-  // Scan regions can contain table data anywhere on the page, including the margins.
-  const scans = hasNativeTable ? images.filter(([left, top, right, bottom]) =>
-    right - left >= MIN_SCAN_WIDTH && bottom - top >= MIN_SCAN_HEIGHT) : images;
+  const scans = joinedImageBounds(imageBoxes).map(bounds => ({
+    y: bounds[1], x: bounds[0], bounds, crop: normalizeBox(bounds, viewport)
+  }));
   if (scans.length > MAX_COLUMNS) throw new Error('capture:grid-size');
-  return scans.length ? pageSections(rows, scans, viewport) : [{ table: extractRows(rows) }];
+  return {
+    scans: scans.sort((a, b) => a.y - b.y || a.x - b.x),
+    readNative: (skipped = new Set()) => scans.length
+      ? nativeSections(rows, scans, viewport, paintedText, skipped)
+      : [{ x: 0, y: 0, table: extractRows(rows) }]
+  };
 }
 
 export function combinePdfTables(tables) {
