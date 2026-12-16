@@ -79,7 +79,7 @@ async function writePdf(name, {
   items = [], scan, secondScan, firstRow, withLogo = false, logoBounds,
   clippedLogo = false, rotate = 0, repeatedScans = [], pageHeight: documentPageHeight = pageHeight,
   fontSize = 10, rightAlignedTable = false, headerAlign = 'right', drawTableLines = false,
-  gridLines = [30, 185, 325, 530], tableRows, invisibleText = false
+  gridLines = [30, 185, 325, 530], tableRows, centerValues = false, invisibleText = false
 } = {}) {
   const doc = await PDFDocument.create();
   const page = doc.addPage(rotate === 90
@@ -120,6 +120,7 @@ async function writePdf(name, {
       let x = right === null ? 45 : right - width;
       if (!index && column && headerAlign === 'left') x = column === 1 ? 205 : 345;
       if (!index && column && headerAlign === 'center') x = (column === 1 ? 255 : 427.5) - width / 2;
+      if (index && column && centerValues) x = (column === 1 ? 255 : 427.5) - width / 2;
       return [text, x, 300 - index * 40];
     }))].filter(([text]) => text);
     if (drawTableLines) {
@@ -326,7 +327,14 @@ try {
   ]);
 
   for (const drawTableLines of [false, true]) {
-    for (const [variant, tableRows, items = [], expected = tableRows] of [
+    for (const [variant, tableRows, items = [], expected = tableRows, centerValues = false] of [
+      ['centered-values', rightAlignedRows, [], rightAlignedRows, true],
+      ['missing-heading', [['Item', '', 'Amount'], ...rightAlignedRows.slice(1)]],
+      ['invoice-margins', rightAlignedRows,
+        [['Invoice 42', 45, 405], ['2026-12-01', 420, 405], ['Internal', 45, 24], ['Page 1', 495, 24]],
+        [['Invoice 42', '', '2026-12-01'], ...rightAlignedRows, ['Internal', '', 'Page 1']]],
+      ['total-row', rightAlignedRows, [['Total', 205, 145], ['1201208', 453.3, 145]],
+        [...rightAlignedRows, ['', 'Total', 1201208]]],
       ['single-detail', rightAlignedRows.slice(0, 2)],
       ['sparse-amount', [rightAlignedRows[0], ['Books', 2, ''], ['Tables', 12, ''], rightAlignedRows[3]]],
       ['empty-qty', [rightAlignedRows[0], ['Books', '', 8], ['Tables', '', 1200], ['Desks', '', 1200000]]],
@@ -335,7 +343,7 @@ try {
     ]) {
       const name = variant + (drawTableLines ? '-grid' : '-borderless');
       await recognize(name, { rightAlignedTable: true, headerAlign: 'left', drawTableLines, pageHeight: 460,
-        fontSize: 12, tableRows, items });
+        fontSize: 12, tableRows, items, centerValues });
       await assertWorkbook(name, expected);
     }
   }

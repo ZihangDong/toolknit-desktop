@@ -61,14 +61,26 @@ function splitCells(row) {
   return cells;
 }
 
+function alignmentDistance(cell, column) {
+  const centerOffset = Math.abs(cell.x + cell.width / 2 - (column.left + column.right) / 2);
+  // Centered numbers have neither edge in common. Use a tighter tolerance
+  // for their centers so close, staggered columns do not collapse.
+  return Math.min(Math.abs(cell.x - column.left), Math.abs(cell.x + cell.width - column.right),
+    centerOffset <= 2 ? centerOffset : Infinity);
+}
+
+function columnDistance(cell, column) {
+  return Math.min(alignmentDistance(cell, column),
+    column.label ? alignmentDistance(cell, column.label) : Infinity);
+}
+
 function columnAnchors(rows) {
   const cells = rows.flatMap((row, rowIndex) => row.cells.map(cell => ({
     ...cell, rowIndex, right: cell.x + cell.width
   })));
   const anchors = [];
   for (const cell of cells) {
-    const match = anchors.find(anchor => Math.abs(anchor.left - cell.x) <= COLUMN_ALIGNMENT
-      || Math.abs(anchor.right - cell.right) <= COLUMN_ALIGNMENT);
+    const match = anchors.find(anchor => alignmentDistance(cell, anchor) <= COLUMN_ALIGNMENT);
     if (match) {
       match.cells.push(cell);
       match.left = match.cells.reduce((sum, item) => sum + item.x, 0) / match.cells.length;
@@ -103,19 +115,25 @@ function areNeighboringRows(upper, lower) {
   return upper.y - lower.y <= 5 * Math.max(upper.height, lower.height);
 }
 
-// Use the first multi-cell row as a possible heading, leaving standalone
-// titles and page numbers in the output but out of the column statistics.
+// Detached invoice metadata and page numbers remain in the output, but
+// their positions should not determine the columns of the detail rows.
 function headingLayout(rows, dividers) {
-  const start = rows.findIndex(row => row.cells.length > 1);
+  const start = rows.findIndex((row, i) => row.cells.length > 1 && rows[i + 1] && areNeighboringRows(row, rows[i + 1]));
+  if (start < 0) return null;
   const heading = rows[start];
   const first = rows[start + 1];
-  if (!heading || !first || !areNeighboringRows(heading, first)) return null;
   const headers = heading.cells;
-  if (headers.length > MAX_COLUMNS) throw new Error('capture:grid-size');
   let end = rows.length;
-  while (end > start + 1 && rows[end - 1].cells.length === 1 && isPageNumber(rows[end - 1].cells[0])) end--;
-  const data = columnAnchors(rows.slice(start + 1, end));
-  if (!data.length || data.length > headers.length) return null;
+  while (end > start + 1 && rows[end - 1].cells.some(isPageNumber)
+    && (rows[end - 1].cells.length === 1 || !areNeighboringRows(rows[end - 2], rows[end - 1]))) end--;
+  const body = rows.slice(start + 1, end);
+  // Subtotals can align with a label instead of the numbers below it.
+  // Prefer repeated complete rows, then map the partial rows to both edges.
+  const width = Math.max(headers.length, ...body.map(row => row.cells.length));
+  if (width > MAX_COLUMNS) throw new Error('capture:grid-size');
+  const fullRows = body.filter(row => row.cells.length === width);
+  const data = columnAnchors(fullRows.length >= 2 ? fullRows : body);
+  if (!data.length || data.length > width) return null;
   const lines = dividers.filter(([, bottom, top]) => bottom <= first.y && top >= heading.y).map(([x]) => x);
   const anchored = Math.abs(headers[0].x - data[0].left) <= COLUMN_ALIGNMENT;
   const columns = [];
@@ -124,6 +142,10 @@ function headingLayout(rows, dividers) {
   for (const [index, cell] of headers.entries()) {
     const label = { left: cell.x, right: cell.x + cell.width, heading: cell.text };
     if (label.left <= previousRight) return null;
+    // Repeated values may occupy a column whose header was left blank.
+    while (data.length - next > headers.length - index && data[next].right < label.left - COLUMN_ALIGNMENT) {
+      columns.push(data[next++]);
+    }
     const column = data[next];
     // A header with no values still occupies a column. If there are spare
     // labels, skip one only when the next data falls under a later label.
@@ -141,8 +163,7 @@ function headingLayout(rows, dividers) {
     const right = Math.max(label.right, ...column.cells.map(item => item.right));
     if (left <= previousRight) return null;
     previousRight = right;
-    const aligned = Math.abs(cell.x - column.left) <= COLUMN_ALIGNMENT
-      || Math.abs(label.right - column.right) <= COLUMN_ALIGNMENT;
+    const aligned = alignmentDistance(cell, column) <= COLUMN_ALIGNMENT;
     const separated = lines.some(x => x > left && x < right);
     const bounded = lines.some(x => x <= left) && lines.some(x => x >= right);
     // A single numeric entry can be the only amount on an invoice. Require
@@ -151,8 +172,13 @@ function headingLayout(rows, dividers) {
     if (separated || (support.size === 1 && !aligned && !bounded && !(numeric && anchored))) {
       if (cell.x < column.left) columns.push(label, column);
       else columns.push(column, label);
-    } else columns.push({ ...column, heading: cell.text });
+    } else columns.push({ ...column, heading: cell.text, label });
   }
+  columns.push(...data.slice(next));
+  // A partial row may be the only evidence of a separate sparse column.
+  // Keep that evidence in the ordinary all-row inference when it disagrees.
+  if (fullRows.length >= 2 && body.some(row => row.cells.length < width
+    && row.cells.some(cell => !columns.some(column => columnDistance(cell, column) <= COLUMN_ALIGNMENT)))) return null;
   return { heading, columns };
 }
 
@@ -193,15 +219,8 @@ function extractRows(rows, dividers = []) {
     if (row === layout?.heading) return columns.map(column => column.heading ?? '');
     const cells = Array.from({ length: columns.length }, () => '');
     for (const cell of row.cells) {
-      const column = columns.reduce((best, anchor, index) => {
-        const leftDistance = Math.abs(cell.x - anchor.left);
-        const rightDistance = Math.abs(cell.x + cell.width - anchor.right);
-        const distance = Math.min(leftDistance, rightDistance);
-        const bestAnchor = columns[best];
-        const bestDistance = Math.min(Math.abs(cell.x - bestAnchor.left),
-          Math.abs(cell.x + cell.width - bestAnchor.right));
-        return distance < bestDistance ? index : best;
-      }, 0);
+      const column = columns.reduce((best, anchor, index) =>
+        columnDistance(cell, anchor) < columnDistance(cell, columns[best]) ? index : best, 0);
       cells[column] = cells[column] ? `${cells[column]} ${cell.text}` : cell.text;
     }
     return cells;

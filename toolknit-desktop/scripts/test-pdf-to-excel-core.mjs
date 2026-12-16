@@ -64,6 +64,13 @@ const sparseColumn = extractPdfTextTable([
   item('A', 40, 150, 7), item('B', 230, 150, 7), item('1', 40, 120, 7)
 ]);
 assert.deepEqual(sparseColumn.values, [['A', 'B'], ['1', '']]);
+const sparseExtra = extractPdfTextTable([
+  item('A', 40, 160, 7), item('C', 230, 160, 7),
+  item('1', 40, 130, 7), item('3', 230, 130, 7),
+  item('4', 40, 100, 7), item('6', 230, 100, 7),
+  item('5', 130, 70, 7)
+]);
+assert.deepEqual(sparseExtra.values, [['A', '', 'C'], ['1', '', '3'], ['4', '', '6'], ['', '5', '']]);
 const mixedAlignment = [
   item('Item', 40, 160, 20), item('Qty', 205, 160, 20), item('Amount', 345, 160, 40),
   item('Books', 40, 130), item('2', 293, 130, 7), item('8', 493, 130, 7),
