@@ -247,6 +247,23 @@ try {
         throw Error('Silent update must stage a verified download without opening a dialog or applying it');
       }
       controller.dispose();
+
+      const started = Promise.withResolvers(), pending = Promise.withResolvers();
+      const next = initUpdateDialog({ nativeUpdater: {
+        check: async () => true,
+        download: (_version, progress) => { started.resolve(progress); return pending.promise; }
+      } });
+      const background = next.downloadInBackground({ version: '6.0.0', currentVersion: '5.0.0' });
+      const progress = await started.promise;
+      next.open({ version: '6.1.0', currentVersion: '5.0.0' });
+      await new Promise(resolve => setTimeout(resolve, 0));
+      progress({ downloadedBytes: 32, totalBytes: 32 });
+      pending.resolve();
+      if (await background || !dialog.open || dialog.querySelector('[data-update-latest]').textContent !== 'v6.1.0'
+        || !dialog.querySelector('[data-update-progress]').hidden || dialog.querySelector('[data-update-download]').disabled) {
+        throw Error('A stale silent download replaced the newer manual update');
+      }
+      next.dispose();
     });
     console.log('Native update UI passed with a mocked IPC bridge: eligibility, independent official link, background staging, download progress, integrity retry, persistence guard and automatic installer handoff.');
     await page.close();

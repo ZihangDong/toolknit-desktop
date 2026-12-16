@@ -57,7 +57,7 @@ export function createUpdateRuntime({
   loadAppVersion = async () => fallbackVersion
 } = {}) {
   let running = false;
-  let state = { kind: 'neutral', version: fallbackVersion };
+  let state = Object.freeze({ kind: 'neutral', version: fallbackVersion });
   let availableRelease = null;
 
   const getLocalAppVersion = async () => {
@@ -92,7 +92,7 @@ export function createUpdateRuntime({
   };
 
   const setState = (kind, version = fallbackVersion) => {
-    state = { kind, version };
+    state = Object.freeze({ kind, version });
     render();
   };
 
@@ -125,7 +125,10 @@ export function createUpdateRuntime({
 
   return Object.freeze({
     getLocalAppVersion,
-    getState: () => ({ ...state }),
+    getState: () => state,
+    clearStaged() {
+      if (state.kind === 'staged') setState('available', state.version);
+    },
     openAvailableUpdate: () => availableRelease && getDialogController()?.open(availableRelease),
     openReleasePage: () => openExternalUrl(UPDATE_DOWNLOAD_PAGE),
     render,
@@ -158,14 +161,18 @@ export function scheduleAutomaticUpdateCheck({
       const result = await runtime.runCheck({ force: false, showUpdate: false });
       if (!scope.isCurrent(token) || !result) return;
       completed = true;
+      const available = runtime.getState();
       const currentVersion = await runtime.getLocalAppVersion();
-      if (scope.isCurrent(token) && runtime.service.shouldPrompt(result, currentVersion)) {
+      if (scope.isCurrent(token) && available === runtime.getState() && available.kind === 'available'
+        && available.version === result.release.version && runtime.service.shouldPrompt(result, currentVersion)) {
         const release = { ...result.release, currentVersion };
         if (silent) {
-          const ready = await getDialogController()?.downloadInBackground(release);
-          if (ready) runtime.setState('staged', release.version);
-        }
-        else getDialogController()?.open(release);
+          const downloaded = await getDialogController()?.downloadInBackground(release);
+          // A manual check replaces the snapshot even if it finds the same tag.
+          if (downloaded && scope.isCurrent(token) && runtime.getState() === available) {
+            runtime.setState('staged', release.version);
+          }
+        } else getDialogController()?.open(release);
       }
     } catch { /* Optional automatic check retries on visibility or connectivity. */ }
     finally { running = false; }

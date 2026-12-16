@@ -126,7 +126,9 @@ const win = new EventTarget();
 let automaticCalls = 0;
 let automaticDialogs = 0;
 let resolveAutomatic;
+const automaticState = { kind: 'available', version: '3.2.0' };
 const automaticRuntime = {
+  getState: () => automaticState,
   runCheck: () => {
     automaticCalls++;
     return new Promise(resolve => { resolveAutomatic = resolve; });
@@ -172,7 +174,7 @@ win.dispatchEvent(new Event('online'));
 assert.equal(automaticCalls, 3, 'Automatic check listeners are removed at pagehide');
 let silentDownloads = 0;
 let silentDialogs = 0;
-let silentState = null;
+let silentState = { kind: 'available', version: '3.4.0' };
 const silentDocument = new EventTarget();
 silentDocument.hidden = false;
 const silentWindow = new EventTarget();
@@ -181,6 +183,7 @@ const stopSilent = scheduleAutomaticUpdateCheck({
   silent: true,
   runtime: {
     runCheck: async () => ({ release: { version: '3.4.0' } }),
+    getState: () => silentState,
     getLocalAppVersion: async () => '3.1.0',
     service: { shouldPrompt: () => true },
     setState: (kind, version) => { silentState = { kind, version }; }
@@ -198,4 +201,38 @@ assert.equal(silentDownloads, 1, 'Silent mode downloads an available update in t
 assert.equal(silentDialogs, 0, 'Silent mode does not open the update dialog');
 assert.deepEqual(silentState, { kind: 'staged', version: '3.4.0' }, 'A staged update is reflected in settings');
 stopSilent();
+for (const scenario of ['disable-pending', 'disable-ready', 'manual-newer', 'manual-same']) {
+  const started = Promise.withResolvers(), download = Promise.withResolvers();
+  const status = { dataset: {} }, updateButton = {};
+  let version = '3.4.0';
+  const updates = createUpdateRuntime({
+    isTauri: true, fallbackVersion: '3.1.0', compareVersions, statusElement: status, updateButton,
+    updateService: { check: async () => ({ release: { version } }), shouldPrompt: () => true }
+  });
+  const stop = scheduleAutomaticUpdateCheck({
+    ...automaticOptions, runtime: updates, silent: true,
+    getDialogController: () => ({ downloadInBackground: () => { started.resolve(); return download.promise; } })
+  });
+  await started.promise;
+  if (scenario === 'disable-ready') {
+    download.resolve(true);
+    await flush();
+    assert.equal(status.dataset.kind, 'staged');
+    assert.equal(updateButton.hidden, true);
+  }
+  if (scenario.startsWith('disable')) {
+    stop();
+    updates.clearStaged();
+    assert.equal(status.dataset.kind, 'available');
+    assert.equal(updateButton.hidden, false);
+  }
+  if (scenario !== 'disable-ready') {
+    if (scenario !== 'manual-same') version = '3.5.0';
+    await updates.runCheck();
+    download.resolve(true);
+    await flush();
+  }
+  assert.deepEqual(updates.getState(), { kind: 'available', version }, scenario);
+  stop();
+}
 console.log('Update contracts passed: dual tags, stable semver, bounds, timeout, concurrency, cache and download destination.');

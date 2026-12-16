@@ -112,7 +112,10 @@ export function initUpdateDialog({ nativeUpdater, openExternalUrl, refreshBackgr
     if (scope.disposed || !version || !currentVersion || compareVersions(version, currentVersion) <= 0) return false;
     if (release && compareVersions(version, release.version) < 0) return false;
     if (release?.version !== version) {
-      if (['downloading', 'verifying', 'applying'].includes(phase)) return false;
+      if (phase === 'applying' || (dialog.open && ['downloading', 'verifying'].includes(phase))) return false;
+      // A newer manual result can replace a hidden background transfer.
+      // Its late progress, error or completion must not affect this dialog.
+      scope.invalidate();
       release = { version, currentVersion };
       phase = nativeUpdater ? 'checking' : 'manual';
       transfer = null;
@@ -230,17 +233,19 @@ export function initUpdateDialog({ nativeUpdater, openExternalUrl, refreshBackgr
   async function downloadInBackground(value) {
     const version = stableTagVersion(value?.version);
     const currentVersion = normalizeVersion(value?.currentVersion)?.raw;
-    if (scope.disposed || !nativeUpdater || !version || !currentVersion
+    if (scope.disposed || dialog.open || !nativeUpdater || !version || !currentVersion
       || compareVersions(version, currentVersion) <= 0
+      || (release && compareVersions(version, release.version) < 0)
       || (release && ['downloading', 'verifying', 'applying'].includes(phase))) return false;
+    const token = scope.invalidate();
     release = { version, currentVersion };
     transfer = null;
     updateError = '';
     phase = 'checking';
     await checkInstaller();
-    if (phase !== 'available') return false;
+    if (!scope.isCurrent(token) || phase !== 'available') return false;
     await downloadUpdate({ applyAfterDownload: false });
-    return phase === 'ready';
+    return scope.isCurrent(token) && phase === 'ready';
   }
 
   function requestClose() {

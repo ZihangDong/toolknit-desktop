@@ -731,6 +731,7 @@
         silentUpdatesEnabled = !silentUpdatesEnabled;
         try { localStorage.setItem(SILENT_UPDATE_KEY, silentUpdatesEnabled ? '1' : '0'); } catch {}
         renderSilentUpdateToggle();
+        if (!silentUpdatesEnabled) updateRuntime.clearStaged();
         void configureSilentUpdates();
         refreshAutomaticUpdateChecks();
       });
@@ -746,7 +747,7 @@
       openReleasePageBtn?.addEventListener('click', () => void updateRuntime.openReleasePage());
 
       void getLocalAppVersion().then(version => {
-        setVersionUpdateState('neutral', version);
+        if (updateRuntime.getState().kind === 'neutral') setVersionUpdateState('neutral', version);
       });
 
       onLangChange(renderVersionUpdateStatus);
