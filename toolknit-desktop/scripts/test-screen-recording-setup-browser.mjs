@@ -138,6 +138,25 @@ const reopen = page => page.evaluate(() => { qa.tool.close(); qa.tool.open(); })
 const settled = page => page.waitForFunction(() => !q('choose').disabled);
 
 const cases = [
+  ['reopening diagnostics before the previous close event keeps one report and the new opener', async page => {
+    const result = await page.evaluate(async () => {
+      const { showCaptureReport } = await import('/src/platform/capture-diagnostics.js');
+      q('start').focus();
+      await showCaptureReport('op-' + '1'.repeat(32));
+      // close() hides the dialog now but dispatches its close event in a later task.
+      document.querySelector('.capture-report').close();
+      q('choose').focus();
+      await showCaptureReport('op-' + '2'.repeat(32));
+      return {
+        titles: document.querySelectorAll('#captureReportTitle').length,
+        ids: [...document.querySelectorAll('.capture-report code')].map(node => node.textContent)
+      };
+    });
+    assert.deepEqual(result, { titles: 1, ids: ['op-' + '2'.repeat(32)] });
+    await page.keyboard.press('Escape');
+    await page.locator('.capture-report').waitFor({ state: 'detached' });
+    assert.equal(await page.evaluate(() => document.activeElement === q('choose')), true);
+  }],
   ['disabling a missing microphone retries with the other settings intact', async page => {
     await page.locator('[data-rec-microphone]').check();
     await page.locator('[data-rec-microphone-device]').selectOption('current-mic');

@@ -62,8 +62,14 @@ export function showIncidentReport(incidentId) {
 }
 
 async function showReport(reportId, { load, entries, incident = false }) {
-  const opener = currentReport?.opener ?? document.activeElement;
-  currentReport?.dialog.close();
+  // close() clears the open flag immediately, but its close event is queued.
+  // Only a direct transition from an open report inherits its original focus.
+  const previous = currentReport;
+  const opener = previous?.dialog.open ? previous.opener : document.activeElement;
+  if (previous) {
+    previous.dialog.close();
+    previous.dialog.remove();
+  }
   const dialog = document.createElement('dialog');
   currentReport = { dialog, opener };
   dialog.className = 'capture-report';
