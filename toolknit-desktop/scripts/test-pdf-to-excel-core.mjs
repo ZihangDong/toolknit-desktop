@@ -64,6 +64,25 @@ const sparseColumn = extractPdfTextTable([
   item('A', 40, 150, 7), item('B', 230, 150, 7), item('1', 40, 120, 7)
 ]);
 assert.deepEqual(sparseColumn.values, [['A', 'B'], ['1', '']]);
+const mixedAlignment = [
+  item('Item', 40, 160, 20), item('Qty', 205, 160, 20), item('Amount', 345, 160, 40),
+  item('Books', 40, 130), item('2', 293, 130, 7), item('8', 493, 130, 7),
+  item('Tables', 40, 100), item('1200', 472, 100, 28),
+  item('Desks', 40, 70), item('240', 279, 70, 21), item('1200000', 451, 70, 49)
+];
+assert.deepEqual(extractPdfTextTable(mixedAlignment).values, [
+  rightAlignedRows[0], rightAlignedRows[1], ['Tables', '', '1200'], rightAlignedRows[3]
+]);
+const separated = planPdfTableSections(mixedAlignment, { convertToViewportPoint: (x, y) => [x, y] },
+  [], [], [[250, 50, 250, 170]]);
+assert.deepEqual(separated.readNative()[0].table.values.slice(0, 2), [
+  ['Item', 'Qty', '', 'Amount'], ['Books', '', '2', '8']
+], 'a vertical ruling separates a sparse heading from an independent data column');
+const rotatedItems = mixedAlignment.map(({ transform: [, , , , x, y], ...cell }) =>
+  ({ ...cell, transform: [0, 12, -12, 0, 200 - y, x] }));
+const rotatedGrid = planPdfTableSections(rotatedItems, { convertToViewportPoint: (x, y) => [y, x] },
+  [], [], [[30, 250, 150, 250]]);
+assert.deepEqual(rotatedGrid.readNative()[0].table.values, separated.readNative()[0].table.values);
 assert.deepEqual(extractPdfTextTable([]).values, []);
 assert.throws(() => extractPdfTextTable([item('x'.repeat(MAX_TABLE_CELL_LENGTH + 1), 40, 120)]), /capture:cell-size/);
 

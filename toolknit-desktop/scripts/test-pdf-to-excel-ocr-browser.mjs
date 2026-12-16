@@ -78,7 +78,8 @@ logoContext.stroke();
 async function writePdf(name, {
   items = [], scan, secondScan, firstRow, withLogo = false, logoBounds,
   clippedLogo = false, rotate = 0, repeatedScans = [], pageHeight: documentPageHeight = pageHeight,
-  fontSize = 10, rightAlignedTable = false, drawTableLines = false, invisibleText = false
+  fontSize = 10, rightAlignedTable = false, headerAlign = 'right', drawTableLines = false,
+  gridLines = [30, 185, 325, 530], tableRows, invisibleText = false
 } = {}) {
   const doc = await PDFDocument.create();
   const page = doc.addPage(rotate === 90
@@ -108,17 +109,21 @@ async function writePdf(name, {
   }
   let renderedItems = items;
   if (rightAlignedTable) {
-    const rows = [
+    const rows = tableRows ?? [
       ['Item', 'Qty', 'Amount'], ['Books', '2', '8'],
       ['Tables', '12', '1200'], ['Desks', '240', '1200000']
     ];
-    renderedItems = rows.flatMap((row, index) => row.map((text, column) => {
+    renderedItems = [...items, ...rows.flatMap((row, index) => row.map((value, column) => {
+      const text = String(value);
       const width = font.widthOfTextAtSize(text, fontSize);
       const right = column === 0 ? null : column === 1 ? 300 : 500;
-      return [text, right === null ? 45 : right - width, 300 - index * 40];
-    }));
+      let x = right === null ? 45 : right - width;
+      if (!index && column && headerAlign === 'left') x = column === 1 ? 205 : 345;
+      if (!index && column && headerAlign === 'center') x = (column === 1 ? 255 : 427.5) - width / 2;
+      return [text, x, 300 - index * 40];
+    }))].filter(([text]) => text);
     if (drawTableLines) {
-      for (const x of [30, 185, 325, 530]) {
+      for (const x of gridLines) {
         page.drawLine({ start: { x, y: 165 }, end: { x, y: 325 }, thickness: 0.5 });
       }
       for (const y of [165, 205, 245, 285, 325]) {
@@ -301,14 +306,38 @@ try {
     ['Item', 'Qty', 'Amount'], ['Books', 2, 8],
     ['Tables', 12, 1200], ['Desks', 240, 1200000]
   ];
-  for (const [name, drawTableLines] of [
-    ['native-right-aligned-table', false],
-    ['native-right-aligned-table-with-grid', true]
-  ]) {
-    await recognize(name, { rightAlignedTable: true, drawTableLines, pageHeight: 460, fontSize: 12 });
-    const sheet = await assertWorkbook(name, rightAlignedRows);
-    assert.equal([2, 3, 4].reduce((sum, row) => sum + Number(sheet.getCell(row, 3).value), 0), 1201208,
-      `${name} Amount column sum`);
+  for (const headerAlign of ['right', 'left', 'center']) {
+    for (const drawTableLines of [false, true]) {
+      const name = `native-right-aligned-table-${headerAlign}-header${drawTableLines ? '-with-grid' : ''}`;
+      await recognize(name, { rightAlignedTable: true, headerAlign, drawTableLines, pageHeight: 460, fontSize: 12 });
+      const sheet = await assertWorkbook(name, rightAlignedRows);
+      const sum = column => [2, 3, 4].reduce((total, row) => total + Number(sheet.getCell(row, column).value), 0);
+      assert.equal(sum(2), 254, `${name} Qty column sum`);
+      assert.equal(sum(3), 1201208, `${name} Amount column sum`);
+    }
+  }
+
+  await recognize('separate-sparse-heading', {
+    rightAlignedTable: true, headerAlign: 'left', drawTableLines: true, pageHeight: 460, fontSize: 12,
+    gridLines: [30, 185, 250, 325, 530]
+  });
+  await assertWorkbook('only the ruled-off heading is independent', [
+    ['Item', 'Qty', '', 'Amount'], ['Books', '', 2, 8], ['Tables', '', 12, 1200], ['Desks', '', 240, 1200000]
+  ]);
+
+  for (const drawTableLines of [false, true]) {
+    for (const [variant, tableRows, items = [], expected = tableRows] of [
+      ['single-detail', rightAlignedRows.slice(0, 2)],
+      ['sparse-amount', [rightAlignedRows[0], ['Books', 2, ''], ['Tables', 12, ''], rightAlignedRows[3]]],
+      ['empty-qty', [rightAlignedRows[0], ['Books', '', 8], ['Tables', '', 1200], ['Desks', '', 1200000]]],
+      ['title-and-page-number', rightAlignedRows, [['Monthly Sales', 45, 380], ['Page 1', 505, 18]],
+        [['Monthly Sales', '', ''], ...rightAlignedRows, ['', '', 'Page 1']]]
+    ]) {
+      const name = variant + (drawTableLines ? '-grid' : '-borderless');
+      await recognize(name, { rightAlignedTable: true, headerAlign: 'left', drawTableLines, pageHeight: 460,
+        fontSize: 12, tableRows, items });
+      await assertWorkbook(name, expected);
+    }
   }
 
   const compactScan = { x: 40, y: 380, width: 120, height: 60 };

@@ -10,6 +10,29 @@ function imageOperators(ops) {
   ]);
 }
 
+// Capture simple ruling segments before PDF.js replaces paths during rendering.
+function tableRulings(list, ops, util) {
+  const lines = [], stack = [];
+  let matrix = [1, 0, 0, 1, 0, 0];
+  for (const [index, code] of list.fnArray.entries()) {
+    const args = list.argsArray[index];
+    if (code === ops.save || code === ops.paintFormXObjectBegin) {
+      stack.push(matrix);
+      if (args?.[0]) matrix = util.transform(matrix, args[0]);
+    } else if (code === ops.restore || code === ops.paintFormXObjectEnd) {
+      matrix = stack.pop() ?? matrix;
+    } else if (code === ops.transform) matrix = util.transform(matrix, args);
+    else if (code === ops.constructPath && args[0] === ops.stroke && args[2]) {
+      const [left, bottom, right, top] = args[2];
+      if (left !== right && bottom !== top) continue;
+      const [a, b, c, d, e, f] = matrix;
+      lines.push([a * left + c * bottom + e, b * left + d * bottom + f,
+        a * right + c * top + e, b * right + d * top + f]);
+    }
+  }
+  return lines;
+}
+
 function boundsAt(bounds, index) {
   if (index >= bounds.length || bounds.isEmpty(index)) return null;
   return [bounds.minX(index), bounds.minY(index), Math.min(1, bounds.maxX(index)), Math.min(1, bounds.maxY(index))];
@@ -118,8 +141,9 @@ export async function withPdfTableSections(pdf, pageNumber, operation, readSecti
     operation.check();
     const images = imageOperators(OPS);
     const base = page.getViewport({ scale: 1 });
+    const rulings = tableRulings(rawList, OPS, Util);
     if (!rawList.fnArray.some(code => images.has(code))) {
-      return await readSections(planPdfTableSections(items, base));
+      return await readSections(planPdfTableSections(items, base, [], [], rulings));
     }
     const viewport = pageViewport(page);
     canvas = makeCanvas(Math.ceil(viewport.width), Math.ceil(viewport.height));
@@ -147,7 +171,7 @@ export async function withPdfTableSections(pdf, pageNumber, operation, readSecti
     });
     const paintedText = paintedTextOperators(list, bounds, OPS);
     const plan = planPdfTableSections(items, base, boxes, paintedText.map(({ box: [left, top, right, bottom] }) =>
-      [left * base.width, top * base.height, right * base.width, bottom * base.height]));
+      [left * base.width, top * base.height, right * base.width, bottom * base.height]), rulings);
     if (hasOcr) {
       const excluded = excludeScanText(list, OPS, paintedText, plan.scans);
       if (excluded.size) {

@@ -103,29 +103,94 @@ function areNeighboringRows(upper, lower) {
   return upper.y - lower.y <= 5 * Math.max(upper.height, lower.height);
 }
 
-function pdfRows(items, viewport) {
-  const fragments = textFragments(items);
-  const turn = rowRotation(fragments);
-  for (const fragment of fragments) {
-    const { x, y } = fragment;
-    if (viewport) fragment.box = fragmentBox(viewport, fragment);
-    // Keep the reading direction of the text, independent of the PDF's coordinate system.
-    if (turn === 1) Object.assign(fragment, { x: y, y: -x });
-    if (turn === 2) Object.assign(fragment, { x: -x, y: -y });
-    if (turn === 3) Object.assign(fragment, { x: -y, y: x });
+// Use the first multi-cell row as a possible heading, leaving standalone
+// titles and page numbers in the output but out of the column statistics.
+function headingLayout(rows, dividers) {
+  const start = rows.findIndex(row => row.cells.length > 1);
+  const heading = rows[start];
+  const first = rows[start + 1];
+  if (!heading || !first || !areNeighboringRows(heading, first)) return null;
+  const headers = heading.cells;
+  if (headers.length > MAX_COLUMNS) throw new Error('capture:grid-size');
+  let end = rows.length;
+  while (end > start + 1 && rows[end - 1].cells.length === 1 && isPageNumber(rows[end - 1].cells[0])) end--;
+  const data = columnAnchors(rows.slice(start + 1, end));
+  if (!data.length || data.length > headers.length) return null;
+  const lines = dividers.filter(([, bottom, top]) => bottom <= first.y && top >= heading.y).map(([x]) => x);
+  const anchored = Math.abs(headers[0].x - data[0].left) <= COLUMN_ALIGNMENT;
+  const columns = [];
+  let previousRight = -Infinity;
+  let next = 0;
+  for (const [index, cell] of headers.entries()) {
+    const label = { left: cell.x, right: cell.x + cell.width, heading: cell.text };
+    if (label.left <= previousRight) return null;
+    const column = data[next];
+    // A header with no values still occupies a column. If there are spare
+    // labels, skip one only when the next data falls under a later label.
+    const following = headers[index + 1];
+    if (!column || (data.length - next < headers.length - index && following
+      && column.right >= following.x - COLUMN_ALIGNMENT && column.left > label.right)) {
+      columns.push(label);
+      previousRight = label.right;
+      continue;
+    }
+    next++;
+    const support = new Set(column.cells.map(item => item.rowIndex));
+    if (support.size !== column.cells.length) return null;
+    const left = Math.min(cell.x, ...column.cells.map(item => item.x));
+    const right = Math.max(label.right, ...column.cells.map(item => item.right));
+    if (left <= previousRight) return null;
+    previousRight = right;
+    const aligned = Math.abs(cell.x - column.left) <= COLUMN_ALIGNMENT
+      || Math.abs(label.right - column.right) <= COLUMN_ALIGNMENT;
+    const separated = lines.some(x => x > left && x < right);
+    const bounded = lines.some(x => x <= left) && lines.some(x => x >= right);
+    // A single numeric entry can be the only amount on an invoice. Require
+    // a grid or another aligned field before inferring its column by order.
+    const numeric = /\p{Number}/u.test(column.cells[0].text) && /\p{Letter}/u.test(cell.text);
+    if (separated || (support.size === 1 && !aligned && !bounded && !(numeric && anchored))) {
+      if (cell.x < column.left) columns.push(label, column);
+      else columns.push(column, label);
+    } else columns.push({ ...column, heading: cell.text });
   }
-  return groupRows(fragments).map(row => ({ ...row, cells: splitCells(row) }));
+  return { heading, columns };
 }
 
-function extractRows(rows) {
+function pdfRows(items, viewport, rulings = []) {
+  const fragments = textFragments(items);
+  const turn = rowRotation(fragments);
+  // Apply the same reading direction to the text and the cell boundaries.
+  const point = (x, y) => {
+    if (turn === 1) return [y, -x];
+    if (turn === 2) return [-x, -y];
+    if (turn === 3) return [-y, x];
+    return [x, y];
+  };
+  for (const fragment of fragments) {
+    if (viewport) fragment.box = fragmentBox(viewport, fragment);
+    if (turn) [fragment.x, fragment.y] = point(fragment.x, fragment.y);
+  }
+  const dividers = [];
+  for (const [x1, y1, x2, y2] of rulings) {
+    const [x, y] = point(x1, y1);
+    const [endX, endY] = point(x2, y2);
+    if (Math.abs(endX - x) < 0.1 && y !== endY) dividers.push([x, Math.min(y, endY), Math.max(y, endY)]);
+  }
+  const rows = groupRows(fragments).map(row => ({ ...row, cells: splitCells(row) }));
+  return { rows, dividers };
+}
+
+function extractRows(rows, dividers = []) {
   if (!rows.length) return { values: [], rows: [], columns: [] };
   if (rows.length > MAX_ROWS) throw new Error('capture:grid-size');
 
-  const anchors = columnAnchors(rows);
+  const layout = headingLayout(rows, dividers);
+  const anchors = layout?.columns ?? columnAnchors(rows);
   if (anchors.length > MAX_COLUMNS) throw new Error('capture:grid-size');
   const columns = anchors.length ? anchors : [{ left: 0, right: 0, center: 0, cells: [] }];
   if (rows.length * columns.length > MAX_ROWS) throw new Error('capture:grid-size');
   const values = rows.map(row => {
+    if (row === layout?.heading) return columns.map(column => column.heading ?? '');
     const cells = Array.from({ length: columns.length }, () => '');
     for (const cell of row.cells) {
       const column = columns.reduce((best, anchor, index) => {
@@ -146,7 +211,7 @@ function extractRows(rows) {
 }
 
 export function extractPdfTextTable(items) {
-  return extractRows(pdfRows(items));
+  return extractRows(pdfRows(items).rows);
 }
 
 function fragmentBox(viewport, { x, y, width, height, angle }) {
@@ -236,7 +301,7 @@ function containsCenter([scanLeft, scanTop, scanRight, scanBottom], [left, top, 
   return x >= scanLeft && x <= scanRight && y >= scanTop && y <= scanBottom;
 }
 
-function nativeSections(rows, scans, viewport, paintedText, skipped) {
+function nativeSections(rows, scans, viewport, paintedText, skipped, dividers) {
   const { margins, tables } = marginFragments(rows, viewport);
   const isPainted = fragment => paintedText.some(box => overlaps(box, fragment.box));
   const body = skipped.size && rows.some(row => row.fragments.some(fragment => !margins.has(fragment) && isPainted(fragment)));
@@ -267,11 +332,11 @@ function nativeSections(rows, scans, viewport, paintedText, skipped) {
       previous.lastY = y;
     }
   }
-  return native.map(({ x, y, rows }) => ({ x, y, table: extractRows(rows) }));
+  return native.map(({ x, y, rows }) => ({ x, y, table: extractRows(rows, dividers) }));
 }
 
-export function planPdfTableSections(items, viewport, imageBoxes = [], paintedText = []) {
-  const rows = pdfRows(items, viewport);
+export function planPdfTableSections(items, viewport, imageBoxes = [], paintedText = [], rulings = []) {
+  const { rows, dividers } = pdfRows(items, viewport, rulings);
   const scans = joinedImageBounds(imageBoxes).map(bounds => ({
     y: bounds[1], x: bounds[0], bounds, crop: normalizeBox(bounds, viewport)
   }));
@@ -279,8 +344,8 @@ export function planPdfTableSections(items, viewport, imageBoxes = [], paintedTe
   return {
     scans: scans.sort((a, b) => a.y - b.y || a.x - b.x),
     readNative: (skipped = new Set()) => scans.length
-      ? nativeSections(rows, scans, viewport, paintedText, skipped)
-      : [{ x: 0, y: 0, table: extractRows(rows) }]
+      ? nativeSections(rows, scans, viewport, paintedText, skipped, dividers)
+      : [{ x: 0, y: 0, table: extractRows(rows, dividers) }]
   };
 }
 
