@@ -5,15 +5,15 @@ export function toolTopbarMarkup({ tag, title, closeAttr }) {
   const close = closeAttr || 'data-tool-close';
   return `<header class="tool-page-v2-topbar pdf-merge-v2-topbar" data-tauri-drag-region>
     <div class="tool-page-v2-topbar-left pdf-merge-v2-topbar-left">
-      <button class="tool-page-v2-back settings-v2-back settings-back pdf-merge-v2-back" type="button" ${close} data-tool-close><i data-lucide="arrow-left"></i><span>返回首页</span></button>
+      <button class="tool-page-v2-back settings-v2-back settings-back pdf-merge-v2-back" type="button" ${close} data-tool-close data-i18n-title="common.backToHome"><i data-lucide="arrow-left"></i><span data-i18n="common.backToHome">返回首页</span></button>
       <span class="tool-page-v2-tag pdf-merge-v2-top-tag">${tag}</span>
     </div>
     <div class="tool-page-v2-top-actions home-v2-top-actions pdf-merge-v2-top-actions">
       <button class="tool-page-v2-nav-link home-v2-nav-link" type="button" data-tool-website><i data-lucide="globe-2"></i><span data-i18n="home.webVersion">网页版本</span></button>
       <button class="tool-page-v2-support home-v2-support-top" type="button" data-tool-support><i data-lucide="heart"></i><span data-i18n="home.supportAuthor">支持作者</span></button>
-      <div class="home-v2-window-cluster" aria-label="窗口与设置">
+      <div class="home-v2-window-cluster" aria-label="窗口与设置" data-i18n-aria-label="common.windowAndSettings">
         <button class="tool-page-v2-icon home-v2-icon-button" type="button" data-tool-settings data-i18n-title="nav.settings" data-i18n-aria-label="nav.settings" title="设置" aria-label="设置"><i data-lucide="settings"></i></button>
-        <div class="tool-page-v2-window-controls home-v2-window-controls" aria-label="窗口控制">
+        <div class="tool-page-v2-window-controls home-v2-window-controls" aria-label="窗口控制" data-i18n-aria-label="common.windowControls">
           <button class="tool-page-v2-icon home-v2-window-button" type="button" data-tool-window="minimize" data-i18n-title="common.minimize" data-i18n-aria-label="common.minimize" title="最小化" aria-label="最小化"><i data-lucide="minus"></i></button>
           <button class="tool-page-v2-icon home-v2-window-button" type="button" data-tool-window="maximize" data-i18n-title="common.maximize" data-i18n-aria-label="common.maximize" title="最大化" aria-label="最大化"><i data-lucide="square"></i></button>
           <button class="tool-page-v2-icon home-v2-window-button" type="button" data-tool-window="close" data-i18n-title="common.close" data-i18n-aria-label="common.close" title="关闭" aria-label="关闭"><i data-lucide="x"></i></button>

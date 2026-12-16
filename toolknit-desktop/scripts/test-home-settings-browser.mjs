@@ -70,7 +70,7 @@ async function checkDelayedSettingsNavigation({ link, back, overlay, asset }) {
     await testPage.close();
   }
 }
-const newTools = ['batch-rename','clipboard-history','content-search','disk-space','document-compare','duplicate-file-cleanup','file-search','folder-automation','image-to-pdf','meeting-notes','ocr-editor','pdf-object-remove','pdf-redact','pdf-to-excel','pdf-to-ppt','pdf-to-scan','pdf-to-word','quick-launcher','quick-screenshot','screen-recording','subtitle-workbench','table-scan','task-center','tool-workflows','word-to-pdf','xml-tools'];
+const newTools = ['batch-rename','clipboard-history','content-search','disk-space','document-compare','duplicate-file-cleanup','file-search','folder-automation','image-to-pdf','logo-design','meeting-notes','ocr-editor','pdf-object-remove','pdf-redact','pdf-to-excel','pdf-to-ppt','pdf-to-scan','pdf-to-word','quick-launcher','quick-screenshot','screen-recording','subtitle-workbench','table-scan','task-center','tool-workflows','word-to-pdf','xml-tools'];
 const releaseGroups = ['3.5', '3.4', '3.3', '3.2'];
 const releaseHeadings = releaseGroups.map(version => `V${version}`);
 const expandNewFeatures=async()=>{while(!await page.locator('#homeToolLoadMore').evaluate(node=>node.hidden))await page.locator('#homeToolLoadMoreButton').click();};
@@ -104,7 +104,7 @@ const checkNewFeatures = async () => {
   assert.deepEqual(await visibleTools(), newTools);
   assert.deepEqual(await visibleReleaseGroups(), releaseGroups, 'release groups list newest first');
   assert.equal(await page.locator('#homeToolGrid [data-release-version="3.5"] [data-home-tool="screen-recording"]').count(), 1);
-  assert.deepEqual(await page.locator('#homeToolGrid [data-release-version="3.5"] [data-home-tool]').evaluateAll(nodes => nodes.map(node => node.dataset.homeTool)), ['pdf-to-excel', 'screen-recording']);
+  assert.deepEqual(await page.locator('#homeToolGrid [data-release-version="3.5"] [data-home-tool]').evaluateAll(nodes => nodes.map(node => node.dataset.homeTool)), ['pdf-to-excel', 'logo-design', 'screen-recording']);
   assert.deepEqual(await page.locator('#homeToolGrid [data-release-version="3.4"] [data-home-tool]').evaluateAll(nodes => nodes.map(node => node.dataset.homeTool)), ['pdf-object-remove','pdf-to-ppt','pdf-redact','ocr-editor','table-scan','subtitle-workbench','meeting-notes','quick-launcher','content-search','document-compare','folder-automation','batch-rename','task-center','tool-workflows','disk-space','xml-tools']);
   assert.deepEqual(await page.locator('#homeToolGrid [data-release-version="3.3"] [data-home-tool]').evaluateAll(nodes => nodes.map(node => node.dataset.homeTool)), ['word-to-pdf', 'file-search']);
   assert.deepEqual(await page.locator('#homeToolGrid [data-release-version="3.2"] [data-home-tool]').evaluateAll(nodes => nodes.map(node => node.dataset.homeTool)),
@@ -114,7 +114,7 @@ const checkNewFeatures = async () => {
   assert.deepEqual(await page.locator('#homeToolGrid .tool-result-release-subtitle').allTextContents(), english
     ? ['Planned update', 'Current version', 'Previous version', 'Previous version']
     : ['计划更新', '当前版本', '往期版本', '往期版本']);
-  assert.deepEqual(await page.locator('#homeToolGrid .tool-result-release-count').allTextContents(), english ? ['2 tools', '16 tools', '2 tools', '6 tools'] : ['2 项工具', '16 项工具', '2 项工具', '6 项工具']);
+  assert.deepEqual(await page.locator('#homeToolGrid .tool-result-release-count').allTextContents(), english ? ['3 tools', '16 tools', '2 tools', '6 tools'] : ['3 项工具', '16 项工具', '2 项工具', '6 项工具']);
   assert.equal(await chip.getAttribute('aria-pressed'), 'true');
   assert.equal(await chip.locator('svg').count(), 1, 'new category uses a rendered icon');
   assert.equal(await page.locator('#homeToolLoadMore').evaluate(node => node.hidden), true);
@@ -140,6 +140,31 @@ const checkNewFeatures = async () => {
   }
   await chip.click();
   await expandNewFeatures();
+  const logo = page.locator('#logoDesignOverlay');
+  await page.locator('#homeToolGrid [data-home-tool="logo-design"]').click();
+  await logo.waitFor(); await settle();
+  assert.equal(await logo.locator('h1').textContent(), english ? 'Logo Designer' : 'Logo 设计器');
+  assert.equal(await logo.locator('#logoDesignMark option').first().textContent(), english ? 'Orbit' : '轨道');
+  assert.equal(await logo.locator('#logoDesignBack').innerText(), english ? 'Back to home' : '返回首页');
+  assert.deepEqual(await logo.locator('[data-tool-window]:visible').evaluateAll(nodes => nodes.map(node => node.dataset.toolWindow)),
+    ['minimize', 'maximize', 'close']);
+  const theme = await page.locator('html').getAttribute('data-theme');
+  const background = await logo.evaluate(node => getComputedStyle(node).backgroundColor);
+  assert.equal(Number(background.match(/\d+/)[0]) < 100, theme === 'dark', background);
+  assert.equal(await logo.locator('.logo-design-paper').evaluate(node => getComputedStyle(node).backgroundColor), 'rgb(255, 255, 255)');
+  await logo.locator('#logoDesignName').fill('A & B');
+  for (const ext of ['Svg', 'Png']) {
+    const download = page.waitForEvent('download');
+    await logo.locator('#logoDesignExport' + ext).click();
+    const file = await download;
+    assert.equal(file.suggestedFilename(), 'A & B.' + ext.toLowerCase());
+    const bytes = await readFile(await file.path());
+    if (ext === 'Svg') assert.match(bytes.toString(), /A &amp; B/);
+    else assert.deepEqual([bytes.readUInt32BE(16), bytes.readUInt32BE(20)], [1600, 600]);
+  }
+  await logo.screenshot({ path: path.join(output, `logo-${theme}-${english ? 'en' : 'zh'}.png`) });
+  await logo.locator('#logoDesignBack').click();
+  await logo.waitFor({ state: 'hidden' }); await settle();
   await page.locator('#homeToolGrid [data-home-tool="word-to-pdf"]').click();
   await page.waitForSelector('#wordToPdfOverlay.visible');
   await settle();

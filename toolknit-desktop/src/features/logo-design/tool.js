@@ -1,3 +1,8 @@
+import { createModalSession } from '../../app/modal-runtime.js';
+import { applyTranslations, t } from '../../i18n.js';
+import { writeUniqueBinaryFile } from '../../platform/binary-output.js';
+import { tauriCorePromise } from '../../platform/tauri-runtime.js';
+import { bindToolPageChrome } from '../../shared/tool-page-shell.js';
 import './style.css';
 
 const validXmlText = value => Array.from(String(value), character => {
@@ -51,7 +56,25 @@ function createLogoSvg({ name, tagline, color, mark, layout, measureContext }) {
   return `<svg xmlns="http://www.w3.org/2000/svg" width="800" height="300" viewBox="0 0 800 300"><rect width="800" height="300" fill="#fff"/>${markSvg}<text x="${textX}" y="${nameY}" text-anchor="${centered ? 'middle' : 'start'}" fill="${color}" font-family="Arial,sans-serif" font-size="${nameFontSize}" font-weight="700" letter-spacing="1.2"${nameFit}>${safeName}</text>${separator}${taglineText}</svg>`;
 }
 
-export function initLogoDesignTool({ overlay } = {}) {
+async function rasterize(svgBlob) {
+  const url = URL.createObjectURL(svgBlob);
+  try {
+    const image = new Image();
+    image.src = url;
+    await image.decode();
+    const canvas = document.createElement('canvas');
+    canvas.width = 1600;
+    canvas.height = 600;
+    canvas.getContext('2d').drawImage(image, 0, 0, canvas.width, canvas.height);
+    const png = await new Promise(resolve => canvas.toBlob(resolve, 'image/png'));
+    if (!png) throw new Error('logo-design:png');
+    return png;
+  } finally {
+    URL.revokeObjectURL(url);
+  }
+}
+
+export function initLogoDesignTool({ overlay, isTauri, getOutputDir, displayFilesystemPath = path => path } = {}) {
   if (!overlay) throw new Error('logo-design:missing-overlay');
   const q = selector => overlay.querySelector(selector);
   const name = q('#logoDesignName');
@@ -62,45 +85,58 @@ export function initLogoDesignTool({ overlay } = {}) {
   const state = { color: colorInput.value };
   const svg = () => createLogoSvg({ name: name.value, tagline: tagline.value, color: state.color, mark: q('#logoDesignMark').value, layout: q('#logoDesignLayout').value, measureContext });
   const render = () => { preview.innerHTML = svg(); };
-  const download = (blob, extension) => {
-    const url = URL.createObjectURL(blob);
-    const anchor = document.createElement('a');
-    anchor.href = url;
-    anchor.download = `${(name.value.trim() || 'brand-logo').replace(/[<>:"/\\|?*\x00-\x1f]+/g, '-').slice(0, 48)}.${extension}`;
-    anchor.click();
-    setTimeout(() => URL.revokeObjectURL(url), 1000);
-  };
-  const close = () => { overlay.classList.remove('visible'); overlay.setAttribute('aria-hidden', 'true'); overlay.inert = true; };
-  for (const input of [name, tagline, q('#logoDesignMark'), q('#logoDesignLayout')]) input.addEventListener('input', render);
-  q('#logoDesignBack').addEventListener('click', close);
-  overlay.querySelectorAll('[data-logo-color]').forEach(button => button.addEventListener('click', () => {
-    state.color = button.dataset.logoColor;
-    colorInput.value = state.color;
-    overlay.querySelectorAll('[data-logo-color]').forEach(item => item.setAttribute('aria-pressed', String(item === button)));
-    render();
-  }));
-  colorInput.addEventListener('input', () => { state.color = colorInput.value; render(); });
-  q('#logoDesignExportSvg').addEventListener('click', () => download(new Blob([svg()], { type: 'image/svg+xml;charset=utf-8' }), 'svg'));
-  q('#logoDesignExportPng').addEventListener('click', () => {
-    const image = new Image();
-    const imageUrl = URL.createObjectURL(new Blob([svg()], { type: 'image/svg+xml;charset=utf-8' }));
-    image.onload = () => {
-      const canvas = document.createElement('canvas');
-      canvas.width = 1600;
-      canvas.height = 600;
-      const context = canvas.getContext('2d');
-      URL.revokeObjectURL(imageUrl);
-      if (!context) return;
-      context.drawImage(image, 0, 0, canvas.width, canvas.height);
-      canvas.toBlob(blob => { if (blob) download(blob, 'png'); }, 'image/png');
-    };
-    image.onerror = () => URL.revokeObjectURL(imageUrl);
-    image.src = imageUrl;
+  const status = q('#logoDesignStatus');
+  const buttons = [...overlay.querySelectorAll('.logo-design-export button')];
+  const modal = createModalSession({
+    root: overlay, background: document.querySelector('.app'), initialFocus: name, onClose: () => modal.close()
   });
+  const unbind = bindToolPageChrome(overlay, () => modal.close());
+
+  async function exportLogo(extension) {
+    buttons.forEach(button => { button.disabled = true; });
+    status.replaceChildren();
+    try {
+      const stem = name.value.trim().replace(/[<>:"/\\|?*\x00-\x1f]+/g, '-').replace(/[. ]+$/, '') || 'brand-logo';
+      const fileName = `${stem}.${extension}`;
+      const vector = new Blob([svg()], { type: 'image/svg+xml;charset=utf-8' });
+      const blob = extension === 'png' ? await rasterize(vector) : vector;
+      if (isTauri) {
+        const path = await writeUniqueBinaryFile((await tauriCorePromise).invoke, {
+          directory: await getOutputDir('Logos'), fileName, bytes: new Uint8Array(await blob.arrayBuffer())
+        });
+        status.textContent = `${t('logoDesign.saved')} ${displayFilesystemPath(path)}`;
+      } else {
+        const anchor = document.createElement('a');
+        anchor.href = URL.createObjectURL(blob);
+        anchor.download = fileName;
+        try { anchor.click(); } finally { setTimeout(() => URL.revokeObjectURL(anchor.href), 1500); }
+        status.textContent = t('logoDesign.download');
+      }
+    } catch {
+      status.textContent = t('logoDesign.failed');
+    } finally {
+      buttons.forEach(button => { button.disabled = false; });
+    }
+  }
+
+  function setColor(color) {
+    state.color = colorInput.value = color;
+    overlay.querySelectorAll('[data-logo-color]').forEach(item => {
+      item.setAttribute('aria-pressed', String(item.dataset.logoColor === color));
+    });
+    render();
+  }
+  for (const input of [name, tagline, q('#logoDesignMark'), q('#logoDesignLayout')]) input.addEventListener('input', render);
+  overlay.querySelectorAll('[data-logo-color]').forEach(button => {
+    button.addEventListener('click', () => setColor(button.dataset.logoColor));
+  });
+  colorInput.addEventListener('input', () => setColor(colorInput.value));
+  q('#logoDesignExportSvg').addEventListener('click', () => void exportLogo('svg'));
+  q('#logoDesignExportPng').addEventListener('click', () => void exportLogo('png'));
   render();
   return {
-    open() { overlay.classList.add('visible'); overlay.setAttribute('aria-hidden', 'false'); overlay.inert = false; name.focus(); },
-    close,
-    dispose() { close(); overlay.replaceChildren(); }
+    open() { applyTranslations(overlay); status.replaceChildren(); modal.open(); },
+    close: modal.close,
+    dispose() { unbind(); modal.dispose(); overlay.replaceChildren(); }
   };
 }

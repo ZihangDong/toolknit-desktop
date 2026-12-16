@@ -12,6 +12,7 @@ const PLANNED_FEATURE_VERSION = '3.5';
 // browsable after the current release is no longer the newest one.
 const NEW_FEATURE_VERSIONS = new Map([
   ['screen-recording', PLANNED_FEATURE_VERSION],
+  ['logo-design', PLANNED_FEATURE_VERSION],
   ['pdf-redact', '3.4'],
   ['table-scan', '3.4'],
   ['pdf-object-remove', '3.4'],
