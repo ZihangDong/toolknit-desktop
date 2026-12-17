@@ -87,12 +87,25 @@ export function initLogoDesignTool({ overlay, isTauri, getOutputDir, displayFile
   const render = () => { preview.innerHTML = svg(); };
   const status = q('#logoDesignStatus');
   const buttons = [...overlay.querySelectorAll('.logo-design-export button')];
+  let activeExport = null;
+  function resetExport() {
+    activeExport = null;
+    status.replaceChildren();
+    buttons.forEach(button => { button.disabled = false; });
+  }
+  function close(options) {
+    resetExport();
+    modal.close(options);
+  }
   const modal = createModalSession({
-    root: overlay, background: document.querySelector('.app'), initialFocus: name, onClose: () => modal.close()
+    root: overlay, background: document.querySelector('.app'), initialFocus: name, onClose: close
   });
-  const unbind = bindToolPageChrome(overlay, () => modal.close());
+  const unbind = bindToolPageChrome(overlay, close);
 
   async function exportLogo(extension) {
+    if (activeExport || overlay.inert) return;
+    const owner = Symbol();
+    activeExport = owner;
     buttons.forEach(button => { button.disabled = true; });
     status.replaceChildren();
     try {
@@ -100,10 +113,12 @@ export function initLogoDesignTool({ overlay, isTauri, getOutputDir, displayFile
       const fileName = `${stem}.${extension}`;
       const vector = new Blob([svg()], { type: 'image/svg+xml;charset=utf-8' });
       const blob = extension === 'png' ? await rasterize(vector) : vector;
+      if (activeExport !== owner) return;
       if (isTauri) {
-        const path = await writeUniqueBinaryFile((await tauriCorePromise).invoke, {
-          directory: await getOutputDir('Logos'), fileName, bytes: new Uint8Array(await blob.arrayBuffer())
-        });
+        const [{ invoke }, directory, buffer] = await Promise.all([tauriCorePromise, getOutputDir('Logos'), blob.arrayBuffer()]);
+        if (activeExport !== owner) return;
+        const path = await writeUniqueBinaryFile(invoke, { directory, fileName, bytes: new Uint8Array(buffer) });
+        if (activeExport !== owner) return;
         status.textContent = `${t('logoDesign.saved')} ${displayFilesystemPath(path)}`;
       } else {
         const anchor = document.createElement('a');
@@ -113,9 +128,12 @@ export function initLogoDesignTool({ overlay, isTauri, getOutputDir, displayFile
         status.textContent = t('logoDesign.download');
       }
     } catch {
-      status.textContent = t('logoDesign.failed');
+      if (activeExport === owner) status.textContent = t('logoDesign.failed');
     } finally {
-      buttons.forEach(button => { button.disabled = false; });
+      if (activeExport === owner) {
+        activeExport = null;
+        buttons.forEach(button => { button.disabled = false; });
+      }
     }
   }
 
@@ -135,8 +153,8 @@ export function initLogoDesignTool({ overlay, isTauri, getOutputDir, displayFile
   q('#logoDesignExportPng').addEventListener('click', () => void exportLogo('png'));
   render();
   return {
-    open() { applyTranslations(overlay); status.replaceChildren(); modal.open(); },
-    close: modal.close,
-    dispose() { unbind(); modal.dispose(); overlay.replaceChildren(); }
+    open() { applyTranslations(overlay); resetExport(); modal.open(); },
+    close,
+    dispose() { resetExport(); unbind(); modal.dispose(); overlay.replaceChildren(); }
   };
 }

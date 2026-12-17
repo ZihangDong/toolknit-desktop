@@ -24,13 +24,16 @@ try {
       localStorage.setItem('toolknit_release_notice_acknowledged_version', '3.5.0');
       let id = 0, resizable = false;
       const callbacks = new Map(), listeners = new Map();
-      window.__windowTest = { calls: [], visible: true, tray: null, quits: 0 };
+      window.__windowTest = { calls: [], visible: true, tray: null, quits: 0, writes: [] };
       window.__TAURI_EVENT_PLUGIN_INTERNALS__ = { unregisterListener: (_, key) => listeners.delete(key) };
       window.__TAURI_INTERNALS__ = {
         metadata: { currentWindow: { label: 'main' }, currentWebview: { label: 'main' } },
         transformCallback: fn => { callbacks.set(++id, fn); return id; }, unregisterCallback: key => callbacks.delete(key),
         invoke: async (command, args = {}) => {
           const state = window.__windowTest; state.calls.push(command);
+          if (command === 'write_unique_file_binary') {
+            return new Promise((resolve, reject) => state.writes.push({ resolve, reject }));
+          }
           if (command === 'app_set_close_to_tray') { state.tray = args.enabled; return; }
           if (command === 'plugin:window|close') {
             if (state.tray) state.visible = false;
@@ -113,6 +116,39 @@ try {
     await page.locator('[data-tool="logo-design"]').first().evaluate(node => node.click());
     await page.waitForSelector('#logoDesignOverlay.visible'); await settle();
     await requestQuit('#logoDesignOverlay [data-tool-window="close"]');
+    const exportButtons = page.locator('.logo-design-export button');
+    const status = page.locator('#logoDesignStatus');
+    const write = async (name, index, format = 'Svg') => {
+      await page.fill('#logoDesignName', name);
+      await page.click('#logoDesignExport' + format);
+      await page.waitForFunction(count => window.__windowTest.writes.length === count, index + 1);
+    };
+    const finish = (index, fail, file) => page.evaluate(async ({ index, fail, file }) => {
+      const write = window.__windowTest.writes[index];
+      if (fail) write.reject(new Error('fixture:failed'));
+      else write.resolve('C:/TestOutput/Logos/' + file);
+      await new Promise(resolve => requestAnimationFrame(resolve));
+    }, { index, fail, file });
+    for (const [index, fail, busy] of [[0, false, false], [1, true, false], [2, false, true], [4, true, true]]) {
+      await write('A & B', index);
+      if (fail) await page.click('#logoDesignBack');
+      else await page.keyboard.press('Escape');
+      await page.waitForSelector('#logoDesignOverlay.visible', { state: 'hidden' }); await settle();
+      await page.locator('[data-tool="logo-design"]').first().evaluate(node => node.click());
+      await page.waitForSelector('#logoDesignOverlay.visible'); await settle();
+      await page.fill('#logoDesignName', 'Next');
+      assert.deepEqual(await exportButtons.evaluateAll(nodes => nodes.map(n => n.disabled)), [false, false]);
+      if (busy) await write('Next', index + 1, 'Png');
+      await finish(index, fail, 'A & B.svg');
+      assert.equal(await status.textContent(), '');
+      assert.deepEqual(await exportButtons.evaluateAll(nodes => nodes.map(n => n.disabled)), [busy, busy]);
+      if (busy) {
+        await finish(index + 1, false, 'Next.png');
+        assert.match(await status.textContent(), /Next\.png/);
+        assert.deepEqual(await exportButtons.evaluateAll(nodes => nodes.map(n => n.disabled)), [false, false]);
+      }
+    }
+    report.checks.push(`${theme}: late Logo exports cannot update a reopened session or unlock a new write`);
     report.checks.push(`${theme}: settings, home and Logo Designer request quit including after reload`);
     await context.close();
   }
