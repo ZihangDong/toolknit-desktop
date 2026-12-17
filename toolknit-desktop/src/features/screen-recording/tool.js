@@ -170,6 +170,7 @@ export function initScreenRecordingTool({ overlay, isTauri, t, getLang, onLangCh
     const previousOperation = status.operationId;
     const previousError = status.error;
     status = current;
+    if (current.phase !== 'saved') review.clearSavedNotice();
     if (current.operationId !== previousOperation && activePhases.has(current.phase)) {
       diagnosticId = null;
     }
@@ -192,7 +193,7 @@ export function initScreenRecordingTool({ overlay, isTauri, t, getLang, onLangCh
           // Let the status render finish before positioning the review panel.
           queueMicrotask(() => {
             if (isCurrent(owner) && status === current && !overlay.inert) {
-              void review.open(null, find('review'));
+              void review.onRecordingSaved();
             }
           });
         }
@@ -834,7 +835,6 @@ export function initScreenRecordingTool({ overlay, isTauri, t, getLang, onLangCh
     const fields = { ...settings(), operationId: newCaptureOperation() };
     if (!await runPreflight(fields, false) || !isCurrent(owner)) return;
     clearPreview();
-    review.close();
     const delay = Number(find('countdown').value);
     if (!delay) return run('start', fields);
     actionError = '';

@@ -3974,6 +3974,8 @@
       "recording": "Recording",
       "saving": "Saving",
       "saved": "Recording saved",
+      "newRecordingSaved": "New recording saved. Your current preview is still open.",
+      "switchRecording": "Switch to new recording",
       "failed": "Recording failed",
       "loading": "Finding sources…",
       "noSelection": "No source available",

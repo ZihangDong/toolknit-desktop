@@ -81,7 +81,7 @@ async function fixture(lang) {
     window.__TAURI_EVENT_PLUGIN_INTERNALS__ = { unregisterListener() {} };
     window.__TAURI_INTERNALS__ = {
       transformCallback: callback => callback,
-      convertFileSrc: () => '',
+      convertFileSrc: path => qa.mediaUrls?.[path] ?? '',
       invoke: async (command, args = {}) => {
         if (command === 'plugin:event|listen' && args.event === 'recording-toolbar-start') {
           qa.toolbarStart = args.handler;
@@ -115,6 +115,7 @@ async function fixture(lang) {
           defaultVideoPath: 'C:/Videos/default.mp4', diskSpace: { low: false },
           previewSource: { jpeg: '', width: 1920, height: 1080 },
           previewSaved: { path: qa.status.path, markers: [] },
+          previewHistory: { id: fields.id, path: qa.history.find(row => row.id === fields.id)?.path, markers: [1000] },
           start: { phase: 'recording', elapsedMs: 0 }, pickRegion: qa.status,
           recover: { path: fields.path ?? 'C:/Videos/recovered.mp4', partial: false },
           retrySave: { phase: 'saved', path: fields.path, elapsedMs: 1000 },
@@ -147,6 +148,58 @@ const reopen = page => page.evaluate(() => { qa.tool.close(); qa.tool.open(); })
 const settled = page => page.waitForFunction(() => !q('choose').disabled);
 
 const cases = [
+  ['saving B preserves the active history video A, cuts, draft, and focus until explicit switch', async page => {
+    await page.evaluate(() => {
+      qa.status = { phase: 'recording', elapsedMs: 1200 };
+      qa.mediaUrls = { 'C:/Videos/saved.mp4': 'blob:history-A', 'C:/Videos/new.mp4': 'blob:saved-B' };
+      const media = q('video');
+      Object.defineProperty(media, 'duration', { get: () => 2 });
+      Object.defineProperty(media, 'src', { get: () => qa.src, set(value) {
+        qa.src = value;
+        queueMicrotask(() => media.dispatchEvent(new Event('loadedmetadata')));
+      } });
+    });
+    await page.locator('[data-rec-pause-toggle]').waitFor();
+    await page.locator('[data-history-action="review"]').click();
+    await page.waitForFunction(() => !q('trim-end').disabled);
+    await page.evaluate(() => {
+      q('trim-end').value = '0.750';
+      q('trim-end').dispatchEvent(new Event('input'));
+      q('cut').click();
+      q('trim-start').value = '0.900';
+      q('trim-start').dispatchEvent(new Event('input'));
+    });
+    const title = page.locator('[data-rec-review-marks] input');
+    await title.fill('Chapter draft');
+    const cut = await page.locator('[data-rec-cuts] button').innerText();
+    assert.match(cut, /00:00:00\.750/);
+    await page.evaluate(() => { qa.status = { phase: 'saved', path: 'C:/Videos/new.mp4', elapsedMs: 2000 }; });
+    await page.locator('[data-rec-saved-path]').waitFor();
+    assert.deepEqual(await page.evaluate(() => qa.calls.filter(c => ['previewHistory', 'previewSaved', 'saveChapterTitles', 'trim'].includes(c.action))),
+      [{ action: 'previewHistory', id: 1 }]);
+    assert.equal(await page.evaluate(() => q('video').src), 'blob:history-A');
+    assert.equal(await title.inputValue(), 'Chapter draft');
+    assert.equal(await title.evaluate(node => node === document.activeElement), true);
+    assert.equal(await page.locator('[data-rec-cuts] button').innerText(), cut);
+    assert.equal(await page.locator('[data-rec-trim-start]').inputValue(), '0.9');
+    await page.locator('[data-rec-review-latest]').click();
+    await page.waitForFunction(() => q('video').src === 'blob:saved-B');
+    assert.equal(await page.evaluate(() => qa.calls.filter(c => c.action === 'previewSaved').length), 1);
+    assert.equal(await page.locator('[data-rec-review-notice]').isHidden(), true);
+  }],
+  ['saving while a history preview loads does not replace the pending selection', async page => {
+    await page.evaluate(() => { qa.hold('previewHistory'); qa.status = { phase: 'recording', elapsedMs: 500 }; });
+    await page.locator('[data-rec-pause-toggle]').waitFor();
+    await page.locator('[data-history-action="review"]').click();
+    await page.waitForFunction(() => qa.pending('previewHistory'));
+    await page.evaluate(() => { qa.status = { phase: 'saved', path: 'C:/Videos/new.mp4', elapsedMs: 2000 }; });
+    await page.locator('[data-rec-saved-path]').waitFor();
+    assert.equal(await page.evaluate(() => qa.calls.some(c => c.action === 'previewSaved')), false);
+    await page.evaluate(() => qa.release('previewHistory', { id: 1, path: qa.history[0].path, markers: [1000] }));
+    await page.locator('[data-rec-review-marks] input').waitFor();
+    await page.locator('[data-rec-review-close]').click();
+    assert.equal(await page.locator('[data-rec-review-panel]').isHidden(), true);
+  }],
   ['only a newly saved recording opens preview and trim, once per recording', async page => {
     const panel = page.locator('[data-rec-review-panel]');
     const previews = () => page.evaluate(() => qa.calls.filter(c => c.action === 'previewSaved').length);

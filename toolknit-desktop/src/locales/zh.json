@@ -3974,6 +3974,8 @@
       "recording": "正在录制",
       "saving": "正在保存",
       "saved": "录制已保存",
+      "newRecordingSaved": "新录像已保存，当前预览已保留。",
+      "switchRecording": "切换到新录像",
       "failed": "录制失败",
       "loading": "正在查找来源…",
       "noSelection": "暂无可选来源",

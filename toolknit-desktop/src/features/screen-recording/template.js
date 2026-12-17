@@ -154,6 +154,10 @@ export default `<div id="screenRecordingOverlay" class="pdf-merge-overlay pdf-me
         <h2 id="screenRecordingReviewTitle" ${text('review')}></h2>
         <button type="button" data-rec-review-close ${text('closeReview')}></button>
       </header>
+      <div class="screen-recording-actions" data-rec-review-notice hidden>
+        <span role="status" ${text('newRecordingSaved')}></span>
+        <button type="button" data-rec-review-latest ${text('switchRecording')}></button>
+      </div>
       <video data-rec-video controls preload="metadata"></video>
       <div class="screen-recording-actions" data-rec-external-preview hidden>
         <button type="button" data-rec-open-player ${text('openSystemPlayer')}></button>

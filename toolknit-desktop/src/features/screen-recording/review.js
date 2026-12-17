@@ -3,6 +3,7 @@ import { videoExtension, videoStem, videoSaveFilters } from '../video-tools/vide
 
 export function createRecordingReview({ find, call, scope, tr, clock, openLazyTool, ensureFfmpegAvailable, showDependencyGate, onSaved }) {
   const panel = find('review-panel');
+  const savedNotice = find('review-notice');
   const media = find('video');
   const start = find('trim-start');
   const end = find('trim-end');
@@ -111,6 +112,7 @@ export function createRecordingReview({ find, call, scope, tr, clock, openLazyTo
 
   function render() {
     if (scope.disposed) return;
+    find('review-latest').disabled = busy;
     renderTarget();
     const ready = recording && Number.isFinite(media.duration) && media.duration > 0;
     start.disabled = end.disabled = !ready || busy;
@@ -188,11 +190,13 @@ export function createRecordingReview({ find, call, scope, tr, clock, openLazyTo
     recording = null;
     targetPlan = targetNotice = null;
     cuts = [];
+    savedNotice.hidden = true;
     panel.hidden = true;
   }
 
   async function open(id, trigger) {
     if (scope.disposed) return;
+    savedNotice.hidden = true;
     const token = ++revision;
     returnFocus = trigger;
     recording = null;
@@ -337,6 +341,9 @@ export function createRecordingReview({ find, call, scope, tr, clock, openLazyTo
   scope.event(find('estimate-target'), 'click', () => targetSize(false));
   scope.event(find('export-target'), 'click', () => targetSize(true));
   scope.event(find('review-close'), 'click', () => close(true));
+  scope.event(find('review-latest'), 'click', () => {
+    if (!savedNotice.hidden && !busy) void open(null, find('review'));
+  });
   scope.event(find('trim'), 'click', exportTrim);
   scope.event(find('chapter-save'), 'click', () => saveChapters(false));
   scope.event(find('chapter-export'), 'click', () => saveChapters(true));
@@ -366,5 +373,14 @@ export function createRecordingReview({ find, call, scope, tr, clock, openLazyTo
     }
   });
   scope.use(close);
-  return { open, close, render() { render(); renderMarkers(); renderCuts(); } };
+  return {
+    open, close,
+    onRecordingSaved() {
+      // The panel also owns a pending history load before metadata arrives.
+      if (panel.hidden) return open(null, find('review'));
+      savedNotice.hidden = false;
+    },
+    clearSavedNotice() { savedNotice.hidden = true; },
+    render() { render(); renderMarkers(); renderCuts(); }
+  };
 }
