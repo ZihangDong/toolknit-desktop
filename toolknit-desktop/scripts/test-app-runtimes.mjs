@@ -138,6 +138,48 @@ const makeByIdRoot = ids => new FakeRoot(ids.map(id => new FakeElement(id)));
 const emptyRoot = new FakeRoot();
 const emptyAi = createAiSettingsRuntime({ root: emptyRoot, storage: null, aiKeyStore: null });
 emptyAi.dispose();
+{
+  const home = new FakeElement('githubStars');
+  const support = new FakeElement('donationGithubStars');
+  const views = new FakeElement('donationViews');
+  const root = new FakeRoot([home]);
+  const data = new Map();
+  let value = null;
+  let requests = 0;
+  const create = () => createExternalLinksRuntime({
+    root, storage: { getItem: key => data.get(key), setItem: (key, item) => data.set(key, item) },
+    windowRef: { fetch: async url => {
+      if (url.endsWith('project-stats.json')) return { ok: true, contentViewsMinimum: 6150000 };
+      requests++;
+      return { ok: true, stargazers_count: value };
+    } },
+    readResponseTextLimited: async response => JSON.stringify(response), onError() {}
+  });
+  const stats = create();
+  await stats.loadGithubActivity();
+  assert.equal(home.textContent, '--');
+  value = 0;
+  await Promise.all([stats.loadGithubActivity(true), stats.loadGithubActivity(true)]);
+  assert.equal(requests, 2);
+  assert.equal(home.textContent, '0');
+  root.elements.set(support.id, support);
+  root.elements.set(views.id, views);
+  await stats.loadGithubActivity();
+  assert.equal(support.textContent, '0');
+  assert.equal(views.textContent, '615万+');
+  assert.equal(requests, 2);
+  value = 2156;
+  await stats.loadGithubActivity(true);
+  assert.deepEqual([home.textContent, support.textContent], ['2156', '2156']);
+  stats.dispose();
+  value = '';
+  const offline = create();
+  await offline.loadGithubActivity();
+  assert.equal(support.textContent, '2156');
+  assert.ok(support.title);
+  offline.dispose();
+}
+
 const emptyLinks = createExternalLinksRuntime({ root: emptyRoot, storage: null, windowRef: { open() {} } });
 emptyLinks.dispose();
 const emptyHome = createHomeExplorerRuntime({ root: emptyRoot, storage: null });

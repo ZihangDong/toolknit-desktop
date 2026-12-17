@@ -1,4 +1,5 @@
 import { SUPPORT_JOURNAL_ENTRIES } from '../support-journal-data.js';
+import { CURRENT_SERIES } from './release-series.js';
 import { createLifecycleScope } from './tool-lifecycle.js';
 import { createModalSession } from './modal-runtime.js';
 import { saveDonationQr } from './donation-qr-runtime.js';
@@ -16,6 +17,8 @@ export function createDonationController({ openExternalUrl, isTauri = false, not
   const dialog = overlay.querySelector('.donation-dialog');
   const scroll = overlay.querySelector('.donation-scroll');
   const desktopTools = overlay.querySelector('#donationDesktopTools');
+  overlay.querySelector('.home-v2-brand-version').textContent = CURRENT_SERIES;
+  overlay.querySelector('#donationJournalCount').textContent = String(SUPPORT_JOURNAL_ENTRIES.length);
   const reader = document.getElementById('donationJournalReader');
   const date = document.getElementById('donationJournalDate');
   const count = document.getElementById('donationJournalReaderCount');

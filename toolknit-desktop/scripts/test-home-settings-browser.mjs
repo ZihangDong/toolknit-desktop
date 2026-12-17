@@ -112,8 +112,8 @@ const checkNewFeatures = async () => {
   assert.deepEqual(await page.locator('#homeToolGrid .tool-result-release-heading h3').allTextContents(), releaseHeadings);
   const english = (await page.locator('html').getAttribute('lang') || '').startsWith('en');
   assert.deepEqual(await page.locator('#homeToolGrid .tool-result-release-subtitle').allTextContents(), english
-    ? ['Planned update', 'Current version', 'Previous version', 'Previous version']
-    : ['计划更新', '当前版本', '往期版本', '往期版本']);
+    ? ['Current version', 'Previous version', 'Previous version', 'Previous version']
+    : ['当前版本', '往期版本', '往期版本', '往期版本']);
   assert.deepEqual(await page.locator('#homeToolGrid .tool-result-release-count').allTextContents(), english ? ['3 tools', '16 tools', '2 tools', '6 tools'] : ['3 项工具', '16 项工具', '2 项工具', '6 项工具']);
   assert.equal(await chip.getAttribute('aria-pressed'), 'true');
   assert.equal(await chip.locator('svg').count(), 1, 'new category uses a rendered icon');
@@ -124,8 +124,8 @@ const checkNewFeatures = async () => {
   assert.equal(await clearSearch.isVisible(), true, 'query exposes the clear action');
   assert.deepEqual(await visibleTools(), ['content-search','image-to-pdf', 'pdf-object-remove', 'pdf-redact', 'pdf-to-excel', 'pdf-to-ppt', 'pdf-to-scan', 'pdf-to-word', 'tool-workflows', 'word-to-pdf']);
   assert.deepEqual(await page.locator('#homeToolGrid .tool-result-release-subtitle').allTextContents(), english
-    ? ['Planned update', 'Current version', 'Previous version', 'Previous version']
-    : ['计划更新', '当前版本', '往期版本', '往期版本']);
+    ? ['Current version', 'Previous version', 'Previous version', 'Previous version']
+    : ['当前版本', '往期版本', '往期版本', '往期版本']);
   await search.fill('no-matching-tool-123');
   assert.equal(await page.locator('#homeToolGrid .tool-result-empty').count(), 1);
   await clearSearch.focus(); await page.keyboard.press('Enter');
@@ -185,8 +185,8 @@ const checkNewFeatures = async () => {
   await page.locator('#helpNav [data-help-section="update"]').click();
   const headings = await page.locator('#helpContentBody h3').allTextContents();
   assert.deepEqual(headings.slice(0, 2), english
-    ? ['V3.5 planned update (unreleased)', 'V3.4 stable release']
-    : ['V3.5 计划更新（未发布）', 'V3.4 正式版记录']);
+    ? ['V3.5 Current version', 'V3.4 Previous version']
+    : ['V3.5 当前版本', 'V3.4 往期版本']);
   await page.locator('#helpBackBtn').click();
   await page.locator('#settingsOverlay.visible').waitFor();
   await page.locator('#settingsBack').click();
@@ -200,7 +200,10 @@ const checkSupport = async (background, trigger, exit = 'escape') => {
   assert.equal(await page.locator(background).evaluate(n => n.inert), true, 'background is suspended');
   await page.waitForFunction(() => [...document.querySelectorAll('.donation-qr-card img')].every(n => n.complete && n.naturalWidth > 0));
   const englishSupport = (await page.locator('html').getAttribute('lang') || '').startsWith('en');
-  assert.equal(await page.locator('[data-i18n="home.supportPage.statViewsValue"]').textContent(), englishSupport ? '3M+' : '300万+');
+  assert.equal(await page.locator('#donationViews').textContent(), englishSupport ? '5M+' : '500万+');
+  assert.equal(await page.locator('#githubStars').textContent(), '2345');
+  assert.equal(await page.locator('#donationGithubStars').textContent(), '2345');
+  assert.equal(await page.locator('#donationOverlay .home-v2-brand-version').textContent(), releaseSeries);
   const hero = page.locator('.donation-hero');
   const web = page.locator('.donation-web');
   assert.match(await hero.locator('h2').textContent(), englishSupport ? /Desktop is free forever/ : /桌面端永久免费/);
@@ -287,6 +290,8 @@ try {
     } });
     window.open = url => { window.__links.push(url); return null; };
   });
+  await page.route('https://api.github.com/repos/ZihangDong/toolknit-desktop', route => route.fulfill({ json: { stargazers_count: 2345 } }));
+  await page.route('**/project-stats.json', route => route.abort());
   await page.goto(server.resolvedUrls.local[0]);
   await page.waitForFunction(() => !document.documentElement.dataset.tkStartup && document.querySelector('#homeCustomTools') && !document.querySelector('.app').inert);
   assert.equal(await page.locator('#homeToolGrid .tool-result-card').count(), 12);

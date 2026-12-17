@@ -21,6 +21,7 @@
       import { createAuxiliaryToolNavigation } from './app/auxiliary-tool-navigation.js';
       import { createFileSearchContextRuntime } from './app/file-search-context-runtime.js';
       import { createHomeExplorerRuntime } from './app/home-explorer-runtime.js';
+      import { APP_VERSION } from './app/release-series.js';
       import { createFontSettingsRuntime } from './app/font-settings-runtime.js';
       import { createStartupRuntime } from './app/startup-runtime.js';
       import { createReleaseAnnouncementRuntime } from './app/release-announcement-runtime.js';
@@ -681,11 +682,10 @@
       const renderCloseToTrayToggle = () => {
         closeToTrayToggle?.setAttribute('aria-pressed', String(closeToTrayEnabled));
       };
-      const APP_VERSION_FALLBACK = '3.5.0';
       let updateDialogController = null;
       const updateRuntime = createUpdateRuntime({
         isTauri,
-        fallbackVersion: APP_VERSION_FALLBACK,
+        fallbackVersion: APP_VERSION,
         updateService: createUpdateService(),
         compareVersions,
         translate: t,
@@ -1618,6 +1618,7 @@
 
       const externalLinksRuntime = createExternalLinksRuntime({
         root: document,
+        getLang,
         storage: getLocalStorage(),
         windowRef: window,
         isTauri,
@@ -1627,6 +1628,7 @@
         onOpenHelp: openHelpOverlay
       });
       const openExternalUrl = externalLinksRuntime.openExternalUrl;
+      onLangChange(() => { void externalLinksRuntime.loadGithubActivity(); });
       const currentNavigationPage = () => Array.from(document.querySelectorAll('[id$="Overlay"].visible, [id$="Workspace"].visible, [id$="Dialog"].visible'))
         .filter(page => !page.inert).sort((a, b) => (Number.parseInt(getComputedStyle(b).zIndex, 10) || 0) - (Number.parseInt(getComputedStyle(a).zIndex, 10) || 0))[0];
       let donationPage;
@@ -1642,6 +1644,7 @@
               donationPage = createDonationController({ openExternalUrl, isTauri, notify: showToast, prepareOverlay: prepareDeferredPage });
             }
             donationPage.open({ background: background || origin });
+            void externalLinksRuntime.loadGithubActivity();
           } catch (error) {
             if (request !== donationRequest || currentNavigationPage() !== origin) return;
             reportFeatureFailure('support', 'load-page', error);
@@ -2143,7 +2146,7 @@
       const releaseAnnouncement = createReleaseAnnouncementRuntime({
         root: document.getElementById('releaseAnnouncement'),
         background: document.querySelector('.app'),
-        appVersion: APP_VERSION_FALLBACK,
+        appVersion: APP_VERSION,
         enabled: !isScreenPickerWindow && (isTauri || new URLSearchParams(location.search).get('preview') === 'release-notice')
       });
       void startupRuntime.ready.then(async () => {
