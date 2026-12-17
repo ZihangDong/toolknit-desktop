@@ -48,6 +48,7 @@ export function createUpdateRuntime({
   updateService,
   compareVersions,
   translate = key => key,
+  notify = () => {},
   statusElement = null,
   checkButton = null,
   updateButton = null,
@@ -57,6 +58,7 @@ export function createUpdateRuntime({
   loadAppVersion = async () => fallbackVersion
 } = {}) {
   let running = false;
+  let installedVersion = fallbackVersion;
   let state = Object.freeze({ kind: 'neutral', version: fallbackVersion });
   let availableRelease = null;
 
@@ -64,30 +66,20 @@ export function createUpdateRuntime({
     if (!isTauri) return fallbackVersion;
     try {
       const version = await loadAppVersion();
-      if (version && String(version).trim()) return String(version).trim();
+      if (version && String(version).trim()) installedVersion = String(version).trim();
     } catch (error) {
       reportFeatureFailure('app-update', 'read-version', error);
     }
-    return fallbackVersion;
+    return installedVersion;
   };
 
   const render = () => {
-    if (!statusElement) return;
-    const { kind, version } = state;
-    const text = kind === 'checking'
-      ? translate('settings.versionChecking')
-      : kind === 'available'
-        ? translate('settings.versionAvailable', { version })
-        : kind === 'up-to-date'
-          ? translate('settings.versionUpToDate', { version })
-        : kind === 'staged'
-          ? translate('settings.versionUpdateReady', { version })
-          : kind === 'error'
-            ? translate('settings.versionUpdateFailed')
-            : translate('settings.versionCurrent', { version });
-    statusElement.textContent = text;
-    statusElement.dataset.kind = kind;
-    if (updateButton) updateButton.hidden = kind !== 'available' || !isTauri;
+    const { kind } = state;
+    if (statusElement) {
+      statusElement.textContent = translate('settings.versionCurrent', { version: installedVersion });
+      statusElement.dataset.kind = kind;
+    }
+    if (updateButton) updateButton.hidden = kind !== 'available';
     if (releaseButton) releaseButton.hidden = kind !== 'available';
   };
 
@@ -107,15 +99,17 @@ export function createUpdateRuntime({
       if (compareVersions(result.release.version, localVersion) > 0) {
         availableRelease = { ...result.release, currentVersion: localVersion };
         setState('available', result.release.version);
-        if (showUpdate) getDialogController()?.open(availableRelease);
+        if (showUpdate) notify(translate('settings.versionAvailable', { version: result.release.version }));
       } else {
         availableRelease = null;
         setState('up-to-date', localVersion);
+        if (showUpdate) notify(translate('settings.versionUpToDate', { version: localVersion }), { kind: 'success' });
       }
       return result;
     } catch (error) {
       if (showUpdate) reportFeatureFailure('app-update', 'check-version', error);
       setState('error');
+      if (showUpdate) notify(translate('settings.versionUpdateFailed'), { kind: 'error' });
       return null;
     } finally {
       running = false;

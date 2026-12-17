@@ -34,8 +34,15 @@ export async function checkUpdateDialogTheme(browser, url, output) {
         await page.goto(url);
         await page.waitForFunction(() => !document.querySelector('#appStartupMask') && document.querySelector('#homeToolGrid .tool-result-card'));
         await page.locator('#homeV2Settings').click();
+        const versionLabel = page.locator('#versionUpdateStatus');
+        const installed = (language === 'zh' ? '当前版本 ' : 'Current version ') + version;
+        assert.equal(await versionLabel.textContent(), installed);
         await page.locator('#checkVersionUpdateBtn').click();
         const dialog = page.locator('#updateDialog');
+        await page.locator('.app-toast-message').filter({ hasText: latestTag.slice(1) }).waitFor();
+        assert.equal(await versionLabel.textContent(), installed);
+        assert.equal(await dialog.isVisible(), false, 'manual checks only show a toast');
+        await page.locator('#openAvailableUpdateBtn').click();
         await dialog.waitFor({ state: 'visible' });
         assert.equal(await page.locator('html').getAttribute('data-theme'), mode);
         assert.equal(await page.locator('html').getAttribute('data-palette'), preset);
@@ -86,7 +93,7 @@ export async function checkUpdateDialogTheme(browser, url, output) {
         }
         await page.keyboard.press('Escape');
         assert.equal(await dialog.evaluate(node => node.open), false, 'Escape dismisses the update');
-        await page.locator('#checkVersionUpdateBtn').click();
+        await page.locator('#openAvailableUpdateBtn').click();
         await dialog.waitFor({ state: 'visible' });
         await page.mouse.click(2, 2);
         assert.equal(await dialog.evaluate(node => node.open), true, 'Backdrop cannot dismiss');

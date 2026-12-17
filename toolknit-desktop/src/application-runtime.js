@@ -689,6 +689,7 @@
         updateService: createUpdateService(),
         compareVersions,
         translate: t,
+        notify: showToast,
         statusElement: versionUpdateStatus,
         checkButton: checkVersionUpdateBtn,
         updateButton: openAvailableUpdateBtn,

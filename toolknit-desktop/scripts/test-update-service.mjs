@@ -104,21 +104,42 @@ assert.equal((await createUpdateService({ storage: oldCache, fetchImpl }).check(
 
 const opened = [];
 const dialogs = [];
+const notices = [];
+const versionLabel = { dataset: {} };
 const button = { disabled: false };
 const runtime = createUpdateRuntime({
   fallbackVersion: '3.1.0', updateService: service, compareVersions, checkButton: button,
+  statusElement: versionLabel, translate: (key, args) => [key, args?.version].join(' '),
+  notify: message => notices.push(message),
   getDialogController: () => ({ open: value => dialogs.push(value) }),
   openExternalUrl: async url => { opened.push(url); return true; }
 });
 await runtime.runCheck();
 assert.equal(runtime.getState().kind, 'available');
+assert.deepEqual(notices, ['settings.versionAvailable 3.10.0']);
+assert.equal(versionLabel.textContent, 'settings.versionCurrent 3.1.0');
+assert.equal(dialogs.length, 0, 'a check only shows a toast until the user opens the update');
+runtime.openAvailableUpdate();
 assert.equal(dialogs[0].currentVersion, '3.1.0');
 assert.equal(button.disabled, false);
 await runtime.openReleasePage();
 assert.deepEqual(opened, [UPDATE_DOWNLOAD_PAGE]);
-const silent = createUpdateRuntime({ fallbackVersion: '3.1.0', updateService: bothFail, compareVersions });
+const silent = createUpdateRuntime({ fallbackVersion: '3.1.0', updateService: bothFail, compareVersions,
+  notify: message => notices.push(message) });
 assert.equal(await silent.runCheck({ showUpdate: false }), null);
 assert.equal(silent.getState().kind, 'error');
+assert.equal(notices.length, 1);
+await silent.runCheck();
+assert.equal(notices.at(-1), 'settings.versionUpdateFailed');
+const current = createUpdateRuntime({
+  isTauri: true, loadAppVersion: async () => '3.10.0', fallbackVersion: '3.1.0',
+  updateService: service, compareVersions, statusElement: versionLabel,
+  translate: (key, args) => [key, args?.version].join(' '), notify: message => notices.push(message)
+});
+await current.runCheck();
+assert.equal(notices.at(-1), 'settings.versionUpToDate 3.10.0');
+current.setState('staged', '3.11.0');
+assert.equal(versionLabel.textContent, 'settings.versionCurrent 3.10.0');
 
 const doc = new EventTarget();
 doc.hidden = true;
