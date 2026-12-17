@@ -163,6 +163,8 @@ const checkNewFeatures = async () => {
     else assert.deepEqual([bytes.readUInt32BE(16), bytes.readUInt32BE(20)], [1600, 600]);
   }
   await logo.screenshot({ path: path.join(output, `logo-${theme}-${english ? 'en' : 'zh'}.png`) });
+  await checkSupport('#logoDesignOverlay', '#logoDesignOverlay [data-tool-support]', 'close');
+  assert.equal(await logo.locator('#logoDesignName').inputValue(), 'A & B');
   await logo.locator('#logoDesignBack').click();
   await logo.waitFor({ state: 'hidden' }); await settle();
   await page.locator('#homeToolGrid [data-home-tool="word-to-pdf"]').click();
@@ -199,15 +201,36 @@ const checkSupport = async (background, trigger, exit = 'escape') => {
   await page.waitForFunction(() => [...document.querySelectorAll('.donation-qr-card img')].every(n => n.complete && n.naturalWidth > 0));
   const englishSupport = (await page.locator('html').getAttribute('lang') || '').startsWith('en');
   assert.equal(await page.locator('[data-i18n="home.supportPage.statViewsValue"]').textContent(), englishSupport ? '3M+' : '300万+');
-  assert.equal(await page.locator('.donation-pledge-date').textContent(), englishSupport ? 'December 31, 2027' : '2027 年 12 月 31 日');
-  assert.match(await page.locator('.donation-reward').textContent(), /¥30/);
+  const hero = page.locator('.donation-hero');
+  const web = page.locator('.donation-web');
+  assert.match(await hero.locator('h2').textContent(), englishSupport ? /Desktop is free forever/ : /桌面端永久免费/);
+  assert.match(await hero.locator('.donation-license').textContent(), englishSupport ? /open source under the MIT License/ : /MIT 许可证开源/);
+  assert.doesNotMatch(await hero.innerText(), /2027|¥|永久会员|lifetime membership/i);
+  assert.match(await hero.locator('.donation-support-copy').innerText(), englishSupport ? /does not place a web membership order/ : /不会自动生成网页会员订单/);
+  assert.equal(await hero.locator('#donationDesktopTools').innerText(), String(await page.locator('.content-section:not([data-category="home"]) .audio-list-item:not([data-availability="planned"])').count()));
+  assert.equal(await web.locator('.donation-pledge-date').textContent(), englishSupport ? 'December 31, 2027' : '2027 年 12 月 31 日');
+  assert.deepEqual(await web.locator('dt').allTextContents(), ['¥30', '¥60', '¥100']);
+  const plans = await web.locator('dd').allTextContents();
+  assert.match(plans[0], englishSupport ? /6 months plus 6 free, 1 year total/ : /半年送半年，共 1 年/);
+  assert.match(plans[1], englishSupport ? /1 year plus 1 free, 2 years total/ : /一年送一年，共 2 年/);
+  assert.match(plans[2], englishSupport ? /while the ToolKnit website and related services operate/ : /网站及相关服务运营期间有效/);
+  assert.match(await web.locator('.donation-refund').innerText(), englishSupport ? /non-refundable except where required/ : /除适用法律强制要求外.*不予退款/);
+  assert.match(await web.locator('[data-i18n="home.supportPage.legacy"]').innerText(), englishSupport ? /terms offered at the time/ : /按当时的说明/);
+  assert.equal(await web.locator('.donation-contact-email').innerText(), 'info@toolknit.com');
   if (background === '.app') {
     const viewport = page.viewportSize();
     const theme = await page.locator('html').getAttribute('data-theme');
+    await page.waitForFunction(() => !document.querySelector('#toastContainer .app-toast'));
     for (const width of [1440,1100,720,390]) {
       await page.setViewportSize({width,height:900});
       const panel = page.locator('.donation-support-panel');
-      await panel.scrollIntoViewIfNeeded();
+      await page.locator('.donation-scroll').evaluate(node => { node.scrollTop = 0; });
+      await page.evaluate(() => document.fonts.ready);
+      const title = await hero.locator('h2').boundingBox();
+      assert(title.y >= 0 && title.y + title.height < (await panel.locator('img').first().boundingBox()).y);
+      assert((await hero.locator('.donation-license').boundingBox()).y < 900, 'license is on the first screen');
+      await page.screenshot({ path: path.join(output, `support-desktop-${theme}-${englishSupport ? 'en' : 'zh'}-${width}.png`) });
+      assert(await web.evaluate(node => node.scrollWidth <= node.clientWidth + 1));
       assert.equal(await panel.evaluate(n => n.scrollWidth > n.clientWidth + 1), false, 'support content stays inside its panel');
       assert.equal(await page.locator('.donation-scroll').evaluate(n => n.scrollWidth > n.clientWidth + 1), false, 'support page has no horizontal clipping');
       // The whole section exceeds the scroll viewport. Capture actual visible
@@ -215,10 +238,22 @@ const checkSupport = async (background, trigger, exit = 'escape') => {
       await page.locator('.donation-support-title').scrollIntoViewIfNeeded();
       await page.screenshot({path:path.join(output, `support-coffee-${theme}-${englishSupport ? 'en' : 'zh'}-${width}.png`)});
       await page.locator('.donation-support-bottom button').scrollIntoViewIfNeeded();
+      await web.evaluate(node => node.scrollIntoView({ block: 'start' }));
+      await page.screenshot({ path: path.join(output, `support-web-${theme}-${englishSupport ? 'en' : 'zh'}-${width}.png`) });
+      await page.locator('.donation-support-bottom button').scrollIntoViewIfNeeded();
       const footerBox = await page.locator('.donation-support-bottom button').boundingBox();
       await page.screenshot({path:path.join(output, `support-coffee-bottom-${theme}-${englishSupport ? 'en' : 'zh'}-${width}.png`)});
       assert(footerBox.y >= -1 && footerBox.y + footerBox.height <= 901, `continue command stays reachable: ${width}px ${JSON.stringify(footerBox)}`);
     }
+    const site = englishSupport ? 'https://toolknit.com/' : 'https://toolknit.com/zh/';
+    const baseline = await page.evaluate(() => window.__links.length);
+    for (const key of ['plans', 'terms', 'privacy']) {
+      const button = web.locator(`[data-donation-link="${key}"]`);
+      await button.click();
+      await button.press('Enter');
+    }
+    assert.deepEqual(await page.evaluate(start => window.__links.splice(start), baseline),
+      [site, site + 'terms.html#paid-plans', site + 'privacy.html#supporter-payments'].flatMap(url => [url, url]));
     for (const [kind, name] of [['alipay','ToolKnit-Alipay.png'], ['wechat','ToolKnit-WeChat.png']]) {
       const [download] = await Promise.all([page.waitForEvent('download'),page.locator(`[data-donation-save-qr="${kind}"]`).click()]);
       assert.equal(download.suggestedFilename(), name);
@@ -415,6 +450,10 @@ try {
   assert.equal(await page.locator('#customToolsTitle').innerText(), 'Tools tailored to your work');
   await page.keyboard.press('Escape');
     assert.equal(await page.evaluate(() => window.__links.length), 6, 'provider links use the shared opener');
+  await checkSupport('.app', '.app > .home-v2-topbar [data-open-support]');
+  await page.locator('#homeV2Settings').click(); await settle();
+  await page.locator('[data-theme-choice="light"]').click(); await settle();
+  await page.locator('#settingsBack').click(); await settle();
   await checkSupport('.app', '.app > .home-v2-topbar [data-open-support]');
   assert.deepEqual(errors, [], 'no uncaught application errors');
   console.log('PASS English and external-link dispatch');
