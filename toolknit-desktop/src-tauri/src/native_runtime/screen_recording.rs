@@ -173,6 +173,8 @@ struct Recording {
     #[cfg(windows)]
     page_open: bool,
     #[cfg(windows)]
+    hidden_for_capture: bool,
+    #[cfg(windows)]
     setup: Option<toolbar::Setup>,
     stop: Option<Arc<AtomicBool>>,
     timeline: Arc<RecordingTimeline>,
@@ -589,7 +591,18 @@ pub(super) async fn export_blocking<T: Send + 'static>(
 }
 
 #[cfg(windows)]
-fn start_profile(app: &AppHandle, id: Option<&str>) -> Result<(), &'static str> {
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum StartOrigin {
+    Page,
+    Hotkey,
+}
+
+#[cfg(windows)]
+fn start_profile(
+    app: &AppHandle,
+    id: Option<&str>,
+    origin: StartOrigin,
+) -> Result<(), &'static str> {
     let profile = profiles::load(id)?;
     let (source, path) = profile.resolve()?;
     begin(
@@ -599,6 +612,7 @@ fn start_profile(app: &AppHandle, id: Option<&str>) -> Result<(), &'static str> 
         profile.audio,
         profile.options,
         profile.region,
+        origin,
     )
 }
 
@@ -607,7 +621,7 @@ fn start_profile_hotkey(app: &AppHandle) {
     {
         let app = app.clone();
         tauri::async_runtime::spawn_blocking(move || {
-            if let Err(error) = start_profile(&app, None) {
+            if let Err(error) = start_profile(&app, None, StartOrigin::Hotkey) {
                 let state = app.state::<RecordingState>();
                 let mut recording = state.lock();
                 if recording.stop.is_none() && error != "profileMissing" {
@@ -1205,7 +1219,7 @@ pub(crate) async fn screen_recording(
         #[cfg(windows)]
         RecordingRequest::StartProfile { id } => {
             let app = app.clone();
-            blocking(move || start_profile(&app, Some(&id))).await?;
+            blocking(move || start_profile(&app, Some(&id), StartOrigin::Page)).await?;
         }
         #[cfg(windows)]
         RecordingRequest::AudioDevices => {
@@ -1698,7 +1712,7 @@ fn start_with_options(
     audio: AudioOptions,
     options: RecordingOptions,
 ) -> Result<(), &'static str> {
-    begin(app, source, path, audio, options, None)
+    begin(app, source, path, audio, options, None, StartOrigin::Page)
 }
 
 #[cfg(windows)]
@@ -1716,6 +1730,7 @@ fn begin(
     audio: AudioOptions,
     options: RecordingOptions,
     profile_region: Option<Region>,
+    origin: StartOrigin,
 ) -> Result<(), &'static str> {
     options.validate_limits()?;
     let operation_id = trace::current().or_else(|| trace::operation(None));
@@ -1735,7 +1750,7 @@ fn begin(
         camera_visible: options.camera.is_some(),
         ..Default::default()
     }));
-    let (region, timeline, from_page) = {
+    let (region, timeline) = {
         let mut recording = state.lock();
         #[cfg(target_arch = "x86_64")]
         if super::app_update::blocks_new_work() {
@@ -1762,6 +1777,7 @@ fn begin(
             setup.owner.store(true, Ordering::Release);
         }
         recording.phase = Phase::Starting;
+        recording.hidden_for_capture = false;
         recording.operation_id = operation_id.clone();
         recording.stop = Some(stop.clone());
         recording.timeline = Arc::new(RecordingTimeline::default());
@@ -1775,7 +1791,7 @@ fn begin(
         recording.markers.clear();
         recording.free_space = Some(free_space.clone());
         recording.controls = Some(controls.clone());
-        (region, recording.timeline.clone(), recording.page_open)
+        (region, recording.timeline.clone())
     };
     update_tray(app);
     let capture_source = region
@@ -1797,9 +1813,7 @@ fn begin(
             let latest = published.clone();
             let publisher_app = app.clone();
             let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-                if from_page {
-                    toolbar::prepare_capture(&app, stop.clone());
-                }
+                toolbar::prepare_capture(&app, stop.clone(), origin);
                 windows_capture::record_with_controls(
                     &stop,
                     &timeline,
@@ -1918,7 +1932,7 @@ fn begin(
                     };
                 }
             }
-            if from_page {
+            if origin == StartOrigin::Page {
                 toolbar::restore_page(&app, timeline);
             }
             update_tray(&app);

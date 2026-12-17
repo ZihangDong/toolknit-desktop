@@ -85,6 +85,9 @@ pub(super) fn setup(app: &AppHandle, visible: bool) {
     let state = app.state::<RecordingState>();
     let mut recording = state.lock();
     recording.page_open = visible;
+    if !visible {
+        recording.hidden_for_capture = false;
+    }
     if let Some(previous) = recording.setup.take() {
         previous.owner.store(true, Ordering::Release);
     }
@@ -100,16 +103,25 @@ pub(super) fn setup(app: &AppHandle, visible: bool) {
 
 // Called only on the blocking capture worker. Finish hiding before the first frame.
 #[cfg(windows)]
-pub(super) fn prepare_capture(app: &AppHandle, owner: Arc<AtomicBool>) {
+pub(super) fn prepare_capture(app: &AppHandle, owner: Arc<AtomicBool>, origin: super::StartOrigin) {
     let result = tauri::async_runtime::block_on(shortcuts::on_main_thread(app, move |app| {
-        let current = app.state::<RecordingState>().lock().stop.clone();
+        let state = app.state::<RecordingState>();
+        let current = state.lock().stop.clone();
         if !current.is_some_and(|stop| Arc::ptr_eq(&stop, &owner)) || owner.load(Ordering::Acquire)
         {
             return Ok(());
         }
         hide(app);
+        if origin != super::StartOrigin::Page || !state.lock().page_open {
+            return Ok(());
+        }
         if let Some(main) = app.get_webview_window("main") {
+            if !main.is_visible().unwrap_or(false) || main.is_minimized().unwrap_or(true) {
+                return Ok(());
+            }
             crate::platform::window_visibility::hide_on_main_thread(&main.as_ref().window())?;
+            let mut recording = state.lock();
+            recording.hidden_for_capture = recording.page_open;
         }
         Ok(())
     }));
@@ -123,14 +135,17 @@ pub(super) fn restore_page(app: &AppHandle, timeline: Arc<super::RecordingTimeli
     let handle = app.clone();
     let _ = app.run_on_main_thread(move || {
         let state = handle.state::<RecordingState>();
-        let recording = state.lock();
+        let mut recording = state.lock();
         if !Arc::ptr_eq(&recording.timeline, &timeline)
             || recording.exiting
             || !recording.page_open
+            || !recording.hidden_for_capture
             || super::super::runner::exit_pending()
         {
             return;
         }
+        // A fallback restore and completion can race. Only one owns the window.
+        recording.hidden_for_capture = false;
         let hide_toolbar = recording.setup.is_none();
         drop(recording);
         if hide_toolbar {
@@ -405,7 +420,7 @@ pub(super) fn watch(
                 if since.elapsed() >= Duration::from_secs(4) {
                     let state = app.state::<RecordingState>();
                     let recording = state.lock();
-                    if recording.page_open
+                    if recording.hidden_for_capture
                         && recording
                             .stop
                             .as_ref()
@@ -827,7 +842,27 @@ mod tests {
                             recording.timeline.clone()
                         };
                         let worker = app.clone();
-                        tauri::async_runtime::spawn_blocking(move || prepare_capture(&worker, next))
+                        let hotkey = next.clone();
+                        tauri::async_runtime::spawn_blocking(move || prepare_capture(&worker, hotkey, super::super::StartOrigin::Hotkey))
+                            .await.map_err(|error| error.to_string())?;
+                        if !main.is_visible().unwrap_or(false) {
+                            return Err("A hotkey recording hid the visible main window".into());
+                        }
+                        main.hide().map_err(|error| error.to_string())?;
+                        for origin in [super::super::StartOrigin::Hotkey, super::super::StartOrigin::Page] {
+                            let worker = app.clone();
+                            let owner = next.clone();
+                            tauri::async_runtime::spawn_blocking(move || prepare_capture(&worker, owner, origin))
+                                .await.map_err(|error| error.to_string())?;
+                            restore_page(&app, timeline.clone());
+                            shortcuts::on_main_thread(&app, |_| Ok(())).await?;
+                            if main.is_visible().unwrap_or(true) {
+                                return Err("An already hidden window was restored".into());
+                            }
+                        }
+                        main.show().map_err(|error| error.to_string())?;
+                        let worker = app.clone();
+                        tauri::async_runtime::spawn_blocking(move || prepare_capture(&worker, next, super::super::StartOrigin::Page))
                             .await.map_err(|error| error.to_string())?;
                         wait_for_visibility(&app, false).await?;
                         if main.is_visible().unwrap_or(true) {
