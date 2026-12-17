@@ -37,14 +37,14 @@ export function createPdfEditorFocusManager({
       && !target.closest?.('[inert], [aria-hidden="true"]'));
   }
 
-  function restoreFocus(target) {
+  function restoreFocus(target, { immediate = false } = {}) {
     if (isDisposed() || !canReceiveFocus(target)) return;
     const frame = windowRef?.requestAnimationFrame || globalThis.requestAnimationFrame;
     const focus = () => {
       if (isDisposed() || !canReceiveFocus(target)) return;
       try { target.focus({ preventScroll: true }); } catch (_) {}
     };
-    if (typeof frame === 'function') frame(focus);
+    if (!immediate && typeof frame === 'function') frame(focus);
     else focus();
   }
 

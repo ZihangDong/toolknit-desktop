@@ -47,6 +47,20 @@ assert.deepEqual(manager.focusableElements([root]), [first, second]);
 manager.restoreFocus(second);
 assert.equal(second.focused, 1);
 
+const canvas = new FakeElement();
+const pending = [];
+const deferred = createPdfEditorFocusManager({
+  windowRef: { requestAnimationFrame: callback => pending.push(callback) }
+});
+deferred.restoreFocus(canvas, { immediate: true });
+assert.equal(canvas.focused, 1, 'canvas selection is ready for Enter in the same frame');
+assert.equal(pending.length, 0);
+deferred.restoreFocus(canvas);
+assert.equal(pending.length, 1, 'ordinary dialog restoration still waits for layout');
+canvas.isConnected = false;
+pending.shift()();
+assert.equal(canvas.focused, 1, 'detached controls cannot take focus');
+
 const forward = { key: 'Tab', shiftKey: false, prevented: false, preventDefault() { this.prevented = true; } };
 documentRef.activeElement = second;
 manager.trapFocus(forward, [root]);

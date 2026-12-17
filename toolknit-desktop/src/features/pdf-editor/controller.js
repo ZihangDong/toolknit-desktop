@@ -1118,7 +1118,8 @@ export function initPdfEditorTool({
 
   function selectComponent(component) {
     if (!component) return;
-    restoreFocus(canvasScroll);
+    // Enter may follow the selection click before the next animation frame.
+    restoreFocus(canvasScroll, { immediate: true });
     const alreadySelected = sameComponent(selectedComponent, component);
     selectedComponent = cloneState(component);
     if (!componentMode) {
