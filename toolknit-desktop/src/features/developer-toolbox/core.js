@@ -6,9 +6,40 @@ function assertText(value) {
   return text;
 }
 
+function needsExactText(number) {
+  return !Number.isFinite(number) || (Number.isInteger(number) && !Number.isSafeInteger(number));
+}
+
+const jsonLiteral = /"(?:[^"\\]|\\.)*"|-?\d+(?:\.\d+)?(?:[eE][+-]?\d+)?/g;
+
+function parseClaims(text) {
+  // Structured CLI/MCP consumers can parse the result again. Keep large IDs
+  // as exact strings, without changing ordinary numeric claims such as exp.
+  if (typeof JSON.rawJSON === 'function') {
+    return JSON.parse(text, (_key, value, context) =>
+      typeof value === 'number' && needsExactText(value) ? context.source : value);
+  }
+  JSON.parse(text); // Validate before rewriting literals on older WebView2.
+  return JSON.parse(text.replace(jsonLiteral, token =>
+    token[0] !== '"' && needsExactText(Number(token)) ? JSON.stringify(token) : token));
+}
+
 export function formatJsonText(value, indent = '2') {
-  const parsed = JSON.parse(assertText(value));
-  return JSON.stringify(parsed, null, indent === 'tab' ? '\t' : Number(indent));
+  const text = assertText(value);
+  const spacing = indent === 'tab' ? '\t' : Number(indent);
+  if (typeof JSON.rawJSON === 'function') {
+    const parsed = JSON.parse(text, (_key, number, context) =>
+      typeof number === 'number' && String(number) !== context.source ? JSON.rawJSON(context.source) : number);
+    return JSON.stringify(parsed, null, spacing);
+  }
+
+  // On older WebView2, format only the structure. Index every string (keys
+  // included) and number so user text can never collide with an index.
+  JSON.parse(text);
+  const literals = [];
+  const indexed = text.replace(jsonLiteral, token => '"' + (literals.push(token) - 1) + '"');
+  return JSON.stringify(JSON.parse(indexed), null, spacing)
+    .replace(/"(\d+)"/g, (_, index) => literals[index]);
 }
 
 function jsonErrorLocation(message) {
@@ -75,9 +106,18 @@ export function generateUuidV4() {
   return [...bytes].map((byte, index) => `${byte.toString(16).padStart(2, '0')}${[3, 5, 7, 9].includes(index) ? '-' : ''}`).join('');
 }
 
-export function decodeJwt(value) {
+function readJwt(value, parse) {
   const parts = assertText(value).trim().split('.');
   if (parts.length !== 3) throw new Error('developer-tool:invalid-jwt');
-  const decode = part => JSON.parse(decodeBase64Utf8(part));
+  const decode = part => parse(decodeBase64Utf8(part));
   return { header: decode(parts[0]), payload: decode(parts[1]), signature: parts[2] };
+}
+
+export function decodeJwt(value) {
+  return readJwt(value, parseClaims);
+}
+
+export function formatJwt(value) {
+  const { header, payload } = readJwt(value, formatJsonText);
+  return { header, payload };
 }

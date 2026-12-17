@@ -2,7 +2,7 @@ import { createIcons, icons } from '../../shared/icons.js';
 import { getLang, onLangChange } from '../../i18n.js';
 import { createLifecycleScope } from '../../app/tool-lifecycle.js';
 import { bindToolPageChrome, mountToolPageBackground, toolTopbarMarkup } from '../../shared/tool-page-shell.js';
-import { decodeBase64Utf8, decodeJwt, decodeUrlComponent, describeDeveloperToolError, encodeBase64Utf8, encodeUrlComponent, formatJsonText, generateUuidV4 } from './core.js';
+import { decodeBase64Utf8, formatJwt, decodeUrlComponent, describeDeveloperToolError, encodeBase64Utf8, encodeUrlComponent, formatJsonText, generateUuidV4 } from './core.js';
 import { formatXmlText } from './xml.js';
 import './developer-toolbox.css';
 import '../../styles/components/developer-workbench.css';
@@ -86,7 +86,18 @@ export function initDeveloperToolbox({ overlay, notify = message => window.showT
     const location = error.location;
     return location ? local(`XML 格式错误（第 ${location.line} 行，第 ${location.column} 列）`, `Invalid XML (line ${location.line}, column ${location.column})`) : local('XML 格式错误，请检查标签、属性和实体引用', 'Invalid XML: check tags, attributes and entity references');
   }
-  function runJwt() { const input = q('[data-dev-input]').value.trim(); try { const result = decodeJwt(input); q('[data-jwt-header]').textContent = JSON.stringify(result.header, null, 2); q('[data-jwt-payload]').textContent = JSON.stringify(result.payload, null, 2); setStatus('已解析，未验证签名'); } catch (error) { q('[data-jwt-header]').textContent = '无法解析'; q('[data-jwt-payload]').textContent = describeDeveloperToolError(error, mode); setStatus('解析失败', true); } }
+  function runJwt() {
+    try {
+      const { header, payload } = formatJwt(q('[data-dev-input]').value);
+      q('[data-jwt-header]').textContent = header;
+      q('[data-jwt-payload]').textContent = payload;
+      setStatus('已解析，未验证签名');
+    } catch (error) {
+      q('[data-jwt-header]').textContent = '无法解析';
+      q('[data-jwt-payload]').textContent = describeDeveloperToolError(error, mode);
+      setStatus('解析失败', true);
+    }
+  }
   function clearSessionData() {
     closeJsonIndentMenu();
     q('[data-dev-input]') && (q('[data-dev-input]').value = '');

@@ -90,6 +90,17 @@ try{
       await page.keyboard.press('Escape');
       await page.locator('#donationOverlay.visible').waitFor({ state: 'hidden' });
       await settle(page);
+      // Synthetic input only. Do not convert the ID to Number in the fixture.
+      const claims = '{"loginid":393012345678906098,"items":[-9007199254740993,"00042"]}';
+      const token = `e30.${Buffer.from(claims).toString('base64url')}.`;
+      await page.locator('.audio-list-item[data-tool="jwt"]').evaluate(node => node.click());
+      const toolbox = page.locator('#developerToolboxOverlay.visible');
+      await toolbox.locator('[data-dev-input]').fill(token);
+      await page.waitForFunction(() => document.querySelector('[data-jwt-payload]')?.textContent.includes('loginid'));
+      assert.equal((await toolbox.locator('[data-jwt-payload]').textContent()).replace(/\s/g, ''), claims);
+      await toolbox.locator('[data-dev-close]').click();
+      await toolbox.waitFor({ state: 'hidden' });
+      await settle(page);
       // Feature rules must arrive with the tool, after startup and launcher setup.
       for (const [tool, overlay, rule] of [
         ['ppt-compress', '#pptCompressOverlay', '.pdf-merge-v2 .ppt-file-workspace'],
