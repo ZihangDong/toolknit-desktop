@@ -213,6 +213,10 @@ pub(super) fn sources() -> Result<Vec<Source>, &'static str> {
         })
         .collect();
     sources.extend(windows.into_iter().filter_map(|window| {
+        // Our own settings and floating controls disappear when capture starts.
+        if window.process_id().ok() == Some(std::process::id()) {
+            return None;
+        }
         let title = window.title().ok()?;
         if title.trim().is_empty() {
             return None;

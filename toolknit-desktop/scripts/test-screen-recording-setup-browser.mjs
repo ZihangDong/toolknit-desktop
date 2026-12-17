@@ -78,9 +78,16 @@ async function fixture(lang) {
       return key ? new Promise((resolve, reject) => pending.set(key, { resolve, reject })) : value;
     };
     window.showToast = (...args) => qa.toasts.push(args);
+    window.__TAURI_EVENT_PLUGIN_INTERNALS__ = { unregisterListener() {} };
     window.__TAURI_INTERNALS__ = {
+      transformCallback: callback => callback,
       convertFileSrc: () => '',
       invoke: async (command, args = {}) => {
+        if (command === 'plugin:event|listen' && args.event === 'recording-toolbar-start') {
+          qa.toolbarStart = args.handler;
+          return 1;
+        }
+        if (command === 'plugin:event|unlisten') return;
         if (command.startsWith('plugin:dialog|')) {
           qa.dialogs.push({ command, args });
           if (command.endsWith('|open')) return 'C:/Videos';
@@ -99,6 +106,7 @@ async function fixture(lang) {
         const { action, ...fields } = args.request;
         qa.calls.push({ action, ...fields });
         const data = {
+          setupToolbar: null, toolbarAvailability: null,
           sources: qa.sources, status: qa.status, audioDevices: qa.devices, audioLevels: [0.25, 0.5],
           profiles: qa.profiles, selectProfile: qa.profiles, saveProfile: qa.profiles,
           recoveries: qa.recoveries, interruptions: qa.interruptions, history: qa.history,
@@ -138,6 +146,31 @@ const reopen = page => page.evaluate(() => { qa.tool.close(); qa.tool.open(); })
 const settled = page => page.waitForFunction(() => !q('choose').disabled);
 
 const cases = [
+  ['toolbar follows the setup session and uses the configured preflight and countdown', async page => {
+    await page.waitForFunction(() => qa.toolbarStart && qa.calls.some(c => c.action === 'toolbarAvailability' && c.canStart));
+    assert.equal(await page.evaluate(() => qa.calls.some(c => c.action === 'start')), false);
+    await page.evaluate(() => {
+      qa.stale = qa.toolbarStart;
+      qa.tool.close();
+      qa.tool.open();
+    });
+    await ready(page);
+    await page.waitForFunction(() => qa.toolbarStart !== qa.stale && qa.calls.filter(c => c.action === 'setupToolbar').length === 3);
+    assert.deepEqual(await page.evaluate(() => qa.calls.filter(c => c.action === 'setupToolbar').map(c => c.visible)), [true, false, true]);
+    await page.evaluate(() => { qa.stale(); });
+    assert.equal(await page.evaluate(() => qa.calls.some(c => c.action === 'preflight')), false);
+    await page.locator('[data-rec-countdown]').selectOption('3');
+    await page.evaluate(() => { qa.toolbarStart(); });
+    await page.waitForFunction(() => qa.calls.some(c => c.action === 'toolbarAvailability' && !c.canStart && c.countdown > 0));
+    await page.locator('[data-rec-stop]').click();
+    await page.locator('[data-rec-countdown]').selectOption('0');
+    await page.evaluate(() => { qa.toolbarStart(); });
+    await page.waitForFunction(() => qa.calls.some(c => c.action === 'start'));
+    const calls = await page.evaluate(() => qa.calls.filter(c => ['preflight', 'start'].includes(c.action)));
+    assert.deepEqual(calls.map(c => c.action), ['preflight', 'preflight', 'start']);
+    assert.equal(calls[1].operationId, calls[2].operationId);
+    assert.equal(calls[2].path, 'C:/Videos/default.mp4');
+  }],
   ['reopening diagnostics before the previous close event keeps one report and the new opener', async page => {
     const result = await page.evaluate(async () => {
       const { showCaptureReport } = await import('/src/platform/capture-diagnostics.js');

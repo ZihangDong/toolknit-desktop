@@ -170,6 +170,10 @@ pub(super) fn select_region(desktop: &Rect, selection: &Rect) -> Result<Region, 
 #[derive(Default)]
 struct Recording {
     phase: Phase,
+    #[cfg(windows)]
+    page_open: bool,
+    #[cfg(windows)]
+    setup: Option<toolbar::Setup>,
     stop: Option<Arc<AtomicBool>>,
     timeline: Arc<RecordingTimeline>,
     path: Option<String>,
@@ -712,6 +716,14 @@ pub(super) fn on_exit_requested(
 #[derive(Deserialize)]
 #[serde(tag = "action", rename_all = "camelCase")]
 pub(crate) enum RecordingRequest {
+    SetupToolbar {
+        visible: bool,
+    },
+    #[serde(rename_all = "camelCase")]
+    ToolbarAvailability {
+        can_start: bool,
+        countdown: u8,
+    },
     Sources,
     PickRegion,
     #[serde(rename_all = "camelCase")]
@@ -1002,6 +1014,26 @@ pub(crate) async fn screen_recording(
 
     let state = app.state::<RecordingState>();
     match request {
+        RecordingRequest::SetupToolbar { visible } => {
+            #[cfg(windows)]
+            toolbar::setup(&app, visible);
+            #[cfg(not(windows))]
+            let _ = visible;
+            return Ok(serde_json::Value::Null);
+        }
+        RecordingRequest::ToolbarAvailability {
+            can_start,
+            countdown,
+        } => {
+            #[cfg(windows)]
+            if let Some(setup) = &mut state.lock().setup {
+                setup.can_start = can_start;
+                setup.countdown = countdown;
+            }
+            #[cfg(not(windows))]
+            let _ = (can_start, countdown);
+            return Ok(serde_json::Value::Null);
+        }
         RecordingRequest::Sources => {
             #[cfg(windows)]
             {
@@ -1703,7 +1735,7 @@ fn begin(
         camera_visible: options.camera.is_some(),
         ..Default::default()
     }));
-    let (region, timeline) = {
+    let (region, timeline, from_page) = {
         let mut recording = state.lock();
         #[cfg(target_arch = "x86_64")]
         if super::app_update::blocks_new_work() {
@@ -1726,6 +1758,9 @@ fn begin(
         } else {
             None
         };
+        if let Some(setup) = recording.setup.take() {
+            setup.owner.store(true, Ordering::Release);
+        }
         recording.phase = Phase::Starting;
         recording.operation_id = operation_id.clone();
         recording.stop = Some(stop.clone());
@@ -1740,7 +1775,7 @@ fn begin(
         recording.markers.clear();
         recording.free_space = Some(free_space.clone());
         recording.controls = Some(controls.clone());
-        (region, recording.timeline.clone())
+        (region, recording.timeline.clone(), recording.page_open)
     };
     update_tray(app);
     let capture_source = region
@@ -1762,6 +1797,9 @@ fn begin(
             let latest = published.clone();
             let publisher_app = app.clone();
             let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+                if from_page {
+                    toolbar::prepare_capture(&app, stop.clone());
+                }
                 windows_capture::record_with_controls(
                     &stop,
                     &timeline,
@@ -1879,6 +1917,9 @@ fn begin(
                         Phase::Idle
                     };
                 }
+            }
+            if from_page {
+                toolbar::restore_page(&app, timeline);
             }
             update_tray(&app);
         })

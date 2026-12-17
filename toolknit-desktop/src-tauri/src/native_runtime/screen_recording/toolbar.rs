@@ -23,6 +23,7 @@ use windows::Win32::{
 };
 
 const LABEL: &str = "screen-recording-toolbar";
+const SETUP_WIDTH: f64 = 312.0;
 const WIDTH: f64 = 744.0;
 const HEIGHT: f64 = 52.0;
 #[cfg(windows)]
@@ -72,15 +73,93 @@ fn set_affinity(window: HWND, requested: WINDOW_DISPLAY_AFFINITY) -> Result<(), 
 }
 
 #[cfg(windows)]
+#[derive(Default)]
+pub(super) struct Setup {
+    pub(super) owner: Arc<AtomicBool>,
+    pub(super) can_start: bool,
+    pub(super) countdown: u8,
+}
+
+#[cfg(windows)]
+pub(super) fn setup(app: &AppHandle, visible: bool) {
+    let state = app.state::<RecordingState>();
+    let mut recording = state.lock();
+    recording.page_open = visible;
+    if let Some(previous) = recording.setup.take() {
+        previous.owner.store(true, Ordering::Release);
+    }
+    if !visible || recording.stop.is_some() || recording.exiting {
+        return;
+    }
+    let setup = Setup::default();
+    let owner = setup.owner.clone();
+    recording.setup = Some(setup);
+    drop(recording);
+    watch(app, owner, None, false, None);
+}
+
+// Called only on the blocking capture worker. Finish hiding before the first frame.
+#[cfg(windows)]
+pub(super) fn prepare_capture(app: &AppHandle, owner: Arc<AtomicBool>) {
+    let result = tauri::async_runtime::block_on(shortcuts::on_main_thread(app, move |app| {
+        let current = app.state::<RecordingState>().lock().stop.clone();
+        if !current.is_some_and(|stop| Arc::ptr_eq(&stop, &owner)) || owner.load(Ordering::Acquire)
+        {
+            return Ok(());
+        }
+        hide(app);
+        if let Some(main) = app.get_webview_window("main") {
+            crate::platform::window_visibility::hide_on_main_thread(&main.as_ref().window())?;
+        }
+        Ok(())
+    }));
+    if let Err(error) = result {
+        super::diagnostics::warn("TK-REC-005", "hide-settings", error);
+    }
+}
+
+#[cfg(windows)]
+pub(super) fn restore_page(app: &AppHandle, timeline: Arc<super::RecordingTimeline>) {
+    let handle = app.clone();
+    let _ = app.run_on_main_thread(move || {
+        let state = handle.state::<RecordingState>();
+        let recording = state.lock();
+        if !Arc::ptr_eq(&recording.timeline, &timeline)
+            || recording.exiting
+            || !recording.page_open
+            || super::super::runner::exit_pending()
+        {
+            return;
+        }
+        let hide_toolbar = recording.setup.is_none();
+        drop(recording);
+        if hide_toolbar {
+            hide(&handle);
+        }
+        super::super::runner::show_main_window(&handle);
+    });
+}
+
+#[cfg(windows)]
 fn wanted(app: &AppHandle, stop: &Arc<AtomicBool>) -> bool {
     let state = app.state::<RecordingState>();
     let recording = state.lock();
+    if stop.load(Ordering::Acquire) || recording.exiting || recording.picking_region {
+        return false;
+    }
+    if let Some(setup) = &recording.setup {
+        let current = Arc::ptr_eq(&setup.owner, stop);
+        drop(recording);
+        return current
+            && app.get_webview_window("main").is_some_and(|main| {
+                main.is_visible().unwrap_or(false) && !main.is_minimized().unwrap_or(true)
+            });
+    }
     recording
         .stop
         .as_ref()
         .is_some_and(|current| Arc::ptr_eq(current, stop))
         && matches!(recording.phase, Phase::Recording | Phase::Paused)
-        && !stop.load(Ordering::Acquire)
 }
 
 #[cfg(windows)]
@@ -162,7 +241,12 @@ fn show(
     let area = monitor.work_area();
     let scale = monitor.scale_factor();
     let padding = (16.0 * scale).round() as i32;
-    let width = ((WIDTH * scale).round() as u32).min(area.size.width);
+    let width = if app.state::<RecordingState>().lock().setup.is_some() {
+        SETUP_WIDTH
+    } else {
+        WIDTH
+    };
+    let width = ((width * scale).round() as u32).min(area.size.width);
     let height = ((HEIGHT * scale).round() as u32).min(area.size.height);
     let horizontal_space = (area.size.width - width) as i32;
     let vertical_space = (area.size.height - height) as i32;
@@ -247,6 +331,8 @@ pub(super) fn watch(
         let mut create_failures = 0;
         let mut next_attempt = std::time::Instant::now();
         let position_reported = Arc::new(AtomicBool::new(false));
+        let mut missing_since = None;
+        let mut fallback_shown = false;
         let center = source
             .as_deref()
             .and_then(super::windows_capture::source_center);
@@ -270,18 +356,21 @@ pub(super) fn watch(
             let position_reported = position_reported.clone();
             let operation_id = operation_id.clone();
             let visible = shortcuts::on_main_thread(&app, move |app| {
-                if app
-                    .state::<RecordingState>()
-                    .lock()
-                    .stop
-                    .as_ref()
-                    .is_some_and(|current| !Arc::ptr_eq(current, &owner))
                 {
-                    return Ok((false, true));
+                    let state = app.state::<RecordingState>();
+                    let recording = state.lock();
+                    let current = recording
+                        .stop
+                        .as_ref()
+                        .or_else(|| recording.setup.as_ref().map(|s| &s.owner));
+                    if current.is_some_and(|current| !Arc::ptr_eq(current, &owner)) {
+                        return Ok((false, true, false));
+                    }
                 }
                 let finished = owner.load(Ordering::Acquire);
                 let show_toolbar =
                     !finished && wanted(app, &owner) && !quick_screenshot::capture_active(app);
+                let mut shown = false;
                 if !show_toolbar {
                     hide(app);
                 } else if app.state::<ToolbarState>().ready.load(Ordering::Acquire) {
@@ -301,20 +390,43 @@ pub(super) fn watch(
                                 });
                             }
                         } else {
+                            shown = true;
                             position_reported.store(false, Ordering::Release);
                         }
                     }
                 }
-                Ok((show_toolbar, finished))
+                Ok((show_toolbar, finished, shown))
             })
             .await;
+            // Keep a stop button accessible even when WebView2 cannot create or
+            // display the floating controls. Never reopen a background hotkey session.
+            if matches!(visible, Ok((true, false, false))) && !fallback_shown {
+                let since = missing_since.get_or_insert_with(std::time::Instant::now);
+                if since.elapsed() >= Duration::from_secs(4) {
+                    let state = app.state::<RecordingState>();
+                    let recording = state.lock();
+                    if recording.page_open
+                        && recording
+                            .stop
+                            .as_ref()
+                            .is_some_and(|current| Arc::ptr_eq(current, &stop))
+                    {
+                        let timeline = recording.timeline.clone();
+                        drop(recording);
+                        restore_page(&app, timeline);
+                        fallback_shown = true;
+                    }
+                }
+            } else {
+                missing_since = None;
+            }
             match visible {
                 Err(error) => {
                     super::diagnostics::warn("TK-REC-005", "toolbar-show", error);
                     break;
                 }
-                Ok((_, true)) => break,
-                Ok((true, false)) if app.get_webview_window(LABEL).is_none() => {
+                Ok((_, true, _)) => break,
+                Ok((true, false, false)) if app.get_webview_window(LABEL).is_none() => {
                     let now = std::time::Instant::now();
                     if app
                         .state::<ToolbarState>()
@@ -376,6 +488,7 @@ pub(super) fn watch(
 pub(crate) enum Action {
     Ready,
     Status,
+    Start,
     TogglePause,
     Stop,
     Mark,
@@ -392,6 +505,12 @@ pub(crate) enum Action {
 #[serde(rename_all = "camelCase")]
 pub(crate) struct ToolbarStatus {
     phase: Phase,
+    #[cfg(windows)]
+    setup: bool,
+    #[cfg(windows)]
+    can_start: bool,
+    #[cfg(windows)]
+    countdown: u8,
     elapsed_ms: u64,
     lang: &'static str,
     low_space: bool,
@@ -422,6 +541,26 @@ pub(crate) fn screen_recording_toolbar(
             .ready
             .store(true, Ordering::Release),
         Action::Status => {}
+        Action::Start => {
+            #[cfg(windows)]
+            {
+                use tauri::Emitter;
+                let state = app.state::<RecordingState>();
+                let recording = state.lock();
+                if recording.exiting
+                    || recording.picking_region
+                    || !recording
+                        .setup
+                        .as_ref()
+                        .is_some_and(|setup| setup.can_start)
+                {
+                    return Err("busy");
+                }
+                drop(recording);
+                app.emit_to("main", "recording-toolbar-start", ())
+                    .map_err(|_| "unavailable")?;
+            }
+        }
         Action::TogglePause => toggle_pause(&app),
         Action::Stop => request_stop(&app),
         Action::Mark => super::mark(&app),
@@ -474,6 +613,15 @@ pub(crate) fn screen_recording_toolbar(
         .and_then(|value| value.lock().ok());
     Ok(ToolbarStatus {
         phase: recording.phase,
+        #[cfg(windows)]
+        setup: recording.setup.is_some(),
+        #[cfg(windows)]
+        can_start: recording
+            .setup
+            .as_ref()
+            .is_some_and(|setup| setup.can_start),
+        #[cfg(windows)]
+        countdown: recording.setup.as_ref().map_or(0, |setup| setup.countdown),
         elapsed_ms: status.elapsed_ms,
         lang,
         low_space: recording.low_space(),
@@ -651,6 +799,51 @@ mod tests {
                             return Err("The toolbar failed to stop".into());
                         }
                         wait_for_visibility(&app, false).await?;
+                        {
+                            let state = app.state::<RecordingState>();
+                            let mut recording = state.lock();
+                            recording.stop = None;
+                            recording.phase = Phase::Saved;
+                            recording.controls = None;
+                        }
+                        main.show().map_err(|error| error.to_string())?;
+                        setup(&app, true);
+                        let setup_window = wait_for_visibility(&app, true).await?;
+                        let status = screen_recording_toolbar(app.clone(), setup_window.clone(), Action::Status, None)?;
+                        if !status.setup || status.can_start || !main.is_visible().unwrap_or(false) {
+                            return Err("Setup must show both windows and wait for valid settings".into());
+                        }
+                        setup(&app, false);
+                        wait_for_visibility(&app, false).await?;
+                        setup(&app, true);
+                        wait_for_visibility(&app, true).await?;
+                        let next = Arc::new(AtomicBool::new(false));
+                        let timeline = {
+                            let state = app.state::<RecordingState>();
+                            let mut recording = state.lock();
+                            recording.setup.take().unwrap().owner.store(true, Ordering::Release);
+                            recording.stop = Some(next.clone());
+                            recording.phase = Phase::Starting;
+                            recording.timeline.clone()
+                        };
+                        let worker = app.clone();
+                        tauri::async_runtime::spawn_blocking(move || prepare_capture(&worker, next))
+                            .await.map_err(|error| error.to_string())?;
+                        wait_for_visibility(&app, false).await?;
+                        if main.is_visible().unwrap_or(true) {
+                            return Err("Main window still visible before capture".into());
+                        }
+                        restore_page(&app, Arc::new(Default::default()));
+                        shortcuts::on_main_thread(&app, |_| Ok(())).await?;
+                        if main.is_visible().unwrap_or(true) {
+                            return Err("Stale completion restored the wrong session".into());
+                        }
+                        app.state::<RecordingState>().lock().stop = None;
+                        restore_page(&app, timeline);
+                        shortcuts::on_main_thread(&app, |_| Ok(())).await?;
+                        if !main.is_visible().unwrap_or(false) {
+                            return Err("Main window did not return after capture".into());
+                        }
                         Ok::<_, String>(())
                     }
                     .await;

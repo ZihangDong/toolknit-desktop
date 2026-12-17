@@ -140,8 +140,22 @@ button {
   color: inherit;
 }
 
-.recording-toolbar-audio[hidden] {
+main > [hidden] {
   display: none;
+}
+
+#recordingToolbarStart {
+  flex: none;
+  width: auto;
+  padding-inline: 12px;
+  background: var(--danger);
+  color: white;
+  font: inherit;
+  font-weight: 600;
+}
+
+#recordingToolbarStart:enabled:hover {
+  background: #901d25;
 }
 
 .recording-toolbar-audio button {

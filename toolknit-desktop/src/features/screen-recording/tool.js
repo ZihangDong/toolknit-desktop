@@ -1,6 +1,6 @@
 import { createLifecycleScope } from '../../app/tool-lifecycle.js';
 import { applyTranslations } from '../../i18n.js';
-import { loadTauriDialog, tauriCorePromise } from '../../platform/tauri-runtime.js';
+import { loadTauriDialog, tauriCorePromise, tauriEventPromise } from '../../platform/tauri-runtime.js';
 import { moveFocusOutOfHiddenRegion } from '../../shared/tool-page-shell.js';
 import { newCaptureOperation, renderCaptureChecks, showCaptureReport, validCaptureOperation } from '../../platform/capture-diagnostics.js';
 import { createRecordingHistory } from './history.js';
@@ -79,6 +79,27 @@ export function initScreenRecordingTool({ overlay, isTauri, t, getLang, onLangCh
   async function call(action, fields = {}) {
     const { invoke } = await tauriCorePromise;
     return invoke('screen_recording', { request: { action, ...fields } });
+  }
+
+  // Keep close/reopen and button state updates ordered across asynchronous IPC.
+  let toolbarQueue = Promise.resolve();
+  let toolbarAvailability = '';
+  function sendToolbar(action, fields) {
+    toolbarQueue = toolbarQueue.then(() => call(action, fields)).catch(() => {
+      // Setup remains usable from the main page if the auxiliary window fails.
+      toolbarAvailability = '';
+    });
+  }
+
+  function openToolbar(owner) {
+    toolbarAvailability = '';
+    sendToolbar('setupToolbar', { visible: true });
+    owner.use(() => sendToolbar('setupToolbar', { visible: false }));
+    void tauriEventPromise.then(({ listen }) => listen('recording-toolbar-start', () => {
+      if (isCurrent(owner) && !overlay.inert && !overlay.closest('[inert]') && !document.hidden) {
+        void startRecording();
+      }
+    })).then(owner.use).catch(() => {});
   }
 
   const outputFormat = () => videoOutput(container, codec);
@@ -285,6 +306,15 @@ export function initScreenRecordingTool({ overlay, isTauri, t, getLang, onLangCh
     text(find('region-size'), status.region ? `${status.region.width} × ${status.region.height}` : tr('noRegion'));
     find('start').disabled = !configuring || loading || !hasSource || !path || !validLimits;
     find('start').hidden = active || Boolean(countdownEnd);
+    if (isTauri && openScope && !active) {
+      const countdown = countdownEnd ? Math.max(1, Math.ceil((countdownEnd - Date.now()) / 1000)) : 0;
+      const canStart = !find('start').disabled && !overlay.inert;
+      const availability = `${canStart}:${countdown}`;
+      if (toolbarAvailability !== availability) {
+        toolbarAvailability = availability;
+        sendToolbar('toolbarAvailability', { canStart, countdown });
+      }
+    }
     pauseToggle.disabled = busy;
     showMessage(pauseToggle, paused ? 'resume' : status.phase === 'recording' ? 'pause' : '');
     find('stop').disabled = busy || saving;
@@ -967,6 +997,7 @@ export function initScreenRecordingTool({ overlay, isTauri, t, getLang, onLangCh
   function open() {
     if (openScope || scope.disposed) return;
     openScope = createLifecycleScope();
+    if (isTauri) openToolbar(openScope);
     recoveryActionError = '';
     overlay.classList.add('visible');
     overlay.inert = false;

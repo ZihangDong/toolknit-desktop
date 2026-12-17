@@ -29,6 +29,7 @@ const mic = document.getElementById('recordingToolbarMic');
 const system = document.getElementById('recordingToolbarSystem');
 const phase = document.getElementById('recordingToolbarPhase');
 const clock = document.getElementById('recordingToolbarTime');
+const start = document.getElementById('recordingToolbarStart');
 const pause = document.getElementById('recordingToolbarPause');
 const stop = document.getElementById('recordingToolbarStop');
 const mark = document.getElementById('recordingToolbarMark');
@@ -85,9 +86,30 @@ async function render(status) {
     currentPhase = '';
     cameraVisible = undefined;
   }
-  if (status.phase !== currentPhase) {
-    currentPhase = status.phase;
-    document.body.dataset.phase = status.phase;
+  const nextPhase = status.setup ? 'setup' : status.phase;
+  const changed = nextPhase !== currentPhase;
+  if (changed) {
+    currentPhase = nextPhase;
+    document.body.dataset.phase = nextPhase;
+    start.hidden = !status.setup;
+    hint.hidden = Boolean(status.setup);
+    document.getElementById('recordingToolbarTools').hidden = Boolean(status.setup);
+    document.getElementById('recordingToolbarControls').hidden = Boolean(status.setup);
+    if (status.setup) {
+      start.textContent = translate('start');
+      audio.hidden = true;
+      markers = markedAt = 0;
+      document.body.classList.remove('has-audio-warning', 'is-low-space', 'is-marked');
+      createIcons({ icons });
+    }
+  }
+  if (status.setup) {
+    start.disabled = !status.canStart;
+    clock.textContent = formatClock(status.countdown * 1000);
+    phase.textContent = phase.title = translate(status.countdown ? 'countdown' : status.canStart ? 'idle' : 'setup');
+    return;
+  }
+  if (changed) {
     label(pause, status.phase === 'paused' ? 'resume' : 'pause', status.phase === 'paused' ? 'play' : 'pause');
     label(stop, 'stop', 'square');
     label(mark, 'mark', 'bookmark');
@@ -158,6 +180,8 @@ scope.event(document.querySelector('.recording-toolbar-grip'), 'pointerdown', ev
   if (event.button === 0) void getCurrentWindow().startDragging().catch(() => {});
 });
 scope.event(pause, 'click', () => call('togglePause'));
+scope.event(start, 'click', () => call('start'));
+scope.event(document, 'visibilitychange', () => { if (!document.hidden) call('status'); });
 scope.event(stop, 'click', () => call('stop'));
 scope.event(mark, 'click', () => call('mark'));
 scope.event(clear, 'click', () => call('clearAnnotations'));

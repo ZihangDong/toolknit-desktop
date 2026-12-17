@@ -50,6 +50,11 @@ impl ExitGate {
 
 static EXIT_GATE: ExitGate = ExitGate::new();
 
+#[cfg(windows)]
+pub(super) fn exit_pending() -> bool {
+    !EXIT_GATE.is_idle()
+}
+
 pub(super) fn begin_exit(intent: ExitIntent) -> bool {
     EXIT_GATE.try_begin(intent)
 }
