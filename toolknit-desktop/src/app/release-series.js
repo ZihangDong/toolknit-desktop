@@ -11,6 +11,6 @@ export function releaseLabelKey(series) {
     ? 'newFeaturePlannedRelease' : 'newFeaturePreviousRelease';
 }
 
-export function seriesHeading(version, locale) {
-  return `V${version} ${locale.home[releaseLabelKey(version)]}`;
+export function seriesHeading(version, translate) {
+  return `V${version} ${translate(`home.${releaseLabelKey(version)}`)}`;
 }

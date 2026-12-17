@@ -1,5 +1,5 @@
 import { seriesHeading } from './app/release-series.js';
-import en from './locales/en.json' with { type: 'json' };
+import { t } from './i18n.js';
 
 export const HELP_CONTENT_EN = {
   'pdf-object-remove': { title: "PDF watermark / object removal", html: `<div class="help-doc"><h2>PDF watermark / object removal</h2><p>Analyze local PDF page content streams for separable text objects, image drawing invocations, separable text and images inside Forms, and independent stamp annotations. The list does not classify watermark semantics; ordinary body content may also appear. Inspect each object before marking it.</p><ol><li>Choose a PDF, page and object. Font-encoded text without a safe Unicode label uses an explicit fallback; inspect it using the blue changed-area bounds.</li><li>Inspection removes only the focused object for comparison and cannot be exported. Mark confirmed objects, or find exact matches in a page range. Instructions, resource identity and entry state must match. Identical words at another position, shared images with different transforms and differing contexts are not fuzzy matches.</li><li>Undo / redo applies to the removal list. Regenerate its preview after changes, then check body content across pages before export. Selections survive page changes. Blue bounds enclose actual pixel differences on the current page; they are not automatically detected watermarks.</li><li>Desktop output uses unique names under PDF_Objects with reveal support; browsers download the PDF. Task Center stores status and output paths, not document text or the object list. Cancellation and failed loads/saves retain usable state. Final native publication waits for completion.</li></ol><h3>Supported first-version content</h3><p>Text removal rewrites showing operators in a complete BT…ET text object while retaining font, spacing and leading state. A text object mixing body text and a watermark cannot be split by word. Image removal targets the selected Do invocation without deleting a shared image globally. Inline images with clear boundaries can use raw samples, a single Flate, ASCIIHex or ASCII85 filter, or either ASCII filter followed by Flate. Supported Forms may be nested up to four levels. Removal applies to each selected invocation. Explicitly isolated DeviceGray / DeviceRGB / DeviceCMYK / CalGray / CalRGB transparency groups support inner object edits while retaining group properties. Some non-isolated groups are editable per invocation. Other complex groups, optional content, structurally tagged Forms, text clipping and external ActualText semantics are skipped. Page and Form content streams support no filter, Flate, RunLength, LZW and up to four filter stages with ASCIIHex / ASCII85 wrappers and a final compression stage. Flate / LZW support bounded PNG / TIFF prediction. Forms without a resource dictionary inherit each caller resource context; edited clones receive explicit resources. Unsupported pages are retained while supported pages remain editable. Page count, rotation, crop boxes and unselected content are retained without rasterizing the PDF.</p><p>Limits: 24 MiB, 100 pages, 50,000 indirect objects, 1000 candidates; 8 MiB decoded content per page / 32 MiB total; 100,000 operators per page / 500,000 per document; four Form recursion levels; four million preview pixels; 120 seconds per worker request; 64 MiB output. Decrypt encrypted input first. Old resources, unreferenced streams or metadata may remain, so this is not confidential redaction. Use Repair watermark in scanned image to transfer the original PDF into the image editor: up to 20 pages, rasterized at 144 DPI, with manual clean-background sampling. Obscured text cannot be reconstructed automatically. Independent stamps with an explicit normal state and valid rollover / down appearances can be removed; exact matching includes those alternate identities. An exclusive closed popup can be removed with its stamp. Locked, hidden, replied-to or ambiguously linked stamps are retained. Text objects that mix body text with a watermark are treated as one object.</p></div>` },
@@ -201,9 +201,9 @@ export const HELP_CONTENT_EN = {
 
   'update': {
     title: 'Version Updates',
-    html: `<div class="help-doc">
+    get html() { return `<div class="help-doc">
       <h2>Version Updates</h2>
-      <h3>${seriesHeading('3.5', en)}</h3>
+      <h3>${seriesHeading('3.5', t)}</h3>
       <ul>
         <li><strong>Screen recording.</strong> Record a display, window, or custom area with optional system sound, microphone, and camera. Pause, preview, trim, and export recordings, revisit recording history, and recover interrupted captures.</li>
         <li><strong>Images to PDF.</strong> Drag a thumbnail or its handle to reorder pages after importing. Hold the pointer at the top or bottom edge to keep a long list scrolling. Export follows the list order.</li>
@@ -212,7 +212,7 @@ export const HELP_CONTENT_EN = {
         <li><strong>Interest, crypto, and everyday use.</strong> The Interest Calculator supports fractional terms, zero rates, paged schedules, and full CSV export. Crypto tools now have English translations. Startup, task progress, the update dialog, and auxiliary windows have also been improved.</li>
         <li><strong>Offline Windows setup.</strong> The installer runs entirely offline. If ToolKnit reports a missing WebView2 Runtime at launch, open the local <code>WebView2-Setup-Guide.txt</code> and follow the steps to install it manually.</li>
       </ul>
-      <h3>${seriesHeading('3.4', en)}</h3>
+      <h3>${seriesHeading('3.4', t)}</h3>
       <ul>
         <li><strong>AI PPT drafts and keys.</strong> Model requests can wait up to 180 seconds. Decks of 12 slides or more use concise outlines. API keys are masked during entry and when reopening settings.</li>
         <li><strong>Word, PDF, and OCR.</strong> Word to PDF supports ZIP batches, internal field refresh, watermarking, encryption, and task recovery. PDF to PPT exports each selected page as an image slide. OCR text editing supports background sampling, vertical text, and searchable PDF export.</li>
@@ -223,7 +223,7 @@ export const HELP_CONTENT_EN = {
       <p>Settings shows the installed desktop version. Check for updates manually or enable silent updates to download in the background and install on exit.</p>
       <ol class="help-steps"><li>Check GitHub Releases or the project release page for the new installer and release notes.</li><li>Close the main window, then choose Exit from the ToolKnit tray menu.</li><li>Run the new installer to perform an in-place upgrade.</li><li>Restart ToolKnit and verify the version in Settings.</li></ol>
       <div class="help-note"><p>Desktop settings, downloaded FFmpeg, and offline models are stored in local app data. Whether they remain depends on whether you choose to clear app data during uninstall.</p></div>
-    </div>`
+    </div>`; }
   },
 
   'pdf-merge': {

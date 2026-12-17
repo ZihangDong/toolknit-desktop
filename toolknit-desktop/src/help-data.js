@@ -1,7 +1,6 @@
-import { getLang } from './i18n.js';
+import { getLang, t } from './i18n.js';
 import { HELP_CONTENT_EN } from './help-data-en.js';
 import { seriesHeading } from './app/release-series.js';
-import zh from './locales/zh.json' with { type: 'json' };
 
 export const HELP_CONTENT = {
   'pdf-object-remove': { title: "PDF 水印 / 对象移除", html: `<div class="help-doc"><h2>PDF 水印 / 对象移除</h2><p>本机分析 PDF 页内容流，列出可独立移除的文字对象、图片绘制调用、Form 内可分离的文字与图片，以及独立图章注释。对象列表不自动判断哪个是水印；正文中的同类对象也可能被列出，请通过单项预览核对。</p><ol><li>选择 PDF、页码和对象。字体编码无法直接读成 Unicode 时显示“字体编码文字”，可用单项预览通过蓝框定位。</li><li>单项预览仅移除当前对象供对照，不能直接导出。将确认的对象加入移除列表；可设置页码范围查找指令、资源和进入状态完全一致的对象。同字不同位置、同图不同变换或不同上下文不会模糊匹配；未命中项需手选。</li><li>支持列表撤销 / 重做。列表变动后必须重新生成列表预览，确认各页正文后导出。切页保留选择，图上蓝框为当前页差异的外接范围，不是自动水印识别框。</li><li>桌面保存至 PDF_Objects 输出目录，重名另存并可定位；浏览器下载 PDF。任务中心仅保留状态和输出位置，不存正文或移除对象清单。取消、加载失败或保存失败保留已有可用状态，最终写入期间等待完成。</li></ol><h3>首版可处理的内容</h3><p>文字移除作用于完整 BT…ET 文字对象内的显示指令，保留字体、字距、行距等状态；一个文字对象若混合了正文与水印，不能只删其中一个词。图片仅移除选定 Do 调用，不全局删除共享图片资源。内联图像可使用原始样本、单一 Flate、ASCIIHex 或 ASCII85 过滤器，或其中一种后接 Flate。可解析的 Form 可嵌套至四层，移除只作用于选中的调用。显式隔离的 DeviceGray / DeviceRGB / DeviceCMYK / CalGray / CalRGB 透明组支持内部对象编辑，保留组属性。部分非隔离组也可按调用编辑；其他复杂组、可选内容、带语义结构的 Form、文字裁剪和外部 ActualText 会跳过。页面和 Form 内容流支持未压缩、Flate、RunLength、LZW，以及最多四段、以 ASCIIHex / ASCII85 包装开头的过滤器链，压缩过滤器只能放在最后。Flate / LZW 支持受限 PNG / TIFF 预测。省略资源字典的 Form 按调用继承资源，改写时建立独立资源字典。跳过页原样保留，其他支持页仍可处理。保留页数、旋转、裁切框和未选中内容，不将 PDF 栅格化。</p><p>输入最多 24 MiB、100 页、50000 个间接对象、1000 个候选；每页内容解码 8 MiB、累计 32 MiB，每页最多 10 万条指令 / 文档 50 万条，Form 最多递归 4 层。预览最多 400 万像素，处理线程每次请求 120 秒，输出最多 64 MiB。加密文件先解密。旧资源、未引用旧流或元数据可能保留，本工具不用于保密脱敏；合并进扫描图的水印可点击“修复扫描图中的水印”交给图片改字工具，最多 20 页，按 144 DPI 栅格化后另存；手动选择干净背景取样区，不保证恢复被遮挡的文字。可移除有明确正常外观状态的独立图章，也支持有效的悬停 / 按下外观，并将其身份纳入精确匹配。独占关闭弹窗可随图章移除；锁定、隐藏、带回复或不明确关联的图章保留。混合在同一文字对象中的正文和水印仍需作为一个对象处理。</p></div>` },
@@ -225,10 +224,10 @@ export const HELP_CONTENT = {
 
   'update': {
     title: '版本更新',
-    html: `<div class="help-doc">
+    get html() { return `<div class="help-doc">
       <h2>版本与更新</h2>
       <p>设置页显示当前安装的桌面端版本。可手动检查更新，也可开启静默更新，在后台下载并于退出时安装。</p>
-      <h3>${seriesHeading('3.5', zh)}</h3>
+      <h3>${seriesHeading('3.5', t)}</h3>
       <ul>
         <li><strong>屏幕录制。</strong>录制显示器、窗口或自选区域，按需收录系统声音、麦克风和摄像头。支持暂停、录后预览、裁剪、导出、历史和异常中断恢复。</li>
         <li><strong>图像转 PDF。</strong>导入后可直接拖动缩略图或排序把手换位。指针停在长列表上下边缘时会连续滚动，导出遵循列表顺序。</li>
@@ -237,7 +236,7 @@ export const HELP_CONTENT = {
         <li><strong>计息、加密与日常体验。</strong>计息支持小数期限、零利率、分页明细和完整 CSV 导出。加密工具补齐英文。优化启动、任务进度刷新、更新弹窗和辅助窗口。</li>
         <li><strong>Windows 离线安装。</strong>安装程序可全程离线运行。启动时如提示缺少 WebView2，请打开本地 <code>WebView2-Setup-Guide.txt</code> 并按指南手动安装运行时。</li>
       </ul>
-      <h3>${seriesHeading('3.4', zh)}</h3>
+      <h3>${seriesHeading('3.4', t)}</h3>
       <ul>
         <li><strong>AI PPT 草稿与密钥。</strong>模型等待时限延长至 180 秒，12 页及以上使用精简大纲。AI 密钥输入和回显均使用掩码。</li>
         <li><strong>Word、PDF 和 OCR。</strong>Word 转 PDF 支持 ZIP 批量导入、内部域刷新、水印、加密和任务恢复。PDF 转 PPT 按页导出图片型幻灯片。OCR 改字支持背景取样、竖排及可搜索 PDF。</li>
@@ -252,7 +251,7 @@ export const HELP_CONTENT = {
         <li>重新启动后，在设置页确认版本号</li>
       </ol>
       <div class="help-note"><p>桌面端设置、已下载的 FFmpeg 与离线模型位于本机应用数据目录；是否保留它们取决于卸载时是否选择清除应用数据。</p></div>
-    </div>`
+    </div>`; }
   },
 
   'pdf-merge': {
