@@ -315,6 +315,16 @@ try {
       const sum = column => [2, 3, 4].reduce((total, row) => total + Number(sheet.getCell(row, column).value), 0);
       assert.equal(sum(2), 254, `${name} Qty column sum`);
       assert.equal(sum(3), 1201208, `${name} Amount column sum`);
+      for (const y of [405, 361, 360, 350]) {
+        const invoice = `${name}-invoice-${y}`;
+        await recognize(invoice, { rightAlignedTable: true, headerAlign, drawTableLines, pageHeight: 460, fontSize: 12,
+          items: [['Invoice 42', 45, y], ['2026-12-01', 420, y]] });
+        const book = await assertWorkbook(invoice, [['Invoice 42', '', '2026-12-01'], ...rightAlignedRows]);
+        for (const [label, total] of [['Qty', 254], ['Amount', 1201208]]) {
+          const column = book.getRow(2).values.indexOf(label);
+          assert.equal([3, 4, 5].reduce((n, row) => n + book.getCell(row, column).value, 0), total, invoice);
+        }
+      }
     }
   }
 

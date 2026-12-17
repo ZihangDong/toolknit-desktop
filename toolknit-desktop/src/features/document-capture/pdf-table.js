@@ -115,17 +115,31 @@ function areNeighboringRows(upper, lower) {
   return upper.y - lower.y <= 5 * Math.max(upper.height, lower.height);
 }
 
-// Detached invoice metadata and page numbers remain in the output, but
-// their positions should not determine the columns of the detail rows.
+// Invoice metadata may be as close to the headings as the detail rows.
+// Try the first candidate against the detail rows. If it conflicts with
+// their columns, retry at the first complete row with repeated support.
 function headingLayout(rows, dividers) {
-  const start = rows.findIndex((row, i) => row.cells.length > 1 && rows[i + 1] && areNeighboringRows(row, rows[i + 1]));
+  let end = rows.length;
+  while (end > 1 && rows[end - 1].cells.some(isPageNumber)
+    && (rows[end - 1].cells.length === 1 || !areNeighboringRows(rows[end - 2], rows[end - 1]))) end--;
+  const start = rows.findIndex((row, i) => i + 1 < end && row.cells.length > 1 && areNeighboringRows(row, rows[i + 1]));
   if (start < 0) return null;
+  const layout = matchHeading(rows, dividers, start, end);
+  if (layout) return layout;
+  const remaining = rows.slice(start + 1, end);
+  const width = Math.max(...remaining.map(row => row.cells.length));
+  if (width > MAX_COLUMNS) throw new Error('capture:grid-size');
+  const complete = remaining.filter(row => row.cells.length === width);
+  if (width < 2 || complete.length < 3) return null;
+  const candidate = rows.indexOf(complete[0], start + 1);
+  if (!areNeighboringRows(rows[candidate], rows[candidate + 1])) return null;
+  return matchHeading(rows, dividers, candidate, end);
+}
+
+function matchHeading(rows, dividers, start, end) {
   const heading = rows[start];
   const first = rows[start + 1];
   const headers = heading.cells;
-  let end = rows.length;
-  while (end > start + 1 && rows[end - 1].cells.some(isPageNumber)
-    && (rows[end - 1].cells.length === 1 || !areNeighboringRows(rows[end - 2], rows[end - 1]))) end--;
   const body = rows.slice(start + 1, end);
   // Subtotals can align with a label instead of the numbers below it.
   // Prefer repeated complete rows, then map the partial rows to both edges.
