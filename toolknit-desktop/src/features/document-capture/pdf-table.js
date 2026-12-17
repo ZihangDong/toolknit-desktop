@@ -115,9 +115,27 @@ function areNeighboringRows(upper, lower) {
   return upper.y - lower.y <= 5 * Math.max(upper.height, lower.height);
 }
 
+function supportsSingleDetail(heading, detail, dividers) {
+  const headers = heading.cells;
+  const values = detail.cells;
+  // A ruled table can include empty columns. Leave the decision about
+  // individual separators to matchHeading, even when the text is numeric.
+  const lines = dividers.filter(([, bottom, top]) => bottom <= detail.y && top >= heading.y);
+  if (lines.length) {
+    const left = Math.min(headers[0].x, values[0].x);
+    const right = Math.max(...[headers.at(-1), values.at(-1)].map(cell => cell.x + cell.width));
+    if (lines.some(([x]) => x <= left) && lines.some(([x]) => x >= right)
+      && lines.some(([x]) => x > left && x < right)) return true;
+  }
+  // Without a grid or repeated data, require a shared first-column anchor
+  // and numeric detail fields in the same order as the labels.
+  return Math.abs(headers[0].x - values[0].x) <= COLUMN_ALIGNMENT
+    && headers.slice(1).every((label, index) => /\p{Letter}/u.test(label.text)
+      && /^[+-]?(?:\d{1,3}(?:,\d{3})+|\d+)(?:\.\d+)?$/.test(values[index + 1].text));
+}
+
 // Invoice metadata may be as close to the headings as the detail rows.
-// Try the first candidate against the detail rows. If it conflicts with
-// their columns, retry at the first complete row with repeated support.
+// Retry a conflicting first candidate only when the rest supports a table.
 function headingLayout(rows, dividers) {
   let end = rows.length;
   while (end > 1 && rows[end - 1].cells.some(isPageNumber)
@@ -130,7 +148,9 @@ function headingLayout(rows, dividers) {
   const width = Math.max(...remaining.map(row => row.cells.length));
   if (width > MAX_COLUMNS) throw new Error('capture:grid-size');
   const complete = remaining.filter(row => row.cells.length === width);
-  if (width < 2 || complete.length < 3) return null;
+  if (width < 2 || complete.length < 2) return null;
+  if (complete.length === 2 && (remaining.length !== 2
+    || !supportsSingleDetail(complete[0], complete[1], dividers))) return null;
   const candidate = rows.indexOf(complete[0], start + 1);
   if (!areNeighboringRows(rows[candidate], rows[candidate + 1])) return null;
   return matchHeading(rows, dividers, candidate, end);

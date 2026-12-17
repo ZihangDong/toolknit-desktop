@@ -85,6 +85,19 @@ const separated = planPdfTableSections(mixedAlignment, { convertToViewportPoint:
 assert.deepEqual(separated.readNative()[0].table.values.slice(0, 2), [
   ['Item', 'Qty', '', 'Amount'], ['Books', '', '2', '8']
 ], 'a vertical ruling separates a sparse heading from an independent data column');
+const shortInvoice = [item('Invoice 42', 40, 210), item('2026-12-01', 420, 210, 62), ...mixedAlignment.slice(0, 6)];
+assert.deepEqual(extractPdfTextTable(shortInvoice).values, [
+  ['Invoice 42', '', '2026-12-01'], rightAlignedRows[0], rightAlignedRows[1]
+]);
+const shortSparse = planPdfTableSections(shortInvoice, { convertToViewportPoint: (x, y) => [x, y] },
+  [], [], [30, 185, 250, 325, 530].map(x => [x, 110, x, 180]));
+assert.deepEqual(shortSparse.readNative()[0].table.values, [
+  ['Invoice 42', '', '', '2026-12-01'], ['Item', 'Qty', '', 'Amount'], ['Books', '', '2', '8']
+], 'a short invoice must not merge a heading across a divider');
+const unanchored = shortInvoice.map(cell => cell.str === 'Books' ? item('Books', 95, 130) : cell);
+assert.ok(extractPdfTextTable(unanchored).values[0].length > 3, 'a single unanchored row is not evidence of a table');
+const nonNumeric = shortInvoice.map(cell => cell.str === '8' ? item('Ref8', 475, 130, 25) : cell);
+assert.ok(extractPdfTextTable(nonNumeric).values[0].length > 3, 'a reference containing digits is not an amount');
 const rotatedItems = mixedAlignment.map(({ transform: [, , , , x, y], ...cell }) =>
   ({ ...cell, transform: [0, 12, -12, 0, 200 - y, x] }));
 const rotatedGrid = planPdfTableSections(rotatedItems, { convertToViewportPoint: (x, y) => [y, x] },

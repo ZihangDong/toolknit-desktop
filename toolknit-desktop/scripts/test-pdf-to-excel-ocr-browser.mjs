@@ -124,10 +124,11 @@ async function writePdf(name, {
       return [text, x, 300 - index * 40];
     }))].filter(([text]) => text);
     if (drawTableLines) {
+      const bottom = 325 - rows.length * 40;
       for (const x of gridLines) {
-        page.drawLine({ start: { x, y: 165 }, end: { x, y: 325 }, thickness: 0.5 });
+        page.drawLine({ start: { x, y: bottom }, end: { x, y: 325 }, thickness: 0.5 });
       }
-      for (const y of [165, 205, 245, 285, 325]) {
+      for (let y = bottom; y <= 325; y += 40) {
         page.drawLine({ start: { x: 30, y }, end: { x: 530, y }, thickness: 0.5 });
       }
     }
@@ -307,6 +308,21 @@ try {
     ['Item', 'Qty', 'Amount'], ['Books', 2, 8],
     ['Tables', 12, 1200], ['Desks', 240, 1200000]
   ];
+  for (const count of [1, 2]) {
+    const tableRows = rightAlignedRows.slice(0, count + 1);
+    for (const drawTableLines of [false, true]) {
+      for (const y of [361, 360, 350]) {
+        const name = `short-invoice-${count}-${drawTableLines ? 'grid' : 'plain'}-${y}`;
+        await recognize(name, { rightAlignedTable: true, headerAlign: 'center', drawTableLines,
+          tableRows, pageHeight: 460, fontSize: 12, items: [['Invoice 42', 45, y], ['2026-12-01', 420, y]] });
+        const book = await assertWorkbook(name, [['Invoice 42', '', '2026-12-01'], ...tableRows]);
+        for (const [label, total] of [['Qty', count === 1 ? 2 : 14], ['Amount', count === 1 ? 8 : 1208]]) {
+          const column = book.getRow(2).values.indexOf(label);
+          assert.equal(tableRows.slice(1).reduce((sum, _, i) => sum + book.getCell(i + 3, column).value, 0), total, name);
+        }
+      }
+    }
+  }
   for (const headerAlign of ['right', 'left', 'center']) {
     for (const drawTableLines of [false, true]) {
       const name = `native-right-aligned-table-${headerAlign}-header${drawTableLines ? '-with-grid' : ''}`;
