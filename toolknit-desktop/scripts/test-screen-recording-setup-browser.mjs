@@ -114,6 +114,7 @@ async function fixture(lang) {
           acknowledgeInterruption: null,
           defaultVideoPath: 'C:/Videos/default.mp4', diskSpace: { low: false },
           previewSource: { jpeg: '', width: 1920, height: 1080 },
+          previewSaved: { path: qa.status.path, markers: [] },
           start: { phase: 'recording', elapsedMs: 0 }, pickRegion: qa.status,
           recover: { path: fields.path ?? 'C:/Videos/recovered.mp4', partial: false },
           retrySave: { phase: 'saved', path: fields.path, elapsedMs: 1000 },
@@ -146,6 +147,42 @@ const reopen = page => page.evaluate(() => { qa.tool.close(); qa.tool.open(); })
 const settled = page => page.waitForFunction(() => !q('choose').disabled);
 
 const cases = [
+  ['only a newly saved recording opens preview and trim, once per recording', async page => {
+    const panel = page.locator('[data-rec-review-panel]');
+    const previews = () => page.evaluate(() => qa.calls.filter(c => c.action === 'previewSaved').length);
+    await page.evaluate(() => { qa.status = { phase: 'saved', path: 'C:/Videos/old.mp4', elapsedMs: 1500 }; });
+    await page.locator('[data-rec-saved-path]').waitFor();
+    assert.equal(await previews(), 0);
+    for (const name of ['one', 'two']) {
+      await page.evaluate(() => { qa.status = { phase: 'recording', elapsedMs: 500 }; });
+      await page.locator('[data-rec-pause-toggle]').waitFor();
+      await page.evaluate(name => { qa.status = { phase: 'saved', path: 'C:/Videos/' + name + '.mp4', elapsedMs: 2000 }; }, name);
+      await panel.waitFor();
+      assert.equal(await previews(), 1);
+      assert.equal(await page.evaluate(() => document.activeElement === q('review-close')), true);
+      assert.equal(await page.evaluate(() => {
+        const bounds = q('review-panel').getBoundingClientRect();
+        return bounds.top >= 0 && q('trim-start').getBoundingClientRect().bottom <= innerHeight;
+      }), true, 'the preview and trim controls are in view');
+      await page.locator('[data-rec-review-close]').click();
+      await page.evaluate(() => { qa.calls.length = 0; });
+      await page.waitForFunction(() => qa.calls.some(c => c.action === 'status'));
+      assert.equal(await previews(), 0);
+      assert.equal(await panel.isHidden(), true);
+    }
+    await reopen(page);
+    await ready(page);
+    assert.equal(await previews(), 0);
+    assert.equal(await panel.isHidden(), true);
+  }],
+  ['an unsuccessful recording leaves the settings and recovery actions in view', async page => {
+    await page.evaluate(() => { qa.status = { phase: 'recording', elapsedMs: 200 }; });
+    await page.locator('[data-rec-pause-toggle]').waitFor();
+    await page.evaluate(() => { qa.status = { phase: 'failed', error: 'captureFailed', elapsedMs: 200 }; });
+    await page.locator('[data-rec-message]').waitFor();
+    assert.equal(await page.locator('[data-rec-review-panel]').isHidden(), true);
+    assert.equal(await page.evaluate(() => qa.calls.some(c => c.action === 'previewSaved')), false);
+  }],
   ['toolbar follows the setup session and uses the configured preflight and countdown', async page => {
     await page.waitForFunction(() => qa.toolbarStart && qa.calls.some(c => c.action === 'toolbarAvailability' && c.canStart));
     assert.equal(await page.evaluate(() => qa.calls.some(c => c.action === 'start')), false);
@@ -210,8 +247,12 @@ const cases = [
     await page.evaluate(() => {
       qa.status = { phase: 'saved', path: 'C:/Videos/recording.partial.mp4', elapsedMs: 1000, error: 'savedTemporary' };
     });
+    await page.locator('[data-rec-retry-save]').waitFor();
+    assert.equal(await page.locator('[data-rec-review-panel]').isHidden(), true);
     await page.locator('[data-rec-retry-save]').click();
     await page.waitForFunction(() => qa.calls.some(call => call.action === 'retrySave'));
+    await page.locator('[data-rec-review-panel]').waitFor();
+    await page.locator('[data-rec-review-close]').click();
     const recovery = page.locator('[data-recovery-save-as]');
     await recovery.click();
     await page.waitForFunction(() => qa.calls.some(call => call.action === 'recover'));

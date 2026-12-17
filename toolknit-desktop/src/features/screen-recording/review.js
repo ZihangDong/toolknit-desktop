@@ -206,10 +206,10 @@ export function createRecordingReview({ find, call, scope, tr, clock, openLazyTo
     media.load();
     panel.hidden = false;
     find('review-close').focus({ preventScroll: true });
-    panel.scrollIntoView({ block: 'nearest' });
     announce('loading');
     render();
     renderMarkers();
+    panel.scrollIntoView({ block: 'start', behavior: 'instant' });
     try {
       const details = await call(id == null ? 'previewSaved' : 'previewHistory', id == null ? {} : { id });
       const { convertFileSrc } = await tauriCorePromise;

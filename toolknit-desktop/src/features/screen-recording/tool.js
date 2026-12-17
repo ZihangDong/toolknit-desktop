@@ -54,6 +54,7 @@ export function initScreenRecordingTool({ overlay, isTauri, t, getLang, onLangCh
   let busy = false;
   let openScope = null;
   let polling = false;
+  let followingRecording = false;
   let revision = 0;
   let countdownEnd = 0;
   let countdownTimer = 0;
@@ -160,7 +161,10 @@ export function initScreenRecordingTool({ overlay, isTauri, t, getLang, onLangCh
   }) : null;
   find('history').hidden = !history;
 
-  function updateStatus(current) {
+  function updateStatus(current, action) {
+    // The first poll can return an old saved file when the page reopens.
+    const completedHere = followingRecording || action === 'start' || action === 'startProfile' || action === 'retrySave';
+    followingRecording = activePhases.has(current.phase);
     const justSaved = current.phase === 'saved' && (status.phase !== 'saved' || current.path !== status.path);
     const justFailed = current.phase === 'failed' && status.phase !== 'failed';
     const previousOperation = status.operationId;
@@ -183,6 +187,15 @@ export function initScreenRecordingTool({ overlay, isTauri, t, getLang, onLangCh
         void refreshDefaultPath();
         void history?.load();
         void loadRecoveries();
+        if (completedHere && current.path && current.error !== 'savedTemporary') {
+          const owner = openScope;
+          // Let the status render finish before positioning the review panel.
+          queueMicrotask(() => {
+            if (isCurrent(owner) && status === current && !overlay.inert) {
+              void review.open(null, find('review'));
+            }
+          });
+        }
       }
     }
     if (justFailed && openScope) {
@@ -662,7 +675,7 @@ export function initScreenRecordingTool({ overlay, isTauri, t, getLang, onLangCh
     render();
     try {
       const current = await call(action, fields);
-      if (isCurrent(owner)) updateStatus(current);
+      if (isCurrent(owner)) updateStatus(current, action);
     } catch (error) {
       if (isCurrent(owner)) {
         if (validCaptureOperation(fields?.operationId)) diagnosticId = fields.operationId;
@@ -748,7 +761,7 @@ export function initScreenRecordingTool({ overlay, isTauri, t, getLang, onLangCh
       if (!destination || !isCurrent(owner)) return;
       actionError = '';
       const current = await call('retrySave', { path: destination });
-      if (isCurrent(owner)) updateStatus(current);
+      if (isCurrent(owner)) updateStatus(current, 'retrySave');
     } catch (error) {
       if (isCurrent(owner)) {
         diagnosticId = operationId;
@@ -1032,6 +1045,7 @@ export function initScreenRecordingTool({ overlay, isTauri, t, getLang, onLangCh
   function close() {
     openScope?.dispose();
     openScope = null;
+    followingRecording = false;
     loading = polling = metering = false;
     levels = [];
     history?.close();

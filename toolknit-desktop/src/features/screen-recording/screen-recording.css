@@ -553,8 +553,7 @@
 .screen-recording-review video {
   display: block;
   width: 100%;
-  max-height: 54vh;
-  min-height: 144px;
+  height: clamp(144px, 100vh - 284px, 54vh);
   background: #171717;
   border-radius: 6px;
 }
