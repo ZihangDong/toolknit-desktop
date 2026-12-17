@@ -130,6 +130,28 @@ try {
   assert.equal(await page.locator('#copyDesktopDiagnostics').isHidden(), true);
   const idFilter = page.locator('#desktopDiagnosticId');
   const lookup = page.locator('#desktopDiagnosticLookup button');
+  for (const [lang, theme, width] of [['zh', 'light', 1100], ['en', 'dark', 1440], ['en', 'light', 720], ['zh', 'dark', 720]]) {
+    await page.setViewportSize({ width, height: 900 });
+    await page.evaluate(({ lang, theme }) => window.__setMode(lang, theme), { lang, theme });
+    await page.evaluate(() => document.fonts.ready);
+    const update = await page.locator('.settings-v2-update-card').boundingBox();
+    const developer = await card.boundingBox();
+    if (width === 720) {
+      assert.ok(developer.y >= update.y + update.height, 'narrow window stacks the panels');
+    } else {
+      assert.equal(update.y, developer.y);
+      assert.equal(update.height, developer.height);
+      assert.ok(developer.x >= update.x + update.width, 'wide window pairs the panels');
+    }
+    assert.equal(await idFilter.getAttribute('aria-label'), translations[lang].filterId);
+    const field = await idFilter.boundingBox();
+    const action = await lookup.boundingBox();
+    assert.ok(Math.abs(field.y + field.height / 2 - action.y - action.height / 2) < 1);
+    await assertNoOverflow();
+  }
+  await page.setViewportSize({ width: 1440, height: 1000 });
+  await page.evaluate(() => window.__setMode('zh', 'light'));
+  checks.push({ scenario: 'responsive-updates-and-diagnostics' });
   const dialog = page.locator('dialog.capture-report');
   const operationId = 'op-' + 'de'.repeat(16);
   await page.evaluate(id => { window.__operations = { [id]: {

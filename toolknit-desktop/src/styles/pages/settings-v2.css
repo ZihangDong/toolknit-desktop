@@ -422,9 +422,87 @@ html:root[data-theme] .settings-overlay.v2-settings .settings-v2-path {
 html:root[data-theme] .settings-overlay.v2-settings .settings-v2-storage-card .settings-v2-path { flex-basis: 100%; }
 html:root[data-theme] .settings-overlay.v2-settings .settings-v2-card .settings-v2-hint { margin-top: 8px; }
 
-.settings-developer-actions {
+.settings-support-panels {
+  grid-column: 1 / -1;
+  display: grid;
+  --panel-min: 352px;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, var(--panel-min)), 1fr));
+  gap: 12px;
+  min-width: 0;
+}
+
+.settings-support-panels:lang(en) { --panel-min: 420px; }
+
+/* Keep the full width for diagnostic reports and extra download actions. */
+.settings-support-panels:has(:is(#desktopDiagnosticResults, .settings-v2-update-open):not([hidden])) {
+  grid-template-columns: minmax(0, 1fr);
+}
+
+html:root[data-theme] .settings-overlay.v2-settings .settings-support-panels .settings-v2-head {
+  margin-bottom: 6px;
+}
+
+.settings-support-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px 12px;
+  min-height: 56px;
+  padding-block: 9px;
+  box-sizing: border-box;
+}
+
+.settings-support-row ~ .settings-support-row {
+  border-top: 1px solid var(--line);
+}
+
+.settings-support-label {
+  display: flex;
+  align-items: baseline;
   flex-wrap: wrap;
-  margin-top: 12px;
+  gap: 2px 10px;
+}
+
+.settings-support-row strong,
+.settings-support-row #versionUpdateStatus {
+  font-size: 15px;
+  font-weight: 500;
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+}
+
+.settings-support-label span {
+  color: var(--muted);
+  font-size: 13px;
+}
+
+.settings-update-actions,
+.settings-developer-actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-start;
+  gap: 8px;
+}
+
+.settings-update-actions:has(button:not([hidden])) { padding-bottom: 12px; }
+.settings-update-actions .settings-v2-update-open { margin-top: 0; }
+
+html:root[data-theme] .settings-overlay.v2-settings .settings-support-panels .settings-v2-btn {
+  min-height: 36px;
+  padding: 6px 13px;
+  font-size: 14px;
+  flex: none;
+}
+
+html:root[data-theme] .settings-overlay.v2-settings .settings-developer-actions .settings-v2-btn {
+  flex: 1 0 auto;
+  padding-inline: 9px;
+}
+
+.settings-support-panels .settings-developer-filters {
+  align-items: center;
+  margin-top: 0;
+  gap: 8px;
 }
 
 .settings-developer-results {
@@ -449,8 +527,14 @@ html:root[data-theme] .settings-overlay.v2-settings .settings-v2-card .settings-
   min-width: 0;
 }
 
-.settings-developer-id { flex: 1 1 180px; }
-.settings-developer-id input { width: 100%; min-width: 0; box-sizing: border-box; }
+.settings-developer-filters .settings-developer-id {
+  flex: 1 1 140px;
+  min-width: 0;
+  padding-inline: 14px;
+  box-sizing: border-box;
+  background: var(--tk-page-bg);
+  font-size: 14px;
+}
 
 .settings-developer-filters :is(input, select) {
   min-height: 36px;
