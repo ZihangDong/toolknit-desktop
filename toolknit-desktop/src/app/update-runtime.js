@@ -91,6 +91,7 @@ export function createUpdateRuntime({
   const runCheck = async ({ force = true, showUpdate = true } = {}) => {
     if (running) return null;
     running = true;
+    availableRelease = null;
     if (checkButton) checkButton.disabled = true;
     setState('checking');
     try {

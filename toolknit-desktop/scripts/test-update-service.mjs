@@ -124,6 +124,30 @@ assert.equal(dialogs[0].currentVersion, '3.1.0');
 assert.equal(button.disabled, false);
 await runtime.openReleasePage();
 assert.deepEqual(opened, [UPDATE_DOWNLOAD_PAGE]);
+// A previously offered tag is invalid as soon as another check starts.
+let failNext = false;
+const staleDialogs = [];
+const retry = createUpdateRuntime({
+  fallbackVersion: '3.1.0', compareVersions,
+  updateService: { async check() {
+    if (failNext) throw new Error('offline');
+    return { release: { version: '3.10.0' } };
+  } },
+  getDialogController: () => ({ open: value => staleDialogs.push(value) })
+});
+await retry.runCheck();
+failNext = true;
+const failedCheck = retry.runCheck({ showUpdate: false });
+retry.openAvailableUpdate();
+await failedCheck;
+retry.openAvailableUpdate();
+assert.equal(retry.getState().kind, 'error');
+assert.deepEqual(staleDialogs, [], 'checking and failed states must reject stale updates');
+failNext = false;
+await retry.runCheck();
+retry.openAvailableUpdate();
+assert.equal(staleDialogs.length, 1, 'a successful retry can be opened');
+
 const silent = createUpdateRuntime({ fallbackVersion: '3.1.0', updateService: bothFail, compareVersions,
   notify: message => notices.push(message) });
 assert.equal(await silent.runCheck({ showUpdate: false }), null);
