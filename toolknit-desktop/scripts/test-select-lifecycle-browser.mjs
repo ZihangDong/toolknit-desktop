@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { createRequire } from 'node:module';
-import { readFile, mkdir, writeFile } from 'node:fs/promises';
+import { readFile, mkdir, mkdtemp, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { createServer } from 'vite';
 
@@ -9,8 +9,8 @@ const server = process.env.TOOLKNIT_TEST_URL ? null : await createServer({ confi
   optimizeDeps: { noDiscovery: true, entries: [] }, server: { host: '127.0.0.1', port: 0, hmr: false, watch: null } });
 if (server) await server.listen();
 const url = process.env.TOOLKNIT_TEST_URL || server.resolvedUrls.local[0];
-const output = path.resolve('tmp/theme-audit-v32/select-lifecycle');
-await mkdir(output, { recursive: true });
+await mkdir('tmp/test-runs', { recursive: true });
+const output = await mkdtemp(path.resolve('tmp/test-runs/select-lifecycle-'));
 const css = await readFile('src/styles/components/tool-custom-select.css', 'utf8');
 let browser;
 const report = { rounds: [], errors: [] };
@@ -55,6 +55,8 @@ try {
     await page.evaluate(theme => { document.documentElement.dataset.theme = theme; }, theme);
     for (const width of [600, 420, 320]) {
       await page.setViewportSize({ width, height: 480 });
+      // Let the viewport resize event finish before opening a menu that closes on resize.
+      await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
       for (let iteration = 0; iteration < 8; iteration++) {
         await page.evaluate(() => { const select = document.getElementById('sample'); select.value = 'a'; window.selectFixture.mount(); });
         assert.equal(await page.locator('.tool-custom-select').count(), 1);
@@ -62,7 +64,15 @@ try {
         await page.locator('#before').focus();
         await page.keyboard.press('Tab');
         assert.equal(await page.locator('.tool-custom-select-trigger').evaluate(n => n === document.activeElement), true);
+        if (iteration === 0) {
+          await page.evaluate(() => {
+            document.getElementById('sample').value = 'c';
+            window.selectFixture.refresh();
+          });
+        }
         await page.keyboard.press('ArrowDown');
+        assert.equal(await page.locator('[data-tool-select-value="a"]').evaluate(n => n === document.activeElement), true,
+          'opening a disabled selection focuses the first enabled option');
         await page.keyboard.press('End');
         assert.equal(await page.locator('[data-tool-select-value="b"]').evaluate(n => n === document.activeElement), true, 'disabled choices are skipped');
         await page.keyboard.press('Enter');
