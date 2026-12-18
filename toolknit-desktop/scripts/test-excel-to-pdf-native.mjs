@@ -48,7 +48,9 @@ try {
       input = path.join(directory, path.parse(fixture).name + '.' + extension);
     }
     const originalHash = sha256(await readFile(input));
-    const output = path.join(root, 'output-' + format);
+    // A deep destination must not push LibreOffice's private profile past Windows path limits.
+    const output = path.join(root, format === 'xlsx' ? 'long destination '.repeat(3) + 'reports' : '', 'output-' + format);
+    await mkdir(output, { recursive: true });
     const started = Date.now();
     await run('cargo', ['test', '--manifest-path', 'src-tauri/Cargo.toml', 'excel_real_runtime_qa', '--lib', '--', '--ignored', '--nocapture'], {
       windowsHide: true, timeout: 600000, maxBuffer: 4 * 1024 * 1024,

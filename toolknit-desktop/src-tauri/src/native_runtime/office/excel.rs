@@ -221,11 +221,22 @@ fn unique_excel_render_output_dir(
     Err("excel-render:output-path".to_string())
 }
 
-fn create_excel_render_temp_dir(parent: &std::path::Path) -> Result<std::path::PathBuf, String> {
+struct ExcelWork(std::path::PathBuf);
+
+impl Drop for ExcelWork {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_dir_all(&self.0);
+    }
+}
+
+fn create_excel_render_temp_dir(
+    parent: &std::path::Path,
+    prefix: &str,
+) -> Result<std::path::PathBuf, String> {
     for _ in 0..10_000 {
         let counter = EXCEL_RENDER_TEMP_ID.fetch_add(1, Ordering::SeqCst);
         let candidate = parent.join(format!(
-            ".toolknit-excel-render-{}-{}",
+            "{prefix}-{}-{}",
             std::process::id(),
             counter
         ));
@@ -570,7 +581,7 @@ where
     let output_parent = validate_image_output_dir(&output_dir)
         .map_err(|_| "excel-render:output-path".to_string())?;
     let final_dir = unique_excel_render_output_dir(&output_parent, &inputs)?;
-    let temp_dir = create_excel_render_temp_dir(&output_parent)?;
+    let temp_dir = create_excel_render_temp_dir(&output_parent, ".toolknit-excel-render")?;
     let total = inputs.len();
     let mut outputs = Vec::new();
     let mut errors = Vec::new();
@@ -591,10 +602,11 @@ where
         });
         let (output_file, temporary_output_path) =
             unique_excel_output_file(&temp_dir, &input.name, &mut used_names)?;
-        // Keep LibreOffice's profile outside the publish directory. Windows
-        // may retain short-lived handles to profile files after soffice exits,
-        // which must not prevent the completed PDFs from being published.
-        let work_dir = create_excel_render_temp_dir(&output_parent)?;
+        // LibreOffice creates deeply nested profile files before opening its UNO pipe.
+        // Keep these independent of the destination path. Only the PDF staging directory
+        // needs to be on the destination volume for atomic publication.
+        let work = ExcelWork(create_excel_render_temp_dir(&std::env::temp_dir(), "tkxl")?);
+        let work_dir = &work.0;
         progress(ExcelToPdfProgress {
             file_name: input.name.clone(),
             current: index + 1,
@@ -609,7 +621,7 @@ where
                 input,
                 &temporary_output_path,
                 &options,
-                &work_dir,
+                work_dir,
             )
             .await
         } else {
@@ -618,7 +630,7 @@ where
                 input,
                 &temporary_output_path,
                 &options,
-                &work_dir,
+                work_dir,
             )
             .await
         };
@@ -638,7 +650,7 @@ where
                     input,
                     &temporary_output_path,
                     &options,
-                    &work_dir,
+                    work_dir,
                 )
                 .await
                 {
@@ -688,13 +700,12 @@ where
                 }
             }
             Err(error) if error == "excel-render:cancelled" => {
-                let _ = std::fs::remove_dir_all(&work_dir);
                 let _ = std::fs::remove_dir_all(&temp_dir);
                 return Err(error);
             }
             Err(error) => errors.push(format!("{}: {}", input.name, error)),
         }
-        let _ = std::fs::remove_dir_all(&work_dir);
+        drop(work);
         progress(ExcelToPdfProgress {
             file_name: input.name.clone(),
             current: index + 1,
