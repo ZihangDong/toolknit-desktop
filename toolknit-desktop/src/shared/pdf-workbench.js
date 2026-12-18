@@ -2,6 +2,8 @@ import { createLifecycleScope } from '../app/tool-lifecycle.js';
 import { toolTopbarMarkup } from './tool-page-shell.js';
 import { prepareToolPageChrome } from './tool-page-chrome.js';
 import { onLangChange, t } from '../i18n.js';
+// The shared preview also needs the editor grid and scroll geometry on a cold open.
+import '../styles/pages/pdf-editor-shell.css';
 import '../styles/components/pdf-workbench.css';
 import { createPreviewViewport } from './preview-viewport.js';
 

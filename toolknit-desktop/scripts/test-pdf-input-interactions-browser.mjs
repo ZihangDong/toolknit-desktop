@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { mkdir, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, writeFile } from 'node:fs/promises';
 import { createRequire } from 'node:module';
 import path from 'node:path';
 import { preview } from 'vite';
@@ -8,8 +8,8 @@ import { createCanvas } from '@napi-rs/canvas';
 
 const { chromium } = createRequire(process.env.TOOLKNIT_TEST_MODULES
   ? path.join(process.env.TOOLKNIT_TEST_MODULES,'package.json') : import.meta.url)('playwright');
-const output = 'tmp/pdf-input-interactions';
-await mkdir(output, { recursive: true });
+await mkdir('tmp/test-runs', { recursive: true });
+const output = await mkdtemp('tmp/test-runs/pdf-input-interactions-');
 const pdf = await PDFDocument.create(), font = await pdf.embedFont(StandardFonts.Helvetica);
 for (let i = 0; i < 8; i++) {
   const page = pdf.addPage([612, 792]);
@@ -44,13 +44,20 @@ try {
     }
     async function field(selector) {
       const node = page.locator(selector), before = await node.boundingBox();
-      await node.focus(); await page.waitForTimeout(260);
-      const style = await node.evaluate(el => {
-        const css = getComputedStyle(el); return { outline: css.outlineStyle, shadow: css.boxShadow, height: css.getPropertyValue('--tk-field-height').trim(), fill: css.getPropertyValue('--tk-field-fill').trim(), accent: css.getPropertyValue('--tk-field-accent').trim(), background: css.backgroundImage };
+      await node.focus();
+      const style = await node.evaluate(async el => {
+        const transitions = el.getAnimations().filter(animation =>
+          ['--tk-field-fill', '--tk-field-height'].includes(animation.transitionProperty));
+        await Promise.all(transitions.map(animation => animation.finished));
+        const css = getComputedStyle(el);
+        const root = document.documentElement;
+        return { theme: root.dataset.theme, ink: getComputedStyle(root).getPropertyValue('--tk-ink').trim(), outline: css.outlineStyle, shadow: css.boxShadow, height: css.getPropertyValue('--tk-field-height').trim(), fill: css.getPropertyValue('--tk-field-fill').trim(), accent: css.getPropertyValue('--tk-field-accent').trim(), background: css.backgroundImage };
       });
       assert.equal(style.outline, 'none', selector); assert.equal(style.shadow, 'none', selector);
       assert.equal(style.height, '3px', selector); assert.equal(style.fill, '100%', selector);
-      assert.equal(style.accent, theme === 'light' ? '#111' : '#fff', selector);
+      assert.equal(style.theme, theme, selector);
+      assert.ok(style.ink, 'the theme must define a foreground color');
+      assert.equal(style.accent, style.ink, selector);
       assert.deepEqual(await node.boundingBox(), before, 'focus must not move the field');
       report.checks.push({ theme, field: selector, style });
     }
@@ -78,6 +85,11 @@ try {
       const drift = Math.hypot(b.x + b.width * u - x, b.y + b.height * v - y);
       assert.ok(drift <= 3, `${name}: anchor drift ${drift}`);
       const start = await view.evaluate(el => [el.scrollLeft, el.scrollTop]);
+      assert.ok(await view.evaluate(el => {
+        const css = getComputedStyle(el);
+        return (el.scrollWidth > el.clientWidth && /auto|scroll/.test(css.overflowX)) ||
+          (el.scrollHeight > el.clientHeight && /auto|scroll/.test(css.overflowY));
+      }), `${name}: zoomed preview needs its own scroll container on first open`);
       await page.mouse.down({ button: 'middle' }); await page.mouse.move(x - 50, y - 45, { steps: 8 });
       await page.waitForTimeout(50); await page.mouse.up({ button: 'middle' });
       const finish = await view.evaluate(el => [el.scrollLeft, el.scrollTop]);

@@ -174,7 +174,7 @@ check(true, 'Trailing encoded bytes preserve the affected original page while a 
 
 let pixelChecks = 0, pdfjsComparisons = 0;
 if (process.platform === 'win32' && !process.env.TOOLKNIT_REMOVE_SKIP_NATIVE) {
-  const poppler = process.env.TOOLKNIT_PDFTOPPM || 'C:/Program Files/WindowsApps/OpenAI.CodexPrimaryRuntime.v26-1119-907-0_26.1119.907.0_x64__3k8sg7r9htsxt/dependencies/native/poppler/Library/bin/pdftoppm.exe';
+  const poppler = process.env.TOOLKNIT_PDFTOPPM || 'pdftoppm';
   const qpdf = path.resolve('src-tauri/resources/qpdf/qpdf.exe'), rendered = new Set(), pdfjsCache = new Map();
   async function render(file) {
     if (rendered.has(file)) return;
