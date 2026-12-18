@@ -7,6 +7,7 @@ pub(super) struct Fixture {
     large: AtomicBool,
     frames: AtomicU64,
     hold_capture: AtomicBool,
+    pending_status: Arc<AtomicU64>,
     pub(super) fail_prewarm_once: AtomicBool,
     pub(super) fail_history_once: AtomicBool,
     pub(super) isolate_clipboard: AtomicBool,
@@ -126,6 +127,12 @@ fn screenshot_webview_startup() {
         let stderr = std::fs::read_to_string(stderr).unwrap();
         assert!(status.success(), "{stdout}\n{stderr}");
         print!("{stdout}{stderr}");
+        assert!(
+            !stderr
+                .lines()
+                .any(|line| line.contains("PostMessage failed") && line.contains("0x80070578")),
+            "WebView callback dispatched after native shell destruction"
+        );
         return;
     }
     let mut context = tauri::generate_context!();
@@ -163,11 +170,19 @@ fn screenshot_webview_startup() {
         )
         .invoke_handler(move |invoke| {
             if invoke.message.command() == "local_translation" {
+                let pending = invoke
+                    .message
+                    .webview()
+                    .state::<Fixture>()
+                    .pending_status
+                    .clone();
+                pending.fetch_add(1, Ordering::AcqRel);
                 tauri::async_runtime::spawn(async move {
                     tokio::time::sleep(Duration::from_millis(800)).await;
                     invoke
                         .resolver
                         .resolve(serde_json::json!({"ready":false,"targetLanguage":"zh-Hans"}));
+                    pending.fetch_sub(1, Ordering::AcqRel);
                 });
                 return true;
             }
@@ -203,6 +218,28 @@ fn screenshot_webview_startup() {
         0
     );
     lock(&report).take().expect("startup test result").unwrap();
+}
+
+// Keep delayed status replies racing with cancellation and subsequent sessions.
+// Only drain them at a native shell teardown, before WRY loses the target HWND.
+async fn drain_status_replies(app: &tauri::AppHandle) -> Result<(), String> {
+    let window = app
+        .get_webview_window(CAPTURE_LABEL)
+        .ok_or("test:no-shell")?;
+    let fixture = app.state::<Fixture>();
+    let deadline = Instant::now() + Duration::from_secs(4);
+    loop {
+        let cleared = eval(&window, "document.getElementById('shotDesktop').getAttribute('src') === null && document.getElementById('shotCanvas').width === 1").await?;
+        if cleared == true && fixture.pending_status.load(Ordering::Acquire) == 0 {
+            // A final WebView round trip lets the dispatch queue process the last reply.
+            eval(&window, "true").await?;
+            return Ok(());
+        }
+        if Instant::now() >= deadline {
+            return Err("test:pending-status-at-teardown".into());
+        }
+        tokio::time::sleep(Duration::from_millis(10)).await;
+    }
 }
 
 async fn exercise(app: &tauri::AppHandle, logs: &std::path::Path) -> Result<(), String> {
@@ -251,6 +288,7 @@ async fn exercise(app: &tauri::AppHandle, logs: &std::path::Path) -> Result<(), 
         "SCREENSHOT_PREWARM_RECOVERY Alt+Q rebuilt the WebView after an injected prewarm failure"
     );
     exercise_copy_with_history_failure(app, logs, &active_id).await?;
+    drain_status_replies(app).await?;
     if let Some(toast) = app.get_webview_window(feedback::LABEL) {
         toast.destroy().map_err(|_| "test:destroy-toast")?;
     }
@@ -397,6 +435,7 @@ async fn exercise(app: &tauri::AppHandle, logs: &std::path::Path) -> Result<(), 
         1,
         "repeated capture reuses one shell"
     );
+    drain_status_replies(app).await?;
     let old = app.get_webview_window(CAPTURE_LABEL).unwrap();
     old.destroy().map_err(|_| "test:destroy")?;
     let deadline = Instant::now() + Duration::from_secs(3);
@@ -460,6 +499,7 @@ async fn exercise(app: &tauri::AppHandle, logs: &std::path::Path) -> Result<(), 
     assert!(startup::capture_with_timeout(app, Duration::from_secs(2))
         .await
         .is_ok());
+    drain_status_replies(app).await?;
     println!("WEBVIEW_LIFECYCLE 100 sessions: dimensions/pixels, Escape cancellation, stale ticket, duplicate notification, release, single shell and bounded worker recovery passed");
     Ok(())
 }

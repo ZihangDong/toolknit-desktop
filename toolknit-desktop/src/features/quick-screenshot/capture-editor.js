@@ -24,6 +24,33 @@ export async function createController(services, data) {
   let disposed = false, closing = false, tool = 'select', drag = null, frame = 0, nextId = 0, busy = false, taskRevision = 0, abort = null, pointer = null;
   let canvasBounds, pendingHover, capturedPointer = null, originalPointer = null, originalButton, lastActions;
   let toolbarPosition = null, toolbarDrag = null;
+  let zoomStep = 0;
+  const strokeWidths = { arrow: 5, other: Number(q('Stroke').value) };
+  const zoom = () => 2 ** (zoomStep / 4);
+  // Transform both display layers together. Export, OCR and history stay in source pixels.
+  function setZoom(step, clientX = innerWidth / 2, clientY = innerHeight / 2) {
+    const old = canvas.getBoundingClientRect();
+    zoomStep = clamp(step, -8, 8);
+    const scale = zoom();
+    const offset = (anchor, start, span, size) => {
+      const edge = size * (1 - scale);
+      return clamp(anchor - (anchor - start) * size * scale / span, Math.min(0, edge), Math.max(0, edge));
+    };
+    const x = offset(clientX, old.left, old.width, innerWidth);
+    const y = offset(clientY, old.top, old.height, innerHeight);
+    for (const layer of [source, canvas]) {
+      layer.style.transformOrigin = zoomStep ? '0 0' : '';
+      layer.style.transform = zoomStep ? `translate(${x}px, ${y}px) scale(${scale})` : '';
+    }
+    canvasBounds = canvas.getBoundingClientRect();
+  }
+  scope.use(() => {
+    q('Stroke').value = strokeWidths.other;
+    for (const layer of [source, canvas]) {
+      layer.style.transformOrigin = '';
+      layer.style.transform = '';
+    }
+  });
   let ocrCache = null, activeAiProvider = null;
   const localTranslation = createLocalTranslationRuntime({isTauri: services.isTauri, session: data.session});
   const localOcr = createLocalOcrRuntime({isTauri: services.isTauri, session: data.session});
@@ -74,19 +101,27 @@ export async function createController(services, data) {
     const sx = innerWidth/state.width, sy = innerHeight/state.height;
     return area ? { x: (area.x-origin.x)*sx, y: (area.y-origin.y)*sy, width: area.width*sx, height: area.height*sy } : { x: 0, y: 0, width: innerWidth, height: innerHeight };
   }
+  function displayCrop() {
+    const r = state.crop;
+    const sx = canvasBounds.width / state.width, sy = canvasBounds.height / state.height;
+    return { x: canvasBounds.left + r.x * sx, y: canvasBounds.top + r.y * sy,
+      width: r.width * sx, height: r.height * sy };
+  }
+  function screenPoint(x, y) {
+    return { x: x * state.width / innerWidth, y: y * state.height / innerHeight };
+  }
   function cropCenter() {
-    const { x, y, width, height } = state.crop;
-    return { x: x + width / 2, y: y + height / 2 };
+    const { x, y, width, height } = displayCrop();
+    return screenPoint(clamp(x + width / 2, 0, innerWidth - 1), clamp(y + height / 2, 0, innerHeight - 1));
   }
   function positionToolbar(cropArea) {
-    const r = state.crop;
+    const r = displayCrop();
     const area = toolbarPosition ? monitorArea(toolbarPosition.monitorPoint) : (cropArea ?? monitorArea(cropCenter()));
-    const sx = innerWidth / state.width, sy = innerHeight / state.height;
     toolbar.style.maxWidth = `${Math.max(160, area.width - 16)}px`;
     const w = toolbar.offsetWidth, h = toolbar.offsetHeight;
-    const below = (r.y + r.height) * sy + 12;
-    const defaultTop = below + h < area.y + area.height ? below : r.y * sy - h - 12;
-    const x = clamp(toolbarPosition?.x ?? r.x * sx, area.x + 8, Math.max(area.x + 8, area.x + area.width - w - 8));
+    const below = r.y + r.height + 12;
+    const defaultTop = below + h < area.y + area.height ? below : r.y - h - 12;
+    const x = clamp(toolbarPosition?.x ?? r.x, area.x + 8, Math.max(area.x + 8, area.x + area.width - w - 8));
     const y = clamp(toolbarPosition?.y ?? defaultTop, area.y + 8, Math.max(area.y + 8, area.y + area.height - h - 8));
     toolbar.style.left = `${x}px`;
     toolbar.style.top = `${y}px`;
@@ -97,11 +132,11 @@ export async function createController(services, data) {
     if (regionMode) q('RegionHint').hidden = Boolean(r);
     q('Dimensions').hidden = !r;
     if (!r) return;
-    const sx = innerWidth/state.width, sy = innerHeight/state.height, area = monitorArea(cropCenter());
+    const view = displayCrop(), area = monitorArea(cropCenter());
     positionToolbar(area);
-    q('Dimensions').textContent = `${Math.round(r.width)} × ${Math.round(r.height)}`;
-    q('Dimensions').style.left = `${clamp(r.x*sx,area.x+8,area.x+area.width-140)}px`;
-    q('Dimensions').style.top = `${clamp(r.y*sy-30,area.y+8,area.y+area.height-32)}px`;
+    q('Dimensions').textContent = `${Math.round(r.width)} × ${Math.round(r.height)}` + (zoomStep ? ` · ${Math.round(zoom()*100)}%` : '');
+    q('Dimensions').style.left = `${clamp(view.x,area.x+8,area.x+area.width-140)}px`;
+    q('Dimensions').style.top = `${clamp(view.y-30,area.y+8,area.y+area.height-32)}px`;
   }
   function updateActions() {
     const signature=[busy,closing,tool,history?.canUndo(),history?.canRedo(),state.original].join(':');
@@ -118,9 +153,11 @@ export async function createController(services, data) {
     q('Busy').hidden = !busy;
   }
   function draw() {
+    if (!state.crop && zoomStep) setZoom(0);
     renderEditor(canvas,state,source,scratch,physicalScale(),tool==='select'); positionTools(); updateActions();
   }
   function resize() {
+    if (zoomStep) setZoom(0);
     const dpr = Math.min(devicePixelRatio || 1, 2);
     canvas.width = Math.round(innerWidth * dpr);
     canvas.height = Math.round(innerHeight * dpr);
@@ -146,7 +183,7 @@ export async function createController(services, data) {
     box.style.left=`${clamp(e.clientX+22,area.x+8,area.x+area.width-w-8)}px`;
     box.style.top=`${clamp(e.clientY+22,area.y+8,area.y+area.height-h-8)}px`;
   }
-  function handleAt(r,p) { if(!r)return -1; const tolerance=8*state.width/innerWidth;return handlePoints(r).findIndex(([x,y])=>Math.hypot(p.x-x,p.y-y)<=tolerance); }
+  function handleAt(r,p) { if(!r)return -1; const tolerance=8*state.width/canvasBounds.width;return handlePoints(r).findIndex(([x,y])=>Math.hypot(p.x-x,p.y-y)<=tolerance); }
   function commit() { if(JSON.stringify(snapshot())!==JSON.stringify(history.current))history.commit();draw(); }
   function style() { return {color:q('Color').value,stroke:Number(q('Stroke').value),fill:q('Fill').checked,font:Number(q('Font').value)||28,block:Number(q('Block').value)}; }
   function editText(item, point) {
@@ -177,6 +214,13 @@ export async function createController(services, data) {
     }
     if(tool==='select') {
       const item=[...state.items].reverse().find(a=>!isPaintStroke(a)&&contains(a,p,3));state.selected=item?.id||null;
+      if (item) {
+        // Reflect the selected object without changing the drawing tools' preferred widths.
+        if (item.stroke != null) q('Stroke').value = item.stroke;
+        if (item.color) q('Color').value = item.color;
+        if (item.kind === 'rectangle' || item.kind === 'ellipse') q('Fill').checked = item.fill;
+        if (item.kind === 'text' && item.font != null) q('Font').value = item.font;
+      }
       drag={kind:item?'move-item':'move-crop',start:p,original:structuredClone(item||state.crop),before:snapshot()};draw();return;
     }
     if(tool==='text'){editText(null,p);return;}
@@ -274,7 +318,13 @@ export async function createController(services, data) {
       }
       return;
     }
-    if(['select','rectangle','ellipse','arrow','brush','mosaic','text'].includes(action)){tool=action;state.original=false;if(action!=='select')state.selected=null;draw();return;}
+    if (['select','rectangle','ellipse','arrow','brush','mosaic','text'].includes(action)) {
+      if (action !== 'select') {
+        state.selected = null;
+        q('Stroke').value = strokeWidths[action === 'arrow' ? 'arrow' : 'other'];
+      }
+      tool = action; state.original = false; draw(); return;
+    }
     if(action==='undo'){history.undo();return;}if(action==='redo'){history.redo();return;}
     if(action==='original')return;
     if(!state.crop)return;
@@ -349,6 +399,13 @@ export async function createController(services, data) {
     }
     finally{if(!disposed&&owner===taskRevision){busy=false;abort=null;activeAiProvider=null;draw();}}
   }
+  scope.event(q('Editor'), 'wheel', event => {
+    if (regionMode || !state.crop || busy || closing || drag || toolbarDrag || !event.deltaY ||
+        (event.target !== canvas && event.target !== q('Editor')) || q('Dialog').classList.contains('visible')) return;
+    event.preventDefault();
+    setZoom(zoomStep - Math.sign(event.deltaY), event.clientX, event.clientY);
+    positionTools();
+  }, { passive: false });
   scope.event(canvas,'pointerdown',down);scope.event(canvas,'pointermove',move);scope.event(canvas,'pointerup',up);scope.event(canvas,'pointercancel',rollbackDrag);
   scope.event(canvas,'lostpointercapture',()=>{capturedPointer=null;rollbackDrag();});
   scope.event(window,'blur',rollbackDrag);
@@ -369,7 +426,7 @@ export async function createController(services, data) {
   });
   scope.event(toolbarGrip, 'pointermove', e => {
     if (e.pointerId !== toolbarDrag?.pointerId) return;
-    toolbarPosition = { x: e.clientX - toolbarDrag.offsetX, y: e.clientY - toolbarDrag.offsetY, monitorPoint: currentPoint(e) };
+    toolbarPosition = { x: e.clientX - toolbarDrag.offsetX, y: e.clientY - toolbarDrag.offsetY, monitorPoint: screenPoint(e.clientX, e.clientY) };
     positionToolbar();
   });
   for (const type of ['pointerup', 'pointercancel', 'lostpointercapture']) scope.event(toolbarGrip, type, endToolbarDrag);
@@ -400,10 +457,26 @@ export async function createController(services, data) {
   scope.event(document,'keyup',e=>{if(e.key===' '||e.key==='Enter')endOriginal();});
   scope.event(q('Toolbar'),'click',e=>{const button=e.target.closest('[data-shot-action]');if(button&&!button.disabled)void run(button.dataset.shotAction);});
   scope.event(q('RegionHint'), 'click', e => { if (e.target.closest('button')) void run('cancel'); });
-  scope.event(q('Toolbar'),'change',e=>{if(busy||!e.target.matches('input'))return;const item=state.items.find(a=>a.id===state.selected);if(item&&['shotColor','shotStroke','shotFill','shotFont','shotBlock'].includes(e.target.id)){
-    let next={...item,...style()};
-    if(item.kind==='text'&&!item.cover){try{next=tightenTextAnnotation(sample,{...next,width:state.crop.x+state.crop.width-item.x,height:state.crop.y+state.crop.height-item.y});}catch{notify(tr('textOverflow'));return;}}
-    Object.assign(item,next);commit();}});
+  const styleFields = { shotColor: 'color', shotStroke: 'stroke', shotFill: 'fill', shotFont: 'font', shotBlock: 'block' };
+  scope.event(toolbar, 'change', e => {
+    const field = styleFields[e.target.id];
+    if (busy || !field) return;
+    const item = state.items.find(a => a.id === state.selected);
+    if (field === 'stroke') {
+      strokeWidths[(item?.kind ?? tool) === 'arrow' ? 'arrow' : 'other'] = Number(e.target.value);
+    }
+    if (!item) return;
+    // Other controls can still contain the defaults of a different annotation.
+    let next = { ...item, [field]: style()[field] };
+    if (field === 'font' && item.kind === 'text' && !item.cover) {
+      try {
+        next = tightenTextAnnotation(sample, { ...next,
+          width: state.crop.x + state.crop.width - item.x, height: state.crop.y + state.crop.height - item.y });
+      } catch { notify(tr('textOverflow')); return; }
+    }
+    Object.assign(item, next);
+    commit();
+  });
   let languageRevision=0;
   let languageWrite=Promise.resolve();
   scope.event(q('Language'),'change',()=>{
@@ -415,6 +488,9 @@ export async function createController(services, data) {
     if(e.target===originalButton&&(e.key===' '||e.key==='Enter')){e.preventDefault();startOriginal();return;}
     if(e.target===toolbarGrip&&(e.key===' '||e.key==='Enter'))return;
     if(q('Dialog').classList.contains('visible')||e.target.closest('input, textarea, select, .tool-custom-select, .tool-custom-select-menu, [contenteditable="true"]'))return;
+    if (e.ctrlKey && e.key === '0' && !regionMode && state.crop && !drag && !toolbarDrag && !busy) {
+      e.preventDefault(); setZoom(0); positionTools(); return;
+    }
     if(e.key==='Escape'&&!document.querySelector('.capture-report[open]')){e.preventDefault();void run('cancel');return;}
     if(state.original){e.preventDefault();return;}
     if(busy||toolbarDrag)return;
