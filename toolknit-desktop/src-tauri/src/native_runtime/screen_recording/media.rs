@@ -987,7 +987,10 @@ impl Session {
             let Some(name) = name.to_str() else {
                 continue;
             };
-            if !name.ends_with(".mp4.partial.mp4") {
+            if !name
+                .strip_suffix(".mp4.partial.mp4")
+                .is_some_and(|key| key.len() == 6 && key.bytes().all(|x| x.is_ascii_digit()))
+            {
                 continue;
             }
             let metadata = entry
@@ -1005,6 +1008,10 @@ impl Session {
     }
 
     fn parts(&self) -> io::Result<Vec<String>> {
+        self.scan_parts(true)
+    }
+
+    fn scan_parts(&self, include_empty_partial: bool) -> io::Result<Vec<String>> {
         let directory = self.directory().map_err(io::Error::other)?;
         let mut parts = Vec::new();
         for entry in fs::read_dir(directory)? {
@@ -1025,6 +1032,14 @@ impl Session {
                         "invalid recording segment",
                     ));
                 }
+                // A zero-byte path may be reserved by an encoder that has not opened it yet.
+                // Discovery can run concurrently and must never delete such reservations.
+                if !include_empty_partial
+                    && extension == "mp4.partial.mp4"
+                    && entry.metadata()?.len() == 0
+                {
+                    continue;
+                }
                 parts.push(name);
             }
         }
@@ -1033,10 +1048,8 @@ impl Session {
     }
 
     fn available_parts(&self) -> Result<Vec<String>, &'static str> {
-        self.discard_empty_part_reservations()?;
-        self.discard_empty_partial_files()?;
         recovery_source(
-            self.parts(),
+            self.scan_parts(false),
             self.target.parent(),
             self.operation_id.as_deref(),
         )
@@ -1062,7 +1075,9 @@ impl Session {
         for name in published {
             let _ = fs::remove_file(directory.join(name));
         }
-        if !self.parts().is_ok_and(|remaining| remaining.is_empty()) {
+        if self.discard_empty_partial_files().is_err()
+            || !self.parts().is_ok_and(|remaining| remaining.is_empty())
+        {
             return;
         }
         let _ = fs::remove_file(directory.join("parts.ffconcat"));
@@ -1341,6 +1356,20 @@ pub(super) fn recover(id: &str, path: Option<&str>) -> Result<PublishedRecording
 mod recording_recovery_tests {
     use super::*;
 
+    fn recovery_test_root(label: &str) -> PathBuf {
+        // The app data override is process-wide. Keep the shared journal outside
+        // individual cases so that deleting one case cannot remove another's data.
+        let app_data =
+            crate::native_runtime::core_runtime::TEST_TOOLKNIT_APP_DATA_DIR.get_or_init(|| {
+                let mut token = [0u8; 8];
+                getrandom::getrandom(&mut token).unwrap();
+                crate::test_temp_dir().join(format!("recording-media-{}", hex::encode(token)))
+            });
+        let root = app_data.join(label);
+        fs::create_dir_all(&root).unwrap();
+        root
+    }
+
     #[test]
     fn only_currently_reserved_empty_parts_are_discarded() {
         let parent = crate::test_temp_dir().join(format!(
@@ -1365,6 +1394,16 @@ mod recording_recovery_tests {
         let empty = session.working_part(0).unwrap();
         let partial = session.working_part(1).unwrap();
         fs::write(&partial, b"possibly recoverable encoder output").unwrap();
+        let observer: Session =
+            serde_json::from_slice(&serde_json::to_vec(&session).unwrap()).unwrap();
+        assert_eq!(
+            observer.available_parts().unwrap(),
+            vec!["000001.mp4.partial.mp4"]
+        );
+        assert!(
+            empty.exists(),
+            "scanning must leave the encoder path intact"
+        );
 
         assert_eq!(
             session.parts().unwrap(),
@@ -1424,6 +1463,11 @@ mod recording_recovery_tests {
         let restored: Session =
             serde_json::from_slice(&serde_json::to_vec(&recovery).unwrap()).unwrap();
         assert_eq!(restored.parts().unwrap(), vec!["000000.mp4.partial.mp4"]);
+        assert!(restored.available_parts().unwrap().is_empty());
+        assert!(
+            unknown_empty.exists(),
+            "listing must not remove a live encoder reservation"
+        );
         restored.discard_if_empty();
         assert!(
             !unknown_empty.exists(),
@@ -1436,12 +1480,7 @@ mod recording_recovery_tests {
     #[test]
     #[ignore = "requires the FFmpeg runtime"]
     fn empty_encoder_checkpoint_does_not_block_publishing_completed_video() {
-        let root = crate::test_temp_dir()
-            .join(format!("recording-empty-checkpoint-{}", std::process::id()));
-        fs::create_dir_all(&root).unwrap();
-        crate::native_runtime::core_runtime::TEST_TOOLKNIT_APP_DATA_DIR
-            .set(root.join("app-data"))
-            .unwrap();
+        let root = recovery_test_root("empty-checkpoint");
         let output = root.join("completed.mp4");
         let session = Session::new(
             &output,
@@ -1464,8 +1503,9 @@ mod recording_recovery_tests {
         session.finish_part(0).unwrap();
         let unused_checkpoint = session.working_part(1).unwrap();
         assert_eq!(fs::metadata(&unused_checkpoint).unwrap().len(), 0);
-        session.discard_working_part_if_empty(1);
-        assert!(!unused_checkpoint.exists());
+        let observer = super::session(&session.id).unwrap();
+        assert_eq!(observer.available_parts().unwrap(), vec!["000000.mp4"]);
+        assert!(unused_checkpoint.exists());
 
         let mut callback_count = 0;
         let published = session
@@ -1480,14 +1520,7 @@ mod recording_recovery_tests {
     #[test]
     #[ignore = "requires the FFmpeg runtime"]
     fn recording_recovery_rejects_corrupt_parts_and_keeps_complete_recordings() {
-        let root = crate::test_temp_dir().join(format!(
-            "recording-recovery-validation-{}",
-            std::process::id()
-        ));
-        fs::create_dir_all(&root).unwrap();
-        crate::native_runtime::core_runtime::TEST_TOOLKNIT_APP_DATA_DIR
-            .set(root.join("app-data"))
-            .unwrap();
+        let root = recovery_test_root("recovery-validation");
         let output = root.join("recovered.mp4");
         let session = Session::new(
             &output,
