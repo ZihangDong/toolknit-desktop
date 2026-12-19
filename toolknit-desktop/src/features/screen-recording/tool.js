@@ -1,3 +1,4 @@
+import { initRecordingLayout } from './layout.js';
 import { createLifecycleScope } from '../../app/tool-lifecycle.js';
 import { applyTranslations } from '../../i18n.js';
 import { loadTauriDialog, tauriCorePromise, tauriEventPromise } from '../../platform/tauri-runtime.js';
@@ -39,6 +40,9 @@ export function initScreenRecordingTool({ overlay, isTauri, t, getLang, onLangCh
   const container = find('container');
   const codec = find('codec');
   const quality = find('quality');
+  const rate = find('frame-rate');
+  let preferredRate = 30;
+  let rateSignature = '';
   const tracks = find('tracks');
   const storage = overlay.ownerDocument.defaultView;
   const hasAudio = () => systemSound.checked || microphone.checked;
@@ -85,6 +89,7 @@ export function initScreenRecordingTool({ overlay, isTauri, t, getLang, onLangCh
   // Keep close/reopen and button state updates ordered across asynchronous IPC.
   let toolbarQueue = Promise.resolve();
   let toolbarAvailability = '';
+  let viewing = false;
   function sendToolbar(action, fields) {
     toolbarQueue = toolbarQueue.then(() => call(action, fields)).catch(() => {
       // Setup remains usable from the main page if the auxiliary window fails.
@@ -97,7 +102,7 @@ export function initScreenRecordingTool({ overlay, isTauri, t, getLang, onLangCh
     sendToolbar('setupToolbar', { visible: true });
     owner.use(() => sendToolbar('setupToolbar', { visible: false }));
     void tauriEventPromise.then(({ listen }) => listen('recording-toolbar-start', () => {
-      if (isCurrent(owner) && !overlay.inert && !overlay.closest('[inert]') && !document.hidden) {
+      if (isCurrent(owner) && !viewing && !overlay.inert && !overlay.closest('[inert]')) {
         void startRecording();
       }
     })).then(owner.use).catch(() => {});
@@ -106,10 +111,62 @@ export function initScreenRecordingTool({ overlay, isTauri, t, getLang, onLangCh
   const outputFormat = () => videoOutput(container, codec);
   const needsEncoding = () => container.value !== 'mp4' || codec.value !== 'h264';
 
+  function rateSource() {
+    const id = source.value === 'region' ? status.regionDisplay : source.value;
+    return sources.find(entry => entry.id === id);
+  }
+
+  let probing = null;
+  async function refreshRates() {
+    const owner = openScope, item = rateSource();
+    const available = () => isCurrent(owner) && !loading && !busy && !countdownEnd
+      && !activePhases.has(status.phase) && !overlay.ownerDocument.hidden;
+    if (!isTauri || !item || !available() || probing === item) return;
+    probing = item;
+    try {
+      const current = await call('sourceRates', { source: item.id });
+      if (!available() || item !== rateSource() || !current?.frameRates?.length) return;
+      if (item.refreshHz === current.refreshHz && item.displayName === current.displayName
+        && item.frameRates?.join(',') === current.frameRates.join(',')) return;
+      item.refreshHz = current.refreshHz;
+      item.displayName = current.displayName;
+      item.frameRates = current.frameRates;
+      checks = [];
+      render();
+    } catch (error) {
+      if (available() && item === rateSource() && error === 'sourceGone') {
+        item.refreshHz = null;
+        item.frameRates = [30];
+        checks = [];
+        render();
+      }
+    } finally {
+      if (probing === item) probing = null;
+    }
+  }
+
+  function renderRates() {
+    const item = rateSource();
+    const activeRate = activePhases.has(status.phase) && status.frameRate;
+    const choices = activeRate ? [activeRate] : item?.frameRates?.length ? item.frameRates : [30];
+    const signature = choices.join(',');
+    if (rateSignature !== signature) {
+      rate.replaceChildren(...choices.map(value => new Option(value + ' FPS', String(value))));
+      rate.value = String(activeRate || (choices.includes(preferredRate) ? preferredRate : 30));
+      rateSignature = signature;
+    }
+    const device = item?.displayName || (item?.kind === 'monitor' && item.title) || tr('unnamedMonitor');
+    find('rate-hint').hidden = !item?.refreshHz;
+    text(find('rate-info'), item?.refreshHz
+      ? tr('refreshDetected', { display: device, hz: item.refreshHz, fps: rate.value })
+      : tr(source.value === 'region' && !status.regionDisplay ? 'rateRegion' : 'refreshUnknown'));
+  }
+
   function renderSizeEstimate() {
     const estimate = recordingSizeEstimate({
       codec: codec.value,
       quality: quality.value,
+      frameRate: Number(rate.value),
       audio: hasAudio(),
       separateTracks: separateTracksSelected()
     });
@@ -152,7 +209,14 @@ export function initScreenRecordingTool({ overlay, isTauri, t, getLang, onLangCh
   });
 
   const review = createRecordingReview({
-    find, call, scope, tr, clock, openLazyTool, ensureFfmpegAvailable, showDependencyGate,
+    find, call, scope, tr, clock, openLazyTool, ensureFfmpegAvailable, showDependencyGate, isTauri,
+    onViewing(fullscreen) {
+      viewing = fullscreen;
+      if (!isTauri || !openScope || activePhases.has(status.phase)) return;
+      toolbarAvailability = '';
+      sendToolbar('setupToolbar', { visible: !viewing });
+      if (!viewing) render();
+    },
     onSaved: () => history?.load()
   });
   const history = isTauri ? createRecordingHistory({
@@ -160,10 +224,38 @@ export function initScreenRecordingTool({ overlay, isTauri, t, getLang, onLangCh
     getSession: () => openScope, onReview: review.open
   }) : null;
   find('history').hidden = !history;
+  const layout = initRecordingLayout({ overlay, scope, find, onChange: render });
+
+  function renderHiddenSettings(active, validLimits) {
+    const summary = [];
+    if (!active) {
+      if (!layout.visible('source') && source.value) summary.push(source.selectedOptions[0].textContent);
+      if (!layout.visible('audio')) {
+        if (systemSound.checked) summary.push(tr('systemSound'));
+        if (microphone.checked) summary.push(tr('microphone'));
+      }
+      if (!layout.visible('camera') && find('camera').checked) summary.push(tr('cameraPip'));
+      if (!layout.visible('limits') && validLimits) {
+        for (const [key, field] of [['stopAfterMinutes', 'stop-minutes'], ['splitSizeMb', 'split-mb']]) {
+          if (find(field).value) summary.push(tr(key) + ' ' + find(field).value);
+        }
+      }
+    }
+    const note = find('hidden-summary');
+    note.hidden = !summary.length;
+    text(note, summary.length ? tr('layoutActive', { settings: summary.join(' · ') }) : '');
+    find('fix-limits').hidden = active || validLimits || layout.visible('limits');
+  }
 
   function updateStatus(current, action) {
     // The first poll can return an old saved file when the page reopens.
     const completedHere = followingRecording || action === 'start' || action === 'startProfile' || action === 'retrySave';
+    // Recording takes ownership of the floating window. Hand it back to
+    // the same open page after saving, including when the page is minimized.
+    if (isTauri && openScope && !viewing && activePhases.has(status.phase) && !activePhases.has(current.phase)) {
+      toolbarAvailability = '';
+      sendToolbar('setupToolbar', { visible: true });
+    }
     followingRecording = activePhases.has(current.phase);
     const justSaved = current.phase === 'saved' && (status.phase !== 'saved' || current.path !== status.path);
     const justFailed = current.phase === 'failed' && status.phase !== 'failed';
@@ -294,12 +386,18 @@ export function initScreenRecordingTool({ overlay, isTauri, t, getLang, onLangCh
     find('choose').disabled = !configuring;
     find('audio').disabled = !configuring;
     find('options').disabled = !configuring;
+    find('cursor').disabled = !find('show-cursor').checked;
+    const { hideMainOnStart, minimizeMainOnStart } = mainWindowOptions();
+    showMessage(find('main-hint'), hideMainOnStart
+      ? (minimizeMainOnStart ? 'mainHiddenBoth' : 'mainHidden')
+      : (minimizeMainOnStart ? 'mainMinimized' : ''));
     const appAudioAvailable = source.value.startsWith('window:') && systemSound.checked;
     find('application-field').hidden = !appAudioAvailable;
     const applicationAudio = appAudioAvailable && find('application-audio').checked;
     find('profiles').disabled = !configuring;
     find('profile-start').disabled = find('profile-remove').disabled = !profiles.selected;
     const validLimits = limitInputs.every(input => input.validity.valid);
+    renderHiddenSettings(active, validLimits);
     find('profile-save').disabled = !hasSource || !path || !find('profile-name').value.trim() || !validLimits;
     const annotate = find('annotate');
     annotate.hidden = status.phase !== 'recording';
@@ -320,7 +418,7 @@ export function initScreenRecordingTool({ overlay, isTauri, t, getLang, onLangCh
     text(find('region-size'), status.region ? `${status.region.width} × ${status.region.height}` : tr('noRegion'));
     find('start').disabled = !configuring || loading || !hasSource || !path || !validLimits;
     find('start').hidden = active || Boolean(countdownEnd);
-    if (isTauri && openScope && !active) {
+    if (isTauri && openScope && !viewing && !active) {
       const countdown = countdownEnd ? Math.max(1, Math.ceil((countdownEnd - Date.now()) / 1000)) : 0;
       const canStart = !find('start').disabled && !overlay.inert;
       const availability = `${canStart}:${countdown}`;
@@ -342,7 +440,8 @@ export function initScreenRecordingTool({ overlay, isTauri, t, getLang, onLangCh
     text(find('clock'), countdownEnd ? String(Math.max(1, Math.ceil((countdownEnd - Date.now()) / 1000))) : clock(status.elapsedMs));
     text(find('output'), path ? displayFilesystemPath(path) : tr('noPath'));
     find('output').title = path ? displayFilesystemPath(path) : '';
-    text(find('format'), videoOutputLabel(outputFormat(), hasAudio(), tr('outputNoAudio')));
+    renderRates();
+    text(find('format'), videoOutputLabel(outputFormat(), hasAudio(), tr('outputNoAudio')) + ' · ' + rate.value + ' FPS');
     renderSizeEstimate();
     find('postprocess').hidden = !needsEncoding();
     showMessage(find('disk'), (active ? status.lowSpace : diskLow) ? 'lowSpace' : '');
@@ -387,7 +486,9 @@ export function initScreenRecordingTool({ overlay, isTauri, t, getLang, onLangCh
     const liveHealth = status.audioDisconnected || (status.videoStalled ? 'videoSamplesStalled' : '');
     showMessage(find('health'), active ? liveHealth : '');
     const failure = actionError || status.error || checks.find(check => check.blocking && check.error)?.error;
-    showMessage(find('message'), actionError || status.error || (status.toolbarExclusionFailed ? 'toolbarExclusionFailed' : ''));
+    const hiddenFailure = (!layout.visible('source') && sourceError)
+      || (!layout.visible('history') && status.historyWriteFailed && 'historyWriteFailed');
+    showMessage(find('message'), actionError || status.error || (status.toolbarExclusionFailed ? 'toolbarExclusionFailed' : hiddenFailure));
     const microphoneFailed = ['microphoneFailed', 'audioFailed', 'audioInterrupted'].includes(failure)
       && microphone.checked;
     find('fix-microphone').hidden = find('disable-microphone').hidden = !configuring || !microphoneFailed;
@@ -850,6 +951,14 @@ export function initScreenRecordingTool({ overlay, isTauri, t, getLang, onLangCh
 
   const limitInputs = [find('stop-minutes'), find('split-mb')];
 
+  function mainWindowOptions() {
+    return {
+      hideMainOnStart: find('hide-main').checked,
+      minimizeMainOnStart: find('minimize-main').checked,
+      showMainOnFinish: find('show-main').checked
+    };
+  }
+
   function settings() {
     const visuals = video.options();
     return {
@@ -859,10 +968,12 @@ export function initScreenRecordingTool({ overlay, isTauri, t, getLang, onLangCh
       options: {
         microphoneId: find('microphone-device').value || null,
         quality: quality.value,
+        frameRate: Number(rate.value),
         output: outputFormat(),
-        cursor: find('cursor').value,
+        cursor: find('show-cursor').checked ? find('cursor').value : 'hide',
         separateTracks: separateTracksSelected(),
         recoverable: find('recovery').checked,
+        ...mainWindowOptions(),
         includeToolbar: find('include-toolbar').checked,
         stopAfterSeconds: Number(find('stop-minutes').value) * 60,
         splitSizeMb: Number(find('split-mb').value),
@@ -876,7 +987,12 @@ export function initScreenRecordingTool({ overlay, isTauri, t, getLang, onLangCh
 
   function saveOutputPreferences() {
     try {
-      storage.localStorage.setItem(outputPreferencesKey, JSON.stringify({ ...outputFormat(), quality: quality.value }));
+      storage.localStorage.setItem(outputPreferencesKey, JSON.stringify({
+        ...outputFormat(), quality: quality.value, frameRate: preferredRate,
+        ...mainWindowOptions(),
+        includeToolbar: find('include-toolbar').checked,
+        showCursor: find('show-cursor').checked, cursorStyle: find('cursor').value
+      }));
     } catch {
       // Recording remains available when preference storage is inaccessible.
     }
@@ -889,6 +1005,23 @@ export function initScreenRecordingTool({ overlay, isTauri, t, getLang, onLangCh
   }
   if (Array.from(quality.options).some(option => option.value === savedOutput?.quality)) {
     quality.value = savedOutput.quality;
+  }
+  if (Number.isInteger(savedOutput?.frameRate)) preferredRate = savedOutput.frameRate;
+  scope.event(rate, 'change', () => {
+    preferredRate = Number(rate.value);
+    checks = [];
+    actionError = '';
+    saveOutputPreferences();
+    render();
+  });
+  find('hide-main').checked = savedOutput?.hideMainOnStart !== false;
+  find('minimize-main').checked = savedOutput?.minimizeMainOnStart !== false;
+  find('show-main').checked = savedOutput?.showMainOnFinish !== false;
+  find('include-toolbar').checked = savedOutput?.includeToolbar !== false;
+  find('show-cursor').checked = savedOutput?.showCursor !== false;
+  if (['highlight', 'ring'].includes(savedOutput?.cursorStyle)) find('cursor').value = savedOutput.cursorStyle;
+  for (const key of ['hide-main', 'minimize-main', 'show-main', 'include-toolbar', 'show-cursor', 'cursor']) {
+    scope.event(find(key), 'change', () => { saveOutputPreferences(); render(); });
   }
   let lastContainer = container.value;
   scope.use(bindVideoOutput(container, codec, () => {
@@ -914,13 +1047,13 @@ export function initScreenRecordingTool({ overlay, isTauri, t, getLang, onLangCh
   scope.event(tracks, 'change', render);
   for (const input of limitInputs) scope.event(input, 'input', render);
   scope.event(find('refresh'), 'click', refreshSources);
-  scope.event(source, 'change', () => { video.reset(); render(); });
+  scope.event(source, 'change', () => { checks = []; video.reset(); render(); void refreshRates(); });
   scope.event(find('preview-source'), 'click', previewSource);
   for (const input of [systemSound, microphone, find('microphone-device')]) {
     scope.event(input, 'change', () => { audioRevision++; levels = []; render(); void pollLevels(); });
   }
   scope.event(find('choose'), 'click', choose);
-  scope.event(find('pick-region'), 'click', () => { video.reset(); void run('pickRegion'); });
+  scope.event(find('pick-region'), 'click', () => { video.reset(); void run('pickRegion').then(refreshRates); });
   scope.event(find('start'), 'click', startRecording);
   scope.event(overlay.querySelector('[data-open-recording-shortcuts]'), 'click', event => {
     void openShortcutSettings?.('recording', event.currentTarget);
@@ -942,7 +1075,14 @@ export function initScreenRecordingTool({ overlay, isTauri, t, getLang, onLangCh
   scope.event(find('fix-microphone'), 'click', async () => {
     const owner = openScope;
     await loadDevices();
-    if (isCurrent(owner)) find('microphone-device').focus();
+    if (isCurrent(owner)) {
+      layout.reveal('audio');
+      find('microphone-device').focus();
+    }
+  });
+  scope.event(find('fix-limits'), 'click', () => {
+    layout.reveal('limits');
+    limitInputs.find(input => !input.validity.valid)?.focus();
   });
   scope.event(find('disable-microphone'), 'click', () => {
     microphone.checked = false;
@@ -1028,6 +1168,9 @@ export function initScreenRecordingTool({ overlay, isTauri, t, getLang, onLangCh
       void loadRecoveries();
       void loadProfiles();
       openScope.interval(poll, 400);
+      openScope.interval(refreshRates, 2500);
+      openScope.event(storage, 'focus', refreshRates);
+      openScope.event(overlay.ownerDocument, 'visibilitychange', refreshRates);
       openScope.interval(pollLevels, 170);
     }
   }
@@ -1043,9 +1186,11 @@ export function initScreenRecordingTool({ overlay, isTauri, t, getLang, onLangCh
   }
 
   function close() {
+    layout.close();
     openScope?.dispose();
     openScope = null;
     followingRecording = false;
+    probing = null;
     loading = polling = metering = false;
     levels = [];
     history?.close();

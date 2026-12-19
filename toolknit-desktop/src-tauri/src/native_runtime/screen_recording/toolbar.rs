@@ -87,6 +87,7 @@ pub(super) fn setup(app: &AppHandle, visible: bool) {
     recording.page_open = visible;
     if !visible {
         recording.hidden_for_capture = false;
+        recording.capture_page_owned = false;
     }
     if let Some(previous) = recording.setup.take() {
         previous.owner.store(true, Ordering::Release);
@@ -103,7 +104,14 @@ pub(super) fn setup(app: &AppHandle, visible: bool) {
 
 // Called only on the blocking capture worker. Finish hiding before the first frame.
 #[cfg(windows)]
-pub(super) fn prepare_capture(app: &AppHandle, owner: Arc<AtomicBool>, origin: super::StartOrigin) {
+pub(super) fn prepare_capture(
+    app: &AppHandle,
+    owner: Arc<AtomicBool>,
+    origin: super::StartOrigin,
+    options: &super::RecordingOptions,
+) {
+    let minimize = options.minimize_main_on_start;
+    let hide_main = options.hide_main_on_start;
     let result = tauri::async_runtime::block_on(shortcuts::on_main_thread(app, move |app| {
         let state = app.state::<RecordingState>();
         let current = state.lock().stop.clone();
@@ -116,12 +124,22 @@ pub(super) fn prepare_capture(app: &AppHandle, owner: Arc<AtomicBool>, origin: s
             return Ok(());
         }
         if let Some(main) = app.get_webview_window("main") {
-            if !main.is_visible().unwrap_or(false) || main.is_minimized().unwrap_or(true) {
+            // Background shortcuts and windows that were already hidden stay in the background.
+            if !main.is_visible().unwrap_or(false) {
                 return Ok(());
             }
-            crate::platform::window_visibility::hide_on_main_thread(&main.as_ref().window())?;
+            state.lock().capture_page_owned = true;
+            if minimize && !main.is_minimized().unwrap_or(true) {
+                if let Err(error) = main.minimize() {
+                    super::diagnostics::warn("TK-REC-005", "minimize-settings", error);
+                }
+            }
+            // A minimized window keeps its taskbar entry. Hiding it last removes that entry.
+            if hide_main {
+                crate::platform::window_visibility::hide_on_main_thread(&main.as_ref().window())?;
+            }
             let mut recording = state.lock();
-            recording.hidden_for_capture = recording.page_open;
+            recording.hidden_for_capture = recording.page_open && (minimize || hide_main);
         }
         Ok(())
     }));
@@ -131,7 +149,16 @@ pub(super) fn prepare_capture(app: &AppHandle, owner: Arc<AtomicBool>, origin: s
 }
 
 #[cfg(windows)]
-pub(super) fn restore_page(app: &AppHandle, timeline: Arc<super::RecordingTimeline>) {
+pub(super) fn finish_capture(app: &AppHandle, timeline: Arc<super::RecordingTimeline>, show: bool) {
+    restore_page(app, timeline, Some(show));
+}
+
+#[cfg(windows)]
+fn restore_page(
+    app: &AppHandle,
+    timeline: Arc<super::RecordingTimeline>,
+    completion: Option<bool>,
+) {
     let handle = app.clone();
     let _ = app.run_on_main_thread(move || {
         let state = handle.state::<RecordingState>();
@@ -139,13 +166,21 @@ pub(super) fn restore_page(app: &AppHandle, timeline: Arc<super::RecordingTimeli
         if !Arc::ptr_eq(&recording.timeline, &timeline)
             || recording.exiting
             || !recording.page_open
-            || !recording.hidden_for_capture
+            || !recording.capture_page_owned
             || super::super::runner::exit_pending()
         {
             return;
         }
-        // A fallback restore and completion can race. Only one owns the window.
+        // During capture a missing toolbar requires a way to stop. On completion
+        // respect the explicit preference even when the file has a warning.
+        let reveal = completion.unwrap_or(recording.hidden_for_capture);
+        if completion.is_some() {
+            recording.capture_page_owned = false;
+        }
         recording.hidden_for_capture = false;
+        if !reveal {
+            return;
+        }
         let hide_toolbar = recording.setup.is_none();
         drop(recording);
         if hide_toolbar {
@@ -163,12 +198,8 @@ fn wanted(app: &AppHandle, stop: &Arc<AtomicBool>) -> bool {
         return false;
     }
     if let Some(setup) = &recording.setup {
-        let current = Arc::ptr_eq(&setup.owner, stop);
-        drop(recording);
-        return current
-            && app.get_webview_window("main").is_some_and(|main| {
-                main.is_visible().unwrap_or(false) && !main.is_minimized().unwrap_or(true)
-            });
+        // The recording page owns setup, independently of the main window's visibility.
+        return recording.page_open && Arc::ptr_eq(&setup.owner, stop);
     }
     recording
         .stop
@@ -428,7 +459,7 @@ pub(super) fn watch(
                     {
                         let timeline = recording.timeline.clone();
                         drop(recording);
-                        restore_page(&app, timeline);
+                        restore_page(&app, timeline, None);
                         fallback_shown = true;
                     }
                 }
@@ -828,8 +859,14 @@ mod tests {
                         if !status.setup || status.can_start || !main.is_visible().unwrap_or(false) {
                             return Err("Setup must show both windows and wait for valid settings".into());
                         }
+                        main.minimize().map_err(|error| error.to_string())?;
+                        tokio::time::sleep(std::time::Duration::from_millis(600)).await;
+                        if !main.is_minimized().unwrap_or(false) || !setup_window.is_visible().unwrap_or(false) {
+                            return Err("Minimizing the main window hid the setup toolbar".into());
+                        }
                         setup(&app, false);
                         wait_for_visibility(&app, false).await?;
+                        main.unminimize().map_err(|error| error.to_string())?;
                         setup(&app, true);
                         wait_for_visibility(&app, true).await?;
                         let next = Arc::new(AtomicBool::new(false));
@@ -841,44 +878,65 @@ mod tests {
                             recording.phase = Phase::Starting;
                             recording.timeline.clone()
                         };
-                        let worker = app.clone();
-                        let hotkey = next.clone();
-                        tauri::async_runtime::spawn_blocking(move || prepare_capture(&worker, hotkey, super::super::StartOrigin::Hotkey))
-                            .await.map_err(|error| error.to_string())?;
-                        if !main.is_visible().unwrap_or(false) {
-                            return Err("A hotkey recording hid the visible main window".into());
-                        }
-                        main.hide().map_err(|error| error.to_string())?;
-                        for origin in [super::super::StartOrigin::Hotkey, super::super::StartOrigin::Page] {
+                        use super::super::{RecordingOptions, StartOrigin};
+                        let prepare = |origin, options: RecordingOptions| {
                             let worker = app.clone();
                             let owner = next.clone();
-                            tauri::async_runtime::spawn_blocking(move || prepare_capture(&worker, owner, origin))
-                                .await.map_err(|error| error.to_string())?;
-                            restore_page(&app, timeline.clone());
+                            tauri::async_runtime::spawn_blocking(move || prepare_capture(&worker, owner, origin, &options))
+                        };
+                        prepare(StartOrigin::Hotkey, RecordingOptions::default()).await.map_err(|e| e.to_string())?;
+                        if !main.is_visible().unwrap_or(false) || main.is_minimized().unwrap_or(true) {
+                            return Err("A hotkey recording changed the visible main window".into());
+                        }
+                        main.hide().map_err(|e| e.to_string())?;
+                        for origin in [StartOrigin::Hotkey, StartOrigin::Page] {
+                            prepare(origin, RecordingOptions::default()).await.map_err(|e| e.to_string())?;
+                            finish_capture(&app, timeline.clone(), true);
                             shortcuts::on_main_thread(&app, |_| Ok(())).await?;
                             if main.is_visible().unwrap_or(true) {
                                 return Err("An already hidden window was restored".into());
                             }
                         }
-                        main.show().map_err(|error| error.to_string())?;
-                        let worker = app.clone();
-                        tauri::async_runtime::spawn_blocking(move || prepare_capture(&worker, next, super::super::StartOrigin::Page))
-                            .await.map_err(|error| error.to_string())?;
-                        wait_for_visibility(&app, false).await?;
-                        if main.is_visible().unwrap_or(true) {
-                            return Err("Main window still visible before capture".into());
-                        }
-                        restore_page(&app, Arc::new(Default::default()));
-                        shortcuts::on_main_thread(&app, |_| Ok(())).await?;
-                        if main.is_visible().unwrap_or(true) {
-                            return Err("Stale completion restored the wrong session".into());
+                        for mask in 0..8 {
+                            let (hide_main, minimize, show) = (mask & 1 != 0, mask & 2 != 0, mask & 4 != 0);
+                            let handle = app.clone();
+                            shortcuts::on_main_thread(&app, move |_| {
+                                super::super::super::runner::show_main_window(&handle);
+                                Ok(())
+                            }).await?;
+                            let options = RecordingOptions {
+                                hide_main_on_start: hide_main,
+                                minimize_main_on_start: minimize,
+                                show_main_on_finish: show,
+                                ..Default::default()
+                            };
+                            prepare(StartOrigin::Page, options).await.map_err(|e| e.to_string())?;
+                            wait_for_visibility(&app, false).await?;
+                            tokio::time::sleep(Duration::from_millis(180)).await;
+                            let visible = main.is_visible().map_err(|e|e.to_string())?;
+                            let iconic = main.is_minimized().map_err(|e|e.to_string())?;
+                            println!("Window hide={hide_main} minimize={minimize} show={show}: visible={visible}, minimized={iconic}");
+                            if visible == hide_main || (!hide_main && iconic != minimize) {
+                                return Err(format!("Wrong window state after start, combination {mask}"));
+                            }
+                            finish_capture(&app, Arc::new(Default::default()), true);
+                            shortcuts::on_main_thread(&app, |_| Ok(())).await?;
+                            if main.is_visible().ok() != Some(visible) || main.is_minimized().ok() != Some(iconic) {
+                                return Err("Stale completion changed the current window".into());
+                            }
+                            if !hide_main && !minimize {
+                                main.minimize().map_err(|e| e.to_string())?;
+                                tokio::time::sleep(Duration::from_millis(150)).await;
+                            }
+                            finish_capture(&app, timeline.clone(), show);
+                            shortcuts::on_main_thread(&app, |_| Ok(())).await?;
+                            tokio::time::sleep(Duration::from_millis(180)).await;
+                            let restored = main.is_visible().unwrap_or(false) && !main.is_minimized().unwrap_or(true);
+                            if restored != show || (!show && hide_main && main.is_visible().unwrap_or(true)) {
+                                return Err(format!("Wrong final window state, combination {mask}"));
+                            }
                         }
                         app.state::<RecordingState>().lock().stop = None;
-                        restore_page(&app, timeline);
-                        shortcuts::on_main_thread(&app, |_| Ok(())).await?;
-                        if !main.is_visible().unwrap_or(false) {
-                            return Err("Main window did not return after capture".into());
-                        }
                         Ok::<_, String>(())
                     }
                     .await;
@@ -1183,7 +1241,13 @@ mod tests {
                     unsafe { SetCursorPos(x + 48, y + 20) }.map_err(|error| error.to_string())?;
                     pause(150);
                     let stroke_y = if kind == Annotation::Arrow { y + 10 } else { y };
-                    let pixel = desktop_pixel(x + 24, stroke_y)?;
+                    // Wait for the compositor to present the stroke on busy desktops.
+                    let deadline = Instant::now() + Duration::from_millis(600);
+                    let mut pixel = desktop_pixel(x + 24, stroke_y)?;
+                    while pixel != 0x20caff && Instant::now() < deadline {
+                        pause(16);
+                        pixel = desktop_pixel(x + 24, stroke_y)?;
+                    }
                     if pixel != 0x20caff {
                         return Err(format!(
                             "The desktop preview during drag {index} returned pixel #{pixel:08x}"

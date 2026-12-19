@@ -8,13 +8,14 @@ const desktopSample = {
   vp9: { compact: 37, standard: 8, high: 67 }
 };
 
-export function recordingSizeEstimate({ codec, quality, audio, separateTracks }) {
-  const captureVideo = captureMbps[quality] * 7.5;
+export function recordingSizeEstimate({ codec, quality, audio, separateTracks, frameRate = 30 }) {
+  const scale = Math.max(1, Math.sqrt(frameRate / 30));
+  const captureVideo = captureMbps[quality] * 7.5 * scale;
   const mixedAudio = audio ? 0.192 * 7.5 : 0;
   // Two uncompressed 48 kHz stereo PCM stems are kept until saving finishes.
   const rawStems = separateTracks ? 2 * 48_000 * 2 * 2 * 60 / 1_000_000 : 0;
   return {
-    output: (desktopSample[codec]?.[quality] ?? captureVideo) + mixedAudio * (separateTracks ? 3 : 1),
+    output: (desktopSample[codec]?.[quality] ? desktopSample[codec][quality] * scale : captureVideo) + mixedAudio * (separateTracks ? 3 : 1),
     working: captureVideo + mixedAudio + rawStems,
     sampleBased: Object.hasOwn(desktopSample, codec)
   };

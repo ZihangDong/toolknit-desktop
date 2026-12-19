@@ -21,12 +21,15 @@ use std::{
     time::{Duration, Instant},
 };
 use windows::{
-    core::HSTRING,
+    core::{HSTRING, PCWSTR},
     Win32::{
         Foundation::{HWND, POINT, RECT},
         Graphics::{
             Dwm::{DwmGetWindowAttribute, DWMWA_EXTENDED_FRAME_BOUNDS},
-            Gdi::{GetMonitorInfoW, HMONITOR, MONITORINFO},
+            Gdi::{
+                EnumDisplaySettingsW, GetMonitorInfoW, DEVMODEW, ENUM_CURRENT_SETTINGS,
+                ENUM_DISPLAY_SETTINGS_MODE, HMONITOR, MONITORINFO,
+            },
         },
         Storage::FileSystem::{GetDiskFreeSpaceExW, MoveFileExW, MOVE_FILE_FLAGS},
         System::Com::CoIncrementMTAUsage,
@@ -41,6 +44,7 @@ use windows::{
 };
 use windows_capture::{
     capture::{Context, GraphicsCaptureApiHandler},
+    d3d11::StagingTexture,
     encoder::{
         AudioSettingsBuilder, ContainerSettingsBuilder, VideoEncoder, VideoSettingsBuilder,
         VideoSettingsSubType,
@@ -56,13 +60,108 @@ use windows_capture::{
 };
 use windows_recording::{
     Storage::{FileAccessMode, StorageFile},
+    Win32::Graphics::Direct3D11::{D3D11_BOX, D3D11_MAPPED_SUBRESOURCE, D3D11_MAP_READ},
     Win32::System::WinRT::{RoInitialize, RoUninitialize, RO_INIT_MULTITHREADED},
 };
 
-const FRAME_RATE: u32 = 30;
 const MIN_ENCODED_EDGE: u32 = 64;
-const FRAME_INTERVAL: Duration = Duration::from_millis(32);
-const CAPTURE_POLL_INTERVAL: Duration = Duration::from_millis(10);
+// Anchor samples to elapsed recording time instead of adding a rounded interval
+// after each callback. A late frame must not shift all following deadlines.
+fn frame_slot(position: Duration, fps: u32) -> u64 {
+    ((position.as_nanos() * u128::from(fps) + 500_000_000) / 1_000_000_000) as u64
+}
+
+fn capture_interval(fps: u32) -> MinimumUpdateIntervalSettings {
+    if !GraphicsCaptureApi::is_minimum_update_interval_supported().unwrap_or(false) {
+        return MinimumUpdateIntervalSettings::Default;
+    }
+    // At high refresh rates a second throttle in WGC skips display updates.
+    // Let the timeline select samples, retaining a power-saving cap at <= 60.
+    let micros = if fps > 60 {
+        0
+    } else {
+        900_000 / u64::from(fps)
+    };
+    MinimumUpdateIntervalSettings::Custom(Duration::from_micros(micros))
+}
+
+#[derive(Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub(super) struct DisplayRates {
+    display_name: String,
+    refresh_hz: Option<u32>,
+    frame_rates: Vec<u32>,
+}
+
+// 30 is the recording default, independent of the display's selectable modes.
+// Never round a driver-reported frequency up to an assumed marketing value.
+fn recording_rates(hz: Option<u32>, modes: impl IntoIterator<Item = u32>) -> Vec<u32> {
+    let Some(hz) = hz else { return vec![30] };
+    let mut rates = vec![30];
+    rates.extend(
+        modes
+            .into_iter()
+            .chain([hz])
+            .filter(|r| (15..=240).contains(r) && *r <= hz),
+    );
+    rates.sort_unstable();
+    rates.dedup();
+    rates
+}
+
+fn display_rates(monitor: Option<Monitor>) -> DisplayRates {
+    let device = monitor.and_then(|m| m.device_name().ok());
+    let display_name = monitor
+        .and_then(|m| m.name().ok())
+        .filter(|n| !n.trim().is_empty())
+        .or_else(|| device.clone())
+        .unwrap_or_default();
+    let device = device.map(|s| HSTRING::from(s.as_str()));
+    let read = |index| {
+        let name = device.as_ref()?;
+        let mut mode = DEVMODEW {
+            dmSize: std::mem::size_of::<DEVMODEW>() as u16,
+            ..Default::default()
+        };
+        unsafe { EnumDisplaySettingsW(PCWSTR(name.as_ptr()), index, &mut mode) }
+            .as_bool()
+            .then_some(mode)
+    };
+    let current = read(ENUM_CURRENT_SETTINGS);
+    let refresh_hz = current
+        .as_ref()
+        .map(|m| m.dmDisplayFrequency)
+        .filter(|hz| *hz > 1);
+    let mut modes = Vec::new();
+    if let Some(active) = current.filter(|_| refresh_hz.is_some()) {
+        for index in 0.. {
+            let Some(mode) = read(ENUM_DISPLAY_SETTINGS_MODE(index)) else {
+                break;
+            };
+            if mode.dmPelsWidth == active.dmPelsWidth
+                && mode.dmPelsHeight == active.dmPelsHeight
+                && mode.dmBitsPerPel == active.dmBitsPerPel
+                && unsafe {
+                    mode.Anonymous1.Anonymous2.dmDisplayOrientation
+                        == active.Anonymous1.Anonymous2.dmDisplayOrientation
+                }
+            {
+                modes.push(mode.dmDisplayFrequency);
+            }
+        }
+    }
+    DisplayRates {
+        display_name,
+        refresh_hz,
+        frame_rates: recording_rates(refresh_hz, modes),
+    }
+}
+
+pub(super) fn source_rates(id: &str) -> Result<DisplayRates, &'static str> {
+    let _apartment = check_support()?;
+    Ok(display_rates(capture_item(id)?.monitor()))
+}
+
 type CaptureError = Box<dyn std::error::Error + Send + Sync>;
 
 #[link(name = "ntdll")]
@@ -124,7 +223,10 @@ fn report(code: &'static str, error: impl std::fmt::Display) -> &'static str {
 }
 
 #[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
 pub(super) struct Source {
+    #[serde(flatten)]
+    rates: DisplayRates,
     id: String,
     kind: &'static str,
     title: String,
@@ -199,17 +301,22 @@ pub(super) fn sources() -> Result<Vec<Source>, &'static str> {
     let _apartment = check_support()?;
     let monitors = Monitor::enumerate().map_err(|error| report("sourcesFailed", error))?;
     let windows = Window::enumerate().map_err(|error| report("sourcesFailed", error))?;
+    let refresh: std::collections::HashMap<_, _> = monitors
+        .iter()
+        .map(|m| (monitor_id(m), display_rates(Some(*m))))
+        .collect();
     let mut sources: Vec<_> = monitors
         .into_iter()
-        .map(|monitor| Source {
-            id: monitor_id(&monitor),
-            kind: "monitor",
-            title: monitor
-                .name()
-                .or_else(|_| monitor.device_name())
-                .unwrap_or_default(),
-            width: monitor.width().ok(),
-            height: monitor.height().ok(),
+        .map(|monitor| {
+            let rates = refresh[&monitor_id(&monitor)].clone();
+            Source {
+                title: rates.display_name.clone(),
+                rates,
+                id: monitor_id(&monitor),
+                kind: "monitor",
+                width: monitor.width().ok(),
+                height: monitor.height().ok(),
+            }
         })
         .collect();
     sources.extend(windows.into_iter().filter_map(|window| {
@@ -221,7 +328,12 @@ pub(super) fn sources() -> Result<Vec<Source>, &'static str> {
         if title.trim().is_empty() {
             return None;
         }
+        let rates = window
+            .monitor()
+            .and_then(|m| refresh.get(&monitor_id(&m)).cloned())
+            .unwrap_or_else(|| display_rates(None));
         Some(Source {
+            rates,
             id: window_id(&window)?,
             kind: "window",
             title,
@@ -239,6 +351,29 @@ enum CaptureTarget {
 }
 
 impl CaptureTarget {
+    fn monitor(self) -> Option<Monitor> {
+        match self {
+            Self::Monitor(monitor) => Some(monitor),
+            Self::Window(window) => window.monitor(),
+        }
+    }
+
+    fn validate_rate(self, fps: u32) -> Result<(), &'static str> {
+        // Existing recording presets may use a lower, non-display frame rate.
+        // A recording need not change the physical display mode.
+        let ceiling = self
+            .monitor()
+            .and_then(|m| m.refresh_rate().ok())
+            .filter(|hz| *hz > 1)
+            .unwrap_or(30)
+            .clamp(30, 240);
+        if (15..=ceiling).contains(&fps) {
+            Ok(())
+        } else {
+            Err("unsupportedFrameRate")
+        }
+    }
+
     fn bounds(self) -> Option<Rect> {
         match self {
             Self::Monitor(monitor) => monitor_bounds(&monitor),
@@ -533,6 +668,7 @@ pub(super) fn preflight(
         } else {
             source
         })?;
+        target.validate_rate(options.frame_rate)?;
         if let Some(region) = region.filter(|_| source == "region") {
             if !matches!(&target, CaptureTarget::Monitor(monitor) if monitor_bounds(monitor).as_ref() == Some(&region.bounds)) {
                 return Err("regionDisplayChanged");
@@ -593,6 +729,7 @@ pub(super) fn preflight(
                 size,
                 audio.system_sound || audio.microphone,
                 options.quality,
+                options.frame_rate,
             );
             let blocking = result == Err("nativeEncoderUnavailable");
             checks.push(check("encoder", "TK-REC-002", result, blocking));
@@ -622,6 +759,7 @@ fn run_encoder_preflight(
     size: (u32, u32),
     has_audio: bool,
     quality: Quality,
+    frame_rate: u32,
 ) -> Result<(), &'static str> {
     let probe =
         TemporaryMp4::create(&std::env::temp_dir()).map_err(|_| "encoderProbeUnavailable")?;
@@ -638,6 +776,7 @@ fn run_encoder_preflight(
         .arg(size.1.to_string())
         .arg(if has_audio { "audio" } else { "silent" })
         .arg(quality)
+        .arg(frame_rate.to_string())
         .creation_flags(crate::native_runtime::core_runtime::CREATE_NO_WINDOW)
         .stdin(Stdio::null())
         .stdout(Stdio::null())
@@ -708,6 +847,10 @@ fn encoder_preflight_worker(mut args: impl Iterator<Item = std::ffi::OsString>) 
         "high" => Quality::High,
         _ => return None,
     };
+    let frame_rate = args.next()?.to_str()?.parse::<u32>().ok()?;
+    if !(15..=240).contains(&frame_rate) {
+        return None;
+    }
     let name = path
         .file_name()?
         .to_str()?
@@ -725,7 +868,7 @@ fn encoder_preflight_worker(mut args: impl Iterator<Item = std::ffi::OsString>) 
     }
     let result = (|| -> Result<(), CaptureError> {
         let _apartment = Apartment::enter()?;
-        let mut encoder = Video::encoder(&path, (width, height), has_audio, quality)?;
+        let mut encoder = Video::encoder(&path, (width, height), has_audio, quality, frame_rate)?;
         let frame = vec![0; width as usize * height as usize * 4];
         encoder.send_frame_buffer(&frame, 0)?;
         if has_audio {
@@ -878,7 +1021,9 @@ struct Video {
     size: (u32, u32),
     pixels: Vec<u8>,
     latest_pixels: Vec<u8>,
+    staging: Option<StagingTexture>,
     new_frame: bool,
+    frame_rate: u32,
     last_sample: Option<Duration>,
     offset: Duration,
     content_size: (u32, u32),
@@ -1031,18 +1176,21 @@ impl Video {
         (width, height): (u32, u32),
         has_audio: bool,
         quality: Quality,
+        frame_rate: u32,
         masks: Vec<NormalizedRect>,
         camera: Option<Arc<webcam::Camera>>,
         controls: Arc<Mutex<LiveControls>>,
         captures_desktop_annotations: bool,
     ) -> Result<Self, CaptureError> {
-        let encoder = Self::encoder(path, (width, height), has_audio, quality)?;
+        let encoder = Self::encoder(path, (width, height), has_audio, quality, frame_rate)?;
         Ok(Self {
             encoder,
             size: (width, height),
             pixels: vec![0; (width * height * 4) as usize],
+            staging: None,
             latest_pixels: vec![0; (width * height * 4) as usize],
             new_frame: false,
+            frame_rate,
             last_sample: None,
             offset: Duration::ZERO,
             content_size: (width, height),
@@ -1136,6 +1284,7 @@ impl Video {
         (width, height): (u32, u32),
         has_audio: bool,
         quality: Quality,
+        frame_rate: u32,
     ) -> Result<VideoEncoder, CaptureError> {
         let path = path
             .to_str()
@@ -1151,8 +1300,8 @@ impl Video {
         let stream = file.OpenAsync(FileAccessMode::ReadWrite)?.join()?;
         Ok(VideoEncoder::new_from_stream(
             VideoSettingsBuilder::new(width, height)
-                .bitrate(quality.video().1)
-                .frame_rate(FRAME_RATE)
+                .bitrate(quality.bitrate(frame_rate))
+                .frame_rate(frame_rate)
                 .sub_type(VideoSettingsSubType::H264),
             AudioSettingsBuilder::default().disabled(!has_audio),
             ContainerSettingsBuilder::default(),
@@ -1234,26 +1383,72 @@ impl Video {
         region: Option<&Region>,
     ) -> Result<(), CaptureError> {
         let (width, height) = self.size;
-        let buffer = if let Some(region) = region {
+        // Keep one staging texture per capture. Allocating and destroying a full
+        // desktop texture on every refresh stalls the single-buffer capture pool.
+        let (x, y, source_width, source_height) = if let Some(region) = region {
             if (frame.width(), frame.height()) != (region.bounds.width, region.bounds.height) {
                 return Err("Display geometry changed during recording".into());
             }
-            let x = region.crop.x as u32;
-            let y = region.crop.y as u32;
-            frame.buffer_crop(x, y, x + region.crop.width, y + region.crop.height)?
+            let crop = &region.crop;
+            (crop.x as u32, crop.y as u32, crop.width, crop.height)
         } else {
-            frame.buffer()?
+            (0, 0, frame.width(), frame.height())
         };
-        let (source_width, source_height) = (buffer.width(), buffer.height());
+        let desc = frame.desc();
+        if source_width == 0
+            || source_height == 0
+            || x.checked_add(source_width).is_none_or(|v| v > desc.Width)
+            || y.checked_add(source_height).is_none_or(|v| v > desc.Height)
+        {
+            return Err("Invalid recording surface".into());
+        }
+        if self.staging.as_ref().is_none_or(|tex| {
+            let old = tex.desc();
+            (old.Width, old.Height, old.Format) != (source_width, source_height, desc.Format)
+        }) {
+            self.staging = Some(StagingTexture::new(
+                frame.device(),
+                source_width,
+                source_height,
+                desc.Format,
+            )?);
+        }
+        let texture = self.staging.as_ref().unwrap().texture();
+        let area = D3D11_BOX {
+            left: x,
+            top: y,
+            right: x + source_width,
+            bottom: y + source_height,
+            front: 0,
+            back: 1,
+        };
+        let context = frame.device_context();
+        let mut mapped = D3D11_MAPPED_SUBRESOURCE::default();
+        // The capture callback owns this context. Map blocks until the bounded
+        // copy is ready. No reference to the mapped BGRA rows escapes Unmap.
+        unsafe {
+            context.CopySubresourceRegion(
+                texture,
+                0,
+                0,
+                0,
+                0,
+                frame.as_raw_texture(),
+                0,
+                Some(&area),
+            );
+            context.Map(texture, 0, D3D11_MAP_READ, 0, Some(&mut mapped))?;
+        }
+        let stride = mapped.RowPitch as usize;
+        let source = unsafe {
+            std::slice::from_raw_parts(mapped.pData.cast::<u8>(), stride * source_height as usize)
+        };
         self.content_size = (source_width, source_height);
         let (scaled_width, scaled_height) = fit_size((source_width, source_height), self.size);
-        let stride = buffer.row_pitch() as usize;
         let (left, top) = ((width - scaled_width) / 2, (height - scaled_height) / 2);
         if self.size != (scaled_width, scaled_height) {
             self.latest_pixels.fill(0);
         }
-        let mut buffer = buffer;
-        let source = buffer.as_raw_buffer();
         for y in 0..scaled_height {
             let src_y = (y * source_height / scaled_height) as usize;
             let src_row = &source[src_y * stride..][..(source_width * 4) as usize];
@@ -1268,16 +1463,27 @@ impl Video {
                 }
             }
         }
+        unsafe { context.Unmap(texture, 0) };
         self.new_frame = true;
         Ok(())
     }
 
     fn repeat_if_due(&mut self, position: Duration, use_latest: bool) -> Result<(), CaptureError> {
-        if self
-            .last_sample
-            .is_some_and(|last| position.saturating_sub(last) >= FRAME_INTERVAL)
-        {
-            self.file_sample(position, use_latest)?;
+        let Some(last) = self.last_sample else {
+            return Ok(());
+        };
+        let slot = frame_slot(position.saturating_sub(self.offset), self.frame_rate);
+        let prior = frame_slot(last.saturating_sub(self.offset), self.frame_rate);
+        // Give new screen pixels priority over repeats from the static-frame timer.
+        let slot = if !self.new_frame && use_latest {
+            slot.saturating_sub(1)
+        } else {
+            slot
+        };
+        if slot > prior {
+            let sample = self.offset
+                + Duration::from_nanos(slot * 1_000_000_000 / u64::from(self.frame_rate));
+            self.file_sample(sample, use_latest)?;
         }
         Ok(())
     }
@@ -1347,6 +1553,7 @@ impl GraphicsCaptureApiHandler for Capture {
                     size,
                     self.has_audio,
                     self.quality,
+                    self.options.frame_rate,
                     self.options.masks.clone(),
                     self.camera.clone(),
                     self.controls.clone(),
@@ -1464,6 +1671,7 @@ pub(super) fn record_with_controls(
         return Err("lowSpaceStopped");
     }
     let item = capture_item(source)?;
+    item.validate_rate(options.frame_rate)?;
     if options.masks.len() > 12
         || options.masks.iter().any(|rect| !rect.valid())
         || options.camera.is_some_and(|rect| !rect.valid())
@@ -1552,7 +1760,7 @@ pub(super) fn record_with_controls(
         cursor,
         DrawBorderSettings::Default,
         SecondaryWindowSettings::Default,
-        MinimumUpdateIntervalSettings::Default,
+        capture_interval(options.frame_rate),
         DirtyRegionSettings::Default,
         ColorFormat::Bgra8,
         (
@@ -1617,10 +1825,14 @@ pub(super) fn record_with_controls(
             }
         };
     // Media Foundation may buffer an entire MP4 before updating its size on disk.
-    let mut bytes_per_second =
-        u64::from(options.quality.video().1) / 8 + if audio.is_some() { 24_000 } else { 0 };
+    let mut bytes_per_second = u64::from(options.quality.bitrate(options.frame_rate)) / 8
+        + if audio.is_some() { 24_000 } else { 0 };
     let mut completed_chunk_bytes = 0u64;
     let mut was_pressed = true;
+    let mut next_cursor_ms = 0;
+    let cursor_interval = 1000 / u64::from(options.frame_rate.max(60));
+    let poll_interval =
+        Duration::from_micros((500_000 / u64::from(options.frame_rate)).min(10_000));
     let mut previous_annotation = Annotation::Off;
     let mut overlay = None;
     let mut overlay_failed = false;
@@ -1830,7 +2042,26 @@ pub(super) fn record_with_controls(
                     overlay_frame = annotation_frame(item, region, video);
                     update_overlay = true;
                 }
-                if matches!(options.cursor, Cursor::Highlight) {
+                // Capture normalized video coordinates only. Never rescale a live frame.
+                let ms = position.as_millis() as u64;
+                if active && ms >= next_cursor_ms {
+                    next_cursor_ms = ms + cursor_interval;
+                    if let Some(point) = cursor_point(item, region)
+                        .and_then(|p| display_point(video.content_size, video.size, p))
+                    {
+                        if let Ok(mut live) = controls.lock() {
+                            live.cursor_trail.sample(ms, point, video.size);
+                        }
+                    }
+                }
+                if matches!(options.cursor, Cursor::Ring) {
+                    video.highlight = if active {
+                        cursor_point(item, region)
+                            .map(|(x, y)| (x, y, position + Duration::from_millis(80)))
+                    } else {
+                        None
+                    };
+                } else if matches!(options.cursor, Cursor::Highlight) {
                     let pressed = unsafe {
                         GetAsyncKeyState(i32::from(VK_LBUTTON.0)) < 0
                             || GetAsyncKeyState(i32::from(VK_RBUTTON.0)) < 0
@@ -1904,7 +2135,13 @@ pub(super) fn record_with_controls(
                                 if controls.lock().unwrap().fail_encoder_checkpoint {
                                     return Err("Media Foundation test failure (0xC00D6D60)".into());
                                 }
-                                Video::encoder(&path, video.size, audio.is_some(), options.quality)
+                                Video::encoder(
+                                    &path,
+                                    video.size,
+                                    audio.is_some(),
+                                    options.quality,
+                                    options.frame_rate,
+                                )
                             })()
                             .map_err(|error| {
                                 // The current encoder is still active and can finish this recording.
@@ -2022,7 +2259,7 @@ pub(super) fn record_with_controls(
                 }
             }
         }
-        thread::sleep(CAPTURE_POLL_INTERVAL);
+        thread::sleep(poll_interval);
     }
     drop(drawing_input);
     drop(overlay);
@@ -2742,6 +2979,219 @@ mod split_tests {
             fs::remove_file(path).unwrap();
         }
         fs::remove_dir(root).unwrap();
+    }
+
+    #[test]
+    fn frame_deadlines_and_monitor_limits() {
+        let legacy: RecordingOptions = serde_json::from_str("{}").unwrap();
+        assert_eq!(legacy.frame_rate, 30);
+        let high: RecordingOptions = serde_json::from_str(r#"{"frameRate":180}"#).unwrap();
+        assert_eq!(high.frame_rate, 180);
+        assert_eq!(serde_json::to_value(&high).unwrap()["frameRate"], 180);
+        assert!(RecordingOptions {
+            frame_rate: 0,
+            ..legacy
+        }
+        .validate_limits()
+        .is_err());
+        assert_eq!(recording_rates(None, [60, 240]), [30]);
+        assert_eq!(recording_rates(Some(59), [59, 60, 120]), [30, 59]);
+        assert_eq!(
+            recording_rates(Some(180), [144, 60, 144, 180, 200]),
+            [30, 60, 144, 180]
+        );
+        assert_eq!(
+            recording_rates(Some(155), [1, 25, 75, 240]),
+            [25, 30, 75, 155]
+        );
+        assert_eq!(recording_rates(Some(360), [120, 240, 300]), [30, 120, 240]);
+        for fps in [24, 30, 60, 120, 144, 165, 180, 240] {
+            for i in 0..=fps * 10 {
+                let at = Duration::from_secs_f64(f64::from(i) / f64::from(fps));
+                assert_eq!(frame_slot(at, fps), u64::from(i));
+            }
+        }
+    }
+
+    #[test]
+    #[ignore = "requires an interactive Windows display"]
+    fn native_display_rates() {
+        let sources = sources().unwrap();
+        assert!(sources.iter().any(|s| s.kind == "monitor"));
+        for item in sources.iter().filter(|s| s.kind == "monitor") {
+            let current = source_rates(&item.id).unwrap();
+            println!("{}", serde_json::to_string(&current).unwrap());
+            let monitor = capture_item(&item.id).unwrap().monitor().unwrap();
+            assert_eq!(
+                current.refresh_hz,
+                monitor.refresh_rate().ok().filter(|hz| *hz > 1)
+            );
+            assert_eq!(current.frame_rates, item.rates.frame_rates);
+            assert!(current.frame_rates.contains(&30));
+            for rate in current.frame_rates {
+                assert!(CaptureTarget::Monitor(monitor).validate_rate(rate).is_ok());
+            }
+        }
+    }
+
+    #[test]
+    #[ignore = "requires an interactive Windows display and FFmpeg"]
+    fn native_motion_rates() {
+        let monitors = sources().unwrap();
+        let display = monitors.iter().find(|s| s.kind == "monitor").unwrap();
+        println!(
+            "Display {:?} Hz, rates {:?}",
+            display.rates.refresh_hz, display.rates.frame_rates
+        );
+        let finished = AtomicBool::new(false);
+        thread::scope(|scope| {
+            let (send, receive) = std::sync::mpsc::channel();
+            let finished = &finished;
+            scope.spawn(move || {
+                const W: i32 = 1920;
+                const H: i32 = 1080;
+                let window = unsafe {
+                    CreateWindowExW(
+                        WS_EX_TOPMOST,
+                        w!("STATIC"),
+                        w!("ToolKnit Motion Test"),
+                        WS_POPUP,
+                        0,
+                        0,
+                        W,
+                        H,
+                        None,
+                        None,
+                        None,
+                        None,
+                    )
+                };
+                assert_ne!(window.0, 0);
+                unsafe { ShowWindow(window, SW_SHOWNOACTIVATE) };
+                let mut pixels = vec![0_u32; (W * H) as usize];
+                let mut frame = 0;
+                let mut bitmap = BITMAPINFO::default();
+                bitmap.bmiHeader = BITMAPINFOHEADER {
+                    biSize: std::mem::size_of::<BITMAPINFOHEADER>() as u32,
+                    biWidth: W,
+                    biHeight: -H,
+                    biPlanes: 1,
+                    biBitCount: 32,
+                    biCompression: BI_RGB.0,
+                    ..Default::default()
+                };
+                let dc = unsafe { GetDC(window) };
+                let mut message = MSG::default();
+                let mut sent = false;
+                while !finished.load(Ordering::Acquire) {
+                    while unsafe { PeekMessageW(&mut message, window, 0, 0, PM_REMOVE).as_bool() } {
+                        unsafe { DispatchMessageW(&message) };
+                    }
+                    let left = (frame * 6) % (W as usize - 60);
+                    for row in pixels.chunks_exact_mut(W as usize) {
+                        row.fill(0x203040);
+                        row[left..left + 60].fill(0xffffff);
+                    }
+                    frame += 1;
+                    unsafe {
+                        StretchDIBits(
+                            dc,
+                            0,
+                            0,
+                            W,
+                            H,
+                            0,
+                            0,
+                            W,
+                            H,
+                            Some(pixels.as_ptr().cast()),
+                            &bitmap,
+                            DIB_RGB_COLORS,
+                            SRCCOPY,
+                        );
+                        let _ = GdiFlush();
+                    }
+                    if !sent {
+                        let source = window_id(&Window::from_raw_hwnd(window.0 as *mut _)).unwrap();
+                        send.send(source).unwrap();
+                        sent = true;
+                    }
+                    unsafe { windows::Win32::Graphics::Dwm::DwmFlush().unwrap() };
+                }
+                unsafe {
+                    ReleaseDC(window, dc);
+                    DestroyWindow(window).unwrap();
+                }
+            });
+            let source = receive.recv_timeout(Duration::from_secs(3)).unwrap();
+            let rates = display.rates.frame_rates.clone();
+            let mut clips = Vec::new();
+            for fps in [30, 60, 120, 180]
+                .into_iter()
+                .filter(|fps| rates.contains(fps))
+            {
+                let dest =
+                    std::env::temp_dir().join(format!("motion-{}-{fps}.mp4", std::process::id()));
+                let options = RecordingOptions {
+                    frame_rate: fps,
+                    stop_after_seconds: 2,
+                    cursor: Cursor::Hide,
+                    ..Default::default()
+                };
+                let result = record(
+                    finished,
+                    &Arc::new(RecordingTimeline::default()),
+                    &source,
+                    dest.to_str().unwrap(),
+                    AudioOptions::default(),
+                    &options,
+                    None,
+                    &AtomicU64::new(u64::MAX),
+                    || {},
+                    || {},
+                );
+                clips.push((fps, result));
+            }
+            finished.store(true, Ordering::Release);
+            for (fps, result) in clips {
+                let (path, warning) = result.unwrap().unwrap();
+                assert!(warning.is_none());
+                let frames = Command::new("ffmpeg")
+                    .args(["-loglevel", "error", "-i"])
+                    .arg(&path)
+                    .args([
+                        "-vf",
+                        "crop=iw:2:0:ih/2,scale=320:2",
+                        "-pix_fmt",
+                        "gray",
+                        "-fps_mode",
+                        "passthrough",
+                        "-f",
+                        "rawvideo",
+                        "pipe:1",
+                    ])
+                    .output()
+                    .unwrap();
+                assert!(frames.status.success());
+                let centers: Vec<_> = frames
+                    .stdout
+                    .chunks_exact(640)
+                    .filter_map(|f| f[..320].iter().position(|p| *p > 160))
+                    .collect();
+                let distinct = 1 + centers.windows(2).filter(|p| p[0] != p[1]).count();
+                let ms = media::duration(&path).unwrap();
+                println!(
+                    "MOTION fps={fps} ms={ms} decoded={} changes={distinct} visible_fps={:.1}",
+                    frames.stdout.len() / 640,
+                    distinct as f64 * 1000.0 / ms as f64
+                );
+                assert!(distinct as u64 >= u64::from(fps.min(60)) * ms / 1500 && ms >= 1800);
+                assert!(
+                    ((frames.stdout.len() / 640) as f64 * 1000.0 / ms as f64 - fps as f64).abs()
+                        < 3.0
+                );
+            }
+        });
     }
 
     #[test]

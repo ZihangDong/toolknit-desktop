@@ -464,8 +464,17 @@ pub(super) fn edit(
     titles: Vec<Chapter>,
     mut cuts: Vec<[u64; 2]>,
     record_history: bool,
+    zoom: &[(u64, f64)],
+    zoom_frame_rate: u32,
+    history_id: Option<i64>,
 ) -> Result<PathBuf, &'static str> {
-    let input_duration = duration(input).ok_or("invalidTrim")?;
+    let probe = ffmpeg()?
+        .args(["-loglevel", "info", "-i"])
+        .arg(input)
+        .output()
+        .map_err(|error| report("trimFailed", error))?;
+    let info = String::from_utf8_lossy(&probe.stderr);
+    let input_duration = parse_duration(&info).ok_or("invalidTrim")?;
     let end_ms = end_ms.min(input_duration);
     if end_ms.saturating_sub(start_ms) < 100 {
         return Err("invalidTrim");
@@ -504,6 +513,21 @@ pub(super) fn edit(
     }
     let temporary = windows_capture::TemporaryMp4::create(target.parent().ok_or("invalidPath")?)?;
     let mut command = ffmpeg()?;
+    let points = if zoom.is_empty() {
+        Vec::new()
+    } else {
+        history::cursor_trail(history_id)?
+    };
+    let (_commands, camera) = super::zoom::prepare(
+        &mut command,
+        &info,
+        zoom,
+        &points,
+        if cuts.is_empty() { start_ms } else { 0 },
+        end_ms,
+        input_duration,
+        zoom_frame_rate,
+    )?;
     if cuts.is_empty() {
         command
             .args(["-ss", &seconds(start_ms), "-i"])
@@ -518,27 +542,38 @@ pub(super) fn edit(
                 "-map_chapters",
                 "-1",
                 "-vf",
-                "setpts=PTS-STARTPTS",
+                &format!("{camera}setpts=PTS-STARTPTS"),
             ]);
     } else {
-        let info = ffmpeg()?
-            .args(["-loglevel", "info", "-i"])
-            .arg(input)
-            .output()
-            .map_err(|error| report("trimFailed", error))?;
-        let audio = String::from_utf8_lossy(&info.stderr)
+        let audio = info
             .lines()
             .filter(|line| line.trim_start().starts_with("Stream #0:") && line.contains(": Audio:"))
             .count();
         let mut graph = String::new();
         let mut labels = String::new();
         use std::fmt::Write as _;
+        if !camera.is_empty() {
+            let _ = write!(
+                graph,
+                "[0:v:0]setpts=PTS-STARTPTS,{camera}split={}",
+                intervals.len()
+            );
+            for i in 0..intervals.len() {
+                let _ = write!(graph, "[zoom{i}]");
+            }
+            graph.push(';');
+        }
         for (index, [from, to]) in intervals.iter().enumerate() {
+            let source = if camera.is_empty() {
+                "0:v:0".to_owned()
+            } else {
+                format!("zoom{index}")
+            };
             let start = seconds(*from);
             let end = seconds(*to);
             let _ = write!(
                 graph,
-                "[0:v:0]trim=start={start}:end={end},setpts=PTS-STARTPTS[v{index}];"
+                "[{source}]trim=start={start}:end={end},setpts=PTS-STARTPTS[v{index}];"
             );
             let _ = write!(labels, "[v{index}]");
             for track in 0..audio {
@@ -1368,6 +1403,123 @@ mod recording_recovery_tests {
         let root = app_data.join(label);
         fs::create_dir_all(&root).unwrap();
         root
+    }
+
+    #[test]
+    #[ignore = "requires the FFmpeg runtime"]
+    fn zoom_export_follows_cursor_transitions_and_preserves_cuts() {
+        let root = recovery_test_root("zoom-track");
+        let source = root.join("source.mp4");
+        run(
+            ffmpeg()
+                .unwrap()
+                .args([
+                    "-f",
+                    "lavfi",
+                    "-i",
+                    "color=black:s=320x180:r=30:d=4,drawbox=x=230:y=80:w=20:h=20:c=white:t=fill",
+                    "-f",
+                    "lavfi",
+                    "-i",
+                    "sine=duration=4",
+                    "-c:v",
+                    "libx264",
+                    "-c:a",
+                    "aac",
+                ])
+                .arg(&source),
+            "trimFailed",
+        )
+        .unwrap();
+        let path = source.to_str().unwrap();
+        let cursor = [[0, 7500, 5000], [2400, 7500, 5000], [2500, 5000, 5000]];
+        history::record_with_cursor(path, 4000, &[], history::fingerprint(&source), &cursor)
+            .unwrap();
+        let id = history::id_for_path(path).unwrap().unwrap();
+        assert_eq!(history::cursor_trail(Some(id)).unwrap(), cursor);
+        let track = [(0, 1.0), (1000, 2.0), (3000, 1.0)];
+        for (name, cuts, start, rate) in [
+            ("zoom", vec![], 0, 0),
+            ("cut", vec![[1600, 1900]], 200, 180),
+        ] {
+            let output = root.join(format!("{name}.mp4"));
+            let saved = edit(
+                &source,
+                output.to_str().unwrap(),
+                start,
+                4000,
+                vec![],
+                vec![],
+                cuts,
+                false,
+                &track,
+                rate,
+                Some(id),
+            )
+            .unwrap();
+            let removed = if start == 0 { 0 } else { 300 };
+            assert!(duration(&saved).unwrap().abs_diff(4000 - start - removed) < 80);
+            let decoded = ffmpeg()
+                .unwrap()
+                .arg("-i")
+                .arg(&saved)
+                .args(["-an", "-f", "rawvideo", "-pix_fmt", "gray", "pipe:1"])
+                .output()
+                .unwrap();
+            assert!(decoded.status.success());
+            let fps = u64::from(rate.max(60));
+            let expected = (4000 - start - removed) * fps / 1000;
+            let count = decoded.stdout.len() as u64 / (320 * 180);
+            assert!(count.abs_diff(expected) <= 2, "{count} vs {expected}");
+            let begin = ((800 - start) * fps / 1000) as usize;
+            let end = ((1200 - start) * fps / 1000) as usize;
+            let frames = decoded
+                .stdout
+                .chunks_exact(320 * 180)
+                .skip(begin)
+                .take(end - begin);
+            let edges: std::collections::HashSet<_> = frames
+                .map(|pixels| pixels[90 * 320..91 * 320].iter().position(|&p| p > 150))
+                .collect();
+            println!(
+                "{name}: {count} frames at {fps} fps, {} distinct edge positions",
+                edges.len()
+            );
+            assert!(edges.len() >= if fps > 60 { 25 } else { 12 });
+            let white = |time: u64| {
+                let ms = time - start - if time > 1900 { removed } else { 0 };
+                let pos = (ms * fps / 1000) as usize * 320 * 180 + 90 * 320;
+                let row = &decoded.stdout[pos..pos + 320];
+                let hits: Vec<_> = row
+                    .iter()
+                    .enumerate()
+                    .filter(|(_, v)| **v > 150)
+                    .map(|(i, _)| i)
+                    .collect();
+                (hits.len(), hits.first().copied().unwrap_or(999))
+            };
+            let a = white(500);
+            let b = white(1000);
+            let c = white(1400);
+            let d = white(2200);
+            let e = white(2700);
+            let f = white(3400);
+            println!("{name}: {a:?} {b:?} {c:?} {d:?} {e:?} {f:?}");
+            assert!((18..=22).contains(&a.0) && (26..=34).contains(&b.0));
+            assert!((38..=42).contains(&c.0) && c.1.abs_diff(140) < 4);
+            assert_eq!(c, d);
+            // At 2× around the middle, half the box remains at the right edge.
+            assert!(e.0.abs_diff(20) <= 2 && e.1.abs_diff(300) <= 2);
+            assert_eq!(a, f);
+            let probe = ffmpeg()
+                .unwrap()
+                .args(["-loglevel", "info", "-i"])
+                .arg(&saved)
+                .output()
+                .unwrap();
+            assert!(String::from_utf8_lossy(&probe.stderr).contains("Audio: aac"));
+        }
+        assert_eq!(recovery_frame_count(&source).unwrap(), 120);
     }
 
     #[test]

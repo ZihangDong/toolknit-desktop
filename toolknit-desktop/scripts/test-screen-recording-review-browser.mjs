@@ -7,7 +7,7 @@ import { createServer } from 'vite';
 const { chromium } = createRequire(import.meta.url)('playwright');
 const output = path.resolve('tmp/test-runs', `recording-review-${Date.now()}`);
 await mkdir(output, { recursive: true });
-const server = await createServer({ configFile: false, logLevel: 'error', cacheDir: path.join(output, 'vite-cache'),
+const server = await createServer({ configFile: false, optimizeDeps: { noDiscovery: true, entries: [] }, logLevel: 'error', cacheDir: path.join(output, 'vite-cache'),
   server: { host: '127.0.0.1', port: 0, hmr: false, watch: null } });
 await server.listen();
 const browser = await chromium.launch({ headless: true,
@@ -55,8 +55,16 @@ async function fixture(lang = 'zh') {
     };
     qa.pending = key => pending.has(key);
     window.__TAURI_INTERNALS__ = {
+      metadata: { currentWindow: { label: 'main' } },
       convertFileSrc: () => '',
       invoke: async (command, args) => {
+        if (command === 'plugin:window|is_fullscreen') return !!qa.full;
+        if (command === 'plugin:window|set_fullscreen') {
+          qa.changes.push(args.value);
+          await hold('resize');
+          qa.full = args.value;
+          return;
+        }
         if (command !== 'plugin:dialog|save') throw Error(command);
         qa.dialogs.push(args);
         return hold('saveDialog', 'C:/Videos/output.mp4');
@@ -68,7 +76,10 @@ async function fixture(lang = 'zh') {
       node.textContent = node.dataset.i18n.split('.').reduce((value, key) => value?.[key], locale) ?? '';
     });
     const clock = ms => new Date(ms).toISOString().slice(11, 19);
-    qa.review = createRecordingReview({ find: q, scope, tr, clock,
+    qa.changes = [];
+    qa.viewing = [];
+    qa.review = createRecordingReview({ find: q, scope, tr, clock, isTauri: true,
+      onViewing: value => qa.viewing.push(value),
       ensureFfmpegAvailable: () => hold('dependency', qa.available),
       showDependencyGate: options => qa.gates.push(options),
       openLazyTool: async () => ({ raw: { openRecording() {} } }),
@@ -76,7 +87,7 @@ async function fixture(lang = 'zh') {
       async call(action, fields) {
         qa.calls.push({ action, ...fields });
         if (action === 'previewHistory' || action === 'previewSaved') {
-          return hold('preview', { id: fields?.id ?? null, path: `C:/Videos/clip-${fields?.id ?? 'saved'}.mp4`, markers: [1000], chapters: [] });
+          return hold('preview', { id: fields?.id ?? null, path: `C:/Videos/clip-${fields?.id ?? 'saved'}.mp4`, markers: [1000], chapters: [], cursorTrail: fields?.id === 1 ? [[0,7500,5000],[3000,7500,5000]] : [] });
         }
         if (action === 'defaultVideoPath') return hold('defaultPath', 'C:/Videos/output.mp4');
         if (action === 'playHistory') return hold('player', null);
@@ -92,6 +103,94 @@ async function fixture(lang = 'zh') {
 }
 
 const cases = [
+  ['full screen preserves the zoom track, current time and mute state', async page => {
+    const field = name => page.locator('[data-rec-' + name + ']');
+    await page.evaluate(() => {
+      q('seek').value = '1200';
+      q('seek').dispatchEvent(new Event('input'));
+      q('split').click();
+      q('factor').value = '2';
+      q('factor').dispatchEvent(new Event('change'));
+    });
+    await field('fullscreen').click();
+    await page.waitForFunction(() => qa.full);
+    assert.deepEqual(await field('player').boundingBox(), { x: 0, y: 0, width: 1024, height: 900 });
+    await field('viewer-mute').click();
+    await page.evaluate(() => {
+      q('viewer-seek').value = '2700';
+      q('viewer-seek').dispatchEvent(new Event('input'));
+    });
+    const transform = await page.evaluate(() => q('video').style.transform);
+    assert.match(transform, /scale\(2\)/);
+    await page.keyboard.press('Escape');
+    await page.waitForFunction(() => !qa.full);
+    assert.ok(await field('viewer-controls').isHidden());
+    assert.equal(await field('segments').locator('button').count(), 2);
+    assert.deepEqual(await page.evaluate(() => [q('video').style.transform, q('video').currentTime, q('video').muted]), [transform, 2.7, true]);
+    assert.deepEqual(await page.evaluate(() => qa.viewing), [true, false]);
+    await field('video').dblclick();
+    await page.waitForFunction(() => qa.full);
+    await field('exit-fullscreen').click();
+    await page.waitForFunction(() => !qa.full);
+    assert.deepEqual(await page.evaluate(() => qa.changes), [true, false, true, false]);
+  }],
+  ['full screen leaves an existing fullscreen host alone and cleans up on replacement', async page => {
+    await page.evaluate(() => { qa.full = true; q('fullscreen').click(); });
+    await page.locator('[data-rec-exit-fullscreen]').click();
+    assert.deepEqual(await page.evaluate(() => qa.changes), []);
+    await page.evaluate(() => { qa.full = false; qa.holds.push('resize'); q('fullscreen').click(); });
+    await page.waitForFunction(() => qa.pending('resize'));
+    await page.evaluate(async () => { await qa.open(2); qa.release('resize'); });
+    await page.waitForFunction(() => qa.changes.length === 2 && !qa.full);
+    assert.deepEqual(await page.evaluate(() => qa.changes), [true, false]);
+    assert.equal(await page.locator('[data-rec-viewer-controls]').isHidden(), true);
+  }],
+  ['zoom segments follow the cursor, ease across joins and export against the original clock', async page => {
+    const seek = ms => page.evaluate(ms => {
+      q('seek').value = String(ms);
+      q('seek').dispatchEvent(new Event('input'));
+    }, ms);
+    const factor = value => page.evaluate(value => {
+      q('factor').value = String(value);
+      q('factor').dispatchEvent(new Event('change'));
+    }, value);
+    assert.equal(await page.locator('[data-rec-segments] button').count(), 1);
+    assert.equal(await page.locator('[data-rec-factor]').inputValue(), '1');
+    assert.ok(await page.locator('[data-rec-export-rate-field]').isHidden());
+    await seek(1000);
+    await page.locator('[data-rec-split]').click();
+    await factor(1.5);
+    const rate = page.locator('[data-rec-export-rate]');
+    assert.equal(await rate.inputValue(), '0');
+    await rate.selectOption('180');
+    await seek(2500);
+    await page.locator('[data-rec-split]').click();
+    await factor(2);
+    await seek(4000);
+    await page.locator('[data-rec-split]').click();
+    await factor(1);
+    assert.deepEqual(await page.locator('[data-rec-segments] button').allTextContents(), ['1×','1.5×','2×','1×']);
+    for (const [ms, z] of [[0,1],[1000,1.25],[1800,1.5],[2500,1.75],[3500,2],[4000,1.5],[4900,1]]) {
+      await seek(ms);
+      const transform = await page.evaluate(() => q('video').style.transform);
+      if (z === 1) assert.equal(transform, '');
+      else assert.ok(transform.endsWith('scale(' + z + ')'), transform);
+      if (z === 2) assert.match(transform, /-100%/);
+    }
+    await page.locator('[data-rec-trim]').click();
+    await page.waitForFunction(() => qa.calls.some(c => c.action === 'trim'));
+    assert.deepEqual(await page.evaluate(() => qa.calls.find(c => c.action === 'trim').zoom), [[0,1],[1000,1.5],[2500,2],[4000,1]]);
+    assert.equal(await page.evaluate(() => qa.calls.find(c => c.action === 'trim').zoomFrameRate), 180);
+    await page.locator('[data-rec-merge]').click();
+    assert.equal(await page.locator('[data-rec-segments] button').count(), 3);
+    await page.evaluate(() => qa.open(2));
+    assert.equal(await page.locator('[data-rec-segments] button').count(), 1);
+    await factor(2);
+    assert.equal(await rate.inputValue(), '0');
+    assert.match(await page.evaluate(() => q('video').style.transform), /-50%/);
+    await page.locator('[data-rec-reset-zoom]').click();
+    assert.equal(await page.evaluate(() => q('video').style.transform), '');
+  }],
   ['chapter dependency check cannot open a dialog after switching recordings', async page => {
     await page.evaluate(() => qa.holds.push('dependency'));
     await page.locator('[data-rec-chapter-export]').click();

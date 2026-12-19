@@ -1,7 +1,8 @@
+import { createZoomTrack } from './zoom-track.js';
 import { loadTauriDialog, tauriCorePromise } from '../../platform/tauri-runtime.js';
 import { videoExtension, videoStem, videoSaveFilters } from '../video-tools/video-output.js';
 
-export function createRecordingReview({ find, call, scope, tr, clock, openLazyTool, ensureFfmpegAvailable, showDependencyGate, onSaved }) {
+export function createRecordingReview({ find, call, scope, tr, clock, isTauri, onViewing, openLazyTool, ensureFfmpegAvailable, showDependencyGate, onSaved }) {
   const panel = find('review-panel');
   const savedNotice = find('review-notice');
   const media = find('video');
@@ -13,6 +14,7 @@ export function createRecordingReview({ find, call, scope, tr, clock, openLazyTo
   let returnFocus = null;
   let busy = false;
   let cuts = [];
+  const zoom = createZoomTrack({ find, media, tr, clock, scope, isTauri, onViewing, selection, getCuts: () => cuts });
   let previewUnavailable = false;
   const targetInput = find('target-mb');
   const targetResult = find('target-result');
@@ -114,6 +116,7 @@ export function createRecordingReview({ find, call, scope, tr, clock, openLazyTo
     if (scope.disposed) return;
     find('review-latest').disabled = busy;
     renderTarget();
+    zoom.render(busy);
     const ready = recording && Number.isFinite(media.duration) && media.duration > 0;
     start.disabled = end.disabled = !ready || busy;
     const [from, to] = selection();
@@ -184,6 +187,7 @@ export function createRecordingReview({ find, call, scope, tr, clock, openLazyTo
     revision++;
     if (restore && returnFocus?.isConnected) returnFocus.focus();
     returnFocus = null;
+    zoom.reset();
     media.pause();
     media.removeAttribute('src');
     media.load();
@@ -205,6 +209,7 @@ export function createRecordingReview({ find, call, scope, tr, clock, openLazyTo
     cuts = [];
     start.value = end.value = start.max = end.max = '0';
     renderCuts();
+    zoom.reset();
     media.pause();
     media.removeAttribute('src');
     media.load();
@@ -278,6 +283,7 @@ export function createRecordingReview({ find, call, scope, tr, clock, openLazyTo
     if (scope.disposed || !recording || busy || find('trim').disabled) return;
     const current = recording;
     const [from, to] = selection();
+    const edits = zoom.edits();
     const removed = cuts.filter(([left, right]) => right > from && left < to)
       .map(([left, right]) => [Math.max(left, from), Math.min(right, to)]);
     busy = true;
@@ -290,11 +296,11 @@ export function createRecordingReview({ find, call, scope, tr, clock, openLazyTo
         else announce('needsFfmpeg');
         return;
       }
-      const name = videoStem(current.path) + '-trim.mp4';
+      const name = videoStem(current.path) + (edits.length ? '-zoom.mp4' : '-trim.mp4');
       const path = await chooseExportPath(current, name, 'mp4');
       if (!path || !isCurrent(current)) return;
       announce('saving');
-      await call('trim', { id: current.id, inputPath: current.path, path, startMs: from, endMs: to, cuts: removed });
+      await call('trim', { id: current.id, inputPath: current.path, path, startMs: from, endMs: to, cuts: removed, ...(edits.length ? { zoom: edits, zoomFrameRate: zoom.exportRate() } : {}) });
       if (isCurrent(current)) announce('trimSaved');
       void onSaved();
     } catch (error) {
@@ -310,11 +316,13 @@ export function createRecordingReview({ find, call, scope, tr, clock, openLazyTo
     start.max = end.max = String(media.duration);
     start.value = '0';
     end.value = end.max;
+    zoom.load(recording.cursorTrail);
     render();
   });
   scope.event(media, 'error', () => {
     if (!recording) return;
     previewUnavailable = true;
+    zoom.reset();
     announce('previewFailed');
     render();
   });

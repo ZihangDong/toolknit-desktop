@@ -77,6 +77,10 @@ impl History {
                 FOREIGN KEY (recording_id, position_ms)
                     REFERENCES recording_markers(recording_id, position_ms) ON DELETE CASCADE
              );
+             CREATE TABLE IF NOT EXISTS recording_cursor_trails (
+                recording_id INTEGER PRIMARY KEY REFERENCES recordings(id) ON DELETE CASCADE,
+                samples BLOB NOT NULL
+             );
              CREATE TABLE IF NOT EXISTS recording_operations (
                 recording_id INTEGER PRIMARY KEY REFERENCES recordings(id) ON DELETE CASCADE,
                 operation_id TEXT NOT NULL
@@ -126,6 +130,7 @@ impl History {
             chapters,
             operation_id,
             fingerprint,
+            &[],
         )
     }
 
@@ -138,6 +143,7 @@ impl History {
         chapters: &[Chapter],
         operation_id: Option<&str>,
         fingerprint: Option<Fingerprint>,
+        cursor: &[[u32; 3]],
     ) -> rusqlite::Result<()> {
         let transaction = self.0.transaction()?;
         transaction.execute(
@@ -147,6 +153,18 @@ impl History {
         )?;
         let id = transaction.last_insert_rowid();
         if let Some(fingerprint) = fingerprint {
+            if !cursor.is_empty() {
+                let mut bytes = Vec::with_capacity(cursor.len() * 8);
+                for &[ms, x, y] in cursor {
+                    bytes.extend_from_slice(&ms.to_le_bytes());
+                    bytes.extend_from_slice(&(x as u16).to_le_bytes());
+                    bytes.extend_from_slice(&(y as u16).to_le_bytes());
+                }
+                transaction.execute(
+                    "INSERT INTO recording_cursor_trails (recording_id, samples) VALUES (?1, ?2)",
+                    params![id, bytes],
+                )?;
+            }
             transaction.execute(
                 "INSERT INTO recording_file_identities (recording_id, fingerprint) VALUES (?1, ?2)",
                 params![id, &fingerprint[..]],
@@ -344,6 +362,42 @@ pub(super) fn record_published(
     markers: &[u64],
     fingerprint: Option<Fingerprint>,
 ) -> Result<(), &'static str> {
+    record_with_cursor(path, duration_ms, markers, fingerprint, &[])
+}
+
+#[cfg(windows)]
+pub(super) fn cursor_trail(id: Option<i64>) -> Result<Vec<[u32; 3]>, &'static str> {
+    let Some(id) = id else {
+        return Ok(Vec::new());
+    };
+    let bytes: Option<Vec<u8>> = current_history()?.0.query_row(
+        "SELECT samples FROM recording_cursor_trails WHERE recording_id = ?1 AND length(samples) <= 1600000",
+        [id], |row| row.get(0)
+    ).optional().map_err(report)?;
+    let Some(bytes) = bytes else {
+        return Ok(Vec::new());
+    };
+    let mut points = Vec::with_capacity(bytes.len() / 8);
+    for b in bytes.chunks_exact(8) {
+        let ms = u32::from_le_bytes([b[0], b[1], b[2], b[3]]);
+        let x = u16::from_le_bytes([b[4], b[5]]) as u32;
+        let y = u16::from_le_bytes([b[6], b[7]]) as u32;
+        if x > 10000 || y > 10000 || points.last().is_some_and(|p: &[u32; 3]| p[0] >= ms) {
+            return Ok(Vec::new());
+        }
+        points.push([ms, x, y]);
+    }
+    Ok(points)
+}
+
+#[cfg(windows)]
+pub(super) fn record_with_cursor(
+    path: &str,
+    duration_ms: u64,
+    markers: &[u64],
+    fingerprint: Option<Fingerprint>,
+    cursor: &[[u32; 3]],
+) -> Result<(), &'static str> {
     let saved_at_ms = SystemTime::now()
         .duration_since(UNIX_EPOCH)
         .map_or(0, |duration| duration.as_millis() as i64);
@@ -357,6 +411,7 @@ pub(super) fn record_published(
             &[],
             operation_id.as_deref(),
             fingerprint,
+            cursor,
         )
         .map_err(report)
 }
@@ -693,7 +748,7 @@ mod tests {
 
         // A replacement between publication and database insertion also stays untrusted.
         history
-            .record_with_fingerprint(path, 2, 2000, &[500], &[], None, fingerprint)
+            .record_with_fingerprint(path, 2, 2000, &[500], &[], None, fingerprint, &[])
             .unwrap();
         let delayed = history.list().unwrap()[0].id;
         assert_eq!(

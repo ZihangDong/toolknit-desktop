@@ -32,6 +32,8 @@ mod visuals;
 mod webcam;
 #[cfg(windows)]
 mod windows_capture;
+#[cfg(windows)]
+mod zoom;
 use format::VideoOutput;
 use timeline::RecordingTimeline;
 #[cfg(windows)]
@@ -61,6 +63,10 @@ pub(crate) struct AudioOptions {
 #[serde(default, rename_all = "camelCase")]
 pub(crate) struct RecordingOptions {
     include_toolbar: bool,
+    hide_main_on_start: bool,
+    minimize_main_on_start: bool,
+    show_main_on_finish: bool,
+    frame_rate: u32,
     stop_after_seconds: u32,
     split_size_mb: u32,
     quality: Quality,
@@ -79,6 +85,10 @@ impl Default for RecordingOptions {
     fn default() -> Self {
         Self {
             include_toolbar: true,
+            hide_main_on_start: true,
+            minimize_main_on_start: true,
+            show_main_on_finish: true,
+            frame_rate: 30,
             stop_after_seconds: 0,
             split_size_mb: 0,
             quality: Quality::default(),
@@ -97,6 +107,9 @@ impl Default for RecordingOptions {
 
 impl RecordingOptions {
     fn validate_limits(&self) -> Result<(), &'static str> {
+        if !(15..=240).contains(&self.frame_rate) {
+            return Err("unsupportedFrameRate");
+        }
         if self.stop_after_seconds > 86_400 || self.split_size_mb > 100_000 {
             return Err("invalidLimits");
         }
@@ -132,6 +145,11 @@ enum Quality {
 
 impl Quality {
     #[cfg(windows)]
+    fn bitrate(self, frame_rate: u32) -> u32 {
+        (f64::from(self.video().1) * (f64::from(frame_rate) / 30.0).sqrt().max(1.0)) as u32
+    }
+
+    #[cfg(windows)]
     fn video(self) -> (u32, u32) {
         match self {
             Self::Compact => (1280, 3_000_000),
@@ -148,6 +166,7 @@ enum Cursor {
     Show,
     Hide,
     Highlight,
+    Ring,
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
@@ -170,10 +189,13 @@ pub(super) fn select_region(desktop: &Rect, selection: &Rect) -> Result<Region, 
 #[derive(Default)]
 struct Recording {
     phase: Phase,
+    frame_rate: u32,
     #[cfg(windows)]
     page_open: bool,
     #[cfg(windows)]
     hidden_for_capture: bool,
+    #[cfg(windows)]
+    capture_page_owned: bool,
     #[cfg(windows)]
     setup: Option<toolbar::Setup>,
     stop: Option<Arc<AtomicBool>>,
@@ -232,6 +254,8 @@ struct LiveControls {
     fail_encoder_checkpoint: bool,
     #[cfg(windows)]
     toolbar_window: windows::Win32::Foundation::HWND,
+    #[cfg(windows)]
+    cursor_trail: zoom::Trail,
     clear_annotations: bool,
     undo_annotations: usize,
     annotation_count: usize,
@@ -290,11 +314,13 @@ fn acknowledge_interruption(state: &RecordingState, id: &str) -> Result<(), &'st
 #[serde(rename_all = "camelCase")]
 struct Status {
     phase: Phase,
+    frame_rate: u32,
     elapsed_ms: u64,
     path: Option<String>,
     error: Option<&'static str>,
     history_write_failed: bool,
     region: Option<Rect>,
+    region_display: Option<String>,
     marker_count: usize,
     markers: Vec<u64>,
     low_space: bool,
@@ -327,11 +353,13 @@ impl Recording {
         let controls = self.controls.as_ref().and_then(|value| value.lock().ok());
         Status {
             phase: self.phase,
+            frame_rate: self.frame_rate,
             elapsed_ms,
             path: self.path.clone(),
             error: self.error,
             history_write_failed: self.history_write_failed,
             region: self.region.as_ref().map(|region| region.crop.clone()),
+            region_display: self.region.as_ref().map(|region| region.display.clone()),
             marker_count: self.markers.len(),
             markers: self.markers.clone(),
             low_space: self.low_space(),
@@ -739,6 +767,9 @@ pub(crate) enum RecordingRequest {
         countdown: u8,
     },
     Sources,
+    SourceRates {
+        source: String,
+    },
     PickRegion,
     #[serde(rename_all = "camelCase")]
     Start {
@@ -851,6 +882,10 @@ pub(crate) enum RecordingRequest {
         end_ms: u64,
         #[serde(default)]
         cuts: Vec<[u64; 2]>,
+        #[serde(default)]
+        zoom: Vec<(u64, f64)>,
+        #[serde(default)]
+        zoom_frame_rate: u32,
     },
     PreviewEditMedia {
         path: String,
@@ -946,6 +981,32 @@ fn edit_input(
 #[cfg(all(test, windows))]
 mod edit_input_tests {
     use super::{edit_input, history, RecordingRequest};
+
+    #[test]
+    fn main_window_preference_is_independent_of_toolbar_capture() {
+        let legacy: super::RecordingOptions =
+            serde_json::from_str(r#"{"includeToolbar":false}"#).unwrap();
+        assert!(
+            legacy.hide_main_on_start
+                && legacy.minimize_main_on_start
+                && legacy.show_main_on_finish
+                && !legacy.include_toolbar
+        );
+        let keep_open: super::RecordingOptions = serde_json::from_str(
+            r#"{"hideMainOnStart":false,"minimizeMainOnStart":false,"showMainOnFinish":false}"#,
+        )
+        .unwrap();
+        assert!(
+            !keep_open.hide_main_on_start
+                && !keep_open.minimize_main_on_start
+                && !keep_open.show_main_on_finish
+                && keep_open.include_toolbar
+        );
+        assert_eq!(
+            serde_json::to_value(&keep_open).unwrap()["hideMainOnStart"],
+            false
+        );
+    }
 
     #[test]
     fn trim_request_preserves_the_previewed_path_and_accepts_legacy_requests() {
@@ -1058,6 +1119,11 @@ pub(crate) async fn screen_recording(
             }
             #[cfg(not(windows))]
             return Err("unavailable");
+        }
+        #[cfg(windows)]
+        RecordingRequest::SourceRates { source } => {
+            let rates = blocking(move || windows_capture::source_rates(&source)).await?;
+            return Ok(serde_json::json!(rates));
         }
         RecordingRequest::PickRegion => {
             {
@@ -1287,9 +1353,10 @@ pub(crate) async fn screen_recording(
                 .await?
             };
             allow_preview(&app, &input.path)?;
-            let chapters = blocking(move || history::titles(id)).await?;
+            let (chapters, cursor) =
+                blocking(move || Ok((history::titles(id)?, history::cursor_trail(id)?))).await?;
             return Ok(
-                serde_json::json!({ "path": input.path, "id": id, "markers": markers, "chapters": chapters }),
+                serde_json::json!({ "path": input.path, "id": id, "markers": markers, "chapters": chapters, "cursorTrail": cursor }),
             );
         }
         #[cfg(windows)]
@@ -1337,6 +1404,8 @@ pub(crate) async fn screen_recording(
             start_ms,
             end_ms,
             cuts,
+            zoom,
+            zoom_frame_rate,
         } => {
             let current = last_recording(&state);
             let output = export_blocking(move || {
@@ -1350,6 +1419,9 @@ pub(crate) async fn screen_recording(
                     history::titles(id)?,
                     cuts,
                     true,
+                    &zoom,
+                    zoom_frame_rate,
+                    id,
                 )
             })
             .await?;
@@ -1384,6 +1456,9 @@ pub(crate) async fn screen_recording(
                     history::titles(stable_id)?,
                     cuts,
                     record_history,
+                    &[],
+                    0,
+                    stable_id,
                 )
             })
             .await?;
@@ -1609,6 +1684,7 @@ pub(crate) async fn screen_recording(
         }
         #[cfg(not(windows))]
         RecordingRequest::Profiles
+        | RecordingRequest::SourceRates { .. }
         | RecordingRequest::SaveProfile { .. }
         | RecordingRequest::DeleteProfile { .. }
         | RecordingRequest::SelectProfile { .. }
@@ -1777,7 +1853,9 @@ fn begin(
             setup.owner.store(true, Ordering::Release);
         }
         recording.phase = Phase::Starting;
+        recording.frame_rate = options.frame_rate;
         recording.hidden_for_capture = false;
+        recording.capture_page_owned = false;
         recording.operation_id = operation_id.clone();
         recording.stop = Some(stop.clone());
         recording.timeline = Arc::new(RecordingTimeline::default());
@@ -1813,7 +1891,7 @@ fn begin(
             let latest = published.clone();
             let publisher_app = app.clone();
             let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-                toolbar::prepare_capture(&app, stop.clone(), origin);
+                toolbar::prepare_capture(&app, stop.clone(), origin, &options);
                 windows_capture::record_with_controls(
                     &stop,
                     &timeline,
@@ -1825,7 +1903,7 @@ fn begin(
                     &options,
                     region.as_ref(),
                     &free_space,
-                    controls,
+                    controls.clone(),
                     move |output, from, to, final_volume| {
                         let state = publisher_app.state::<RecordingState>();
                         let (from, to) = (from.as_millis() as u64, to.as_millis() as u64);
@@ -1841,11 +1919,17 @@ fn begin(
                             .collect();
                         let path = output.path.to_string_lossy().into_owned();
                         let duration = to.saturating_sub(from);
-                        let failed = history::record_published(
+                        let cursor = controls
+                            .lock()
+                            .unwrap_or_else(|e| e.into_inner())
+                            .cursor_trail
+                            .volume(from, to);
+                        let failed = history::record_with_cursor(
                             &path,
                             duration,
                             &markers,
                             output.fingerprint,
+                            &cursor,
                         )
                         .is_err();
                         *latest.lock().unwrap_or_else(|error| error.into_inner()) =
@@ -1933,7 +2017,7 @@ fn begin(
                 }
             }
             if origin == StartOrigin::Page {
-                toolbar::restore_page(&app, timeline);
+                toolbar::finish_capture(&app, timeline, options.show_main_on_finish);
             }
             update_tray(&app);
         })
