@@ -161,7 +161,9 @@ pub(super) async fn dismiss(app: &tauri::AppHandle) -> Result<(), String> {
         .feedback_revision
         .fetch_add(1, Ordering::AcqRel);
     if let Some(window) = app.get_webview_window(LABEL) {
-        if startup::is_visible(&window) { window_visibility::hide(&window).await?; }
+        if startup::is_visible(&window) {
+            window_visibility::hide(&window).await?;
+        }
     }
     Ok(())
 }

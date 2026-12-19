@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { mkdir, writeFile, readFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, writeFile, readFile } from 'node:fs/promises';
 import { createRequire } from 'node:module';
 import path from 'node:path';
 import { preview } from 'vite';
@@ -8,7 +8,9 @@ import JSZip from 'jszip';
 import { createCanvas } from '@napi-rs/canvas';
 const require = createRequire(process.env.TOOLKNIT_TEST_MODULES ? path.join(process.env.TOOLKNIT_TEST_MODULES, 'package.json') : import.meta.url);
 const { chromium } = require('playwright');
-const out = path.resolve('tmp/pdf-word-workflow-browser'); await mkdir(out, { recursive: true });
+const runs = path.resolve('tmp/test-runs');
+await mkdir(runs, { recursive: true });
+const out = await mkdtemp(path.join(runs, 'pdf-word-workflow-browser-'));
 const pdf = await PDFDocument.create(), regular = await pdf.embedFont(StandardFonts.Helvetica), italic = await pdf.embedFont(StandardFonts.TimesRomanItalic);
 for (let i = 1; i <= 4; i++) { const p = pdf.addPage([595,842]); p.drawText('Page '+i+' alpha', { x:50,y:760,size:12,font:regular }); p.drawText('italic sample', { x:170,y:760,size:12,font:italic,color:rgb(.8,0,0) }); p.drawText('Keep this paragraph', { x:50,y:680,size:12,font:regular }); }
 const picture=createCanvas(80,50),paint=picture.getContext('2d');paint.fillStyle='#347cb4';paint.fillRect(0,0,80,50);paint.fillStyle='#ffc56e';paint.fillRect(15,10,30,30);
@@ -17,10 +19,17 @@ for(const x of [50,170,290])pdf.getPage(0).drawLine({start:{x,y:390},end:{x,y:47
 for(const y of [390,430,470])pdf.getPage(0).drawLine({start:{x:50,y},end:{x:290,y},thickness:.5});
 for(const [text,x,y] of [['Cell A',55,450],['Cell B',175,450],['Cell C',55,410],['Cell D',175,410]])pdf.getPage(0).drawText(text,{x,y,size:10,font:regular});
 const input = { name:'workflow.pdf', mimeType:'application/pdf', buffer:Buffer.from(await pdf.save()) };
+const shortPdf = await PDFDocument.create();
+shortPdf.addPage().drawText('Short document page one');
+shortPdf.addPage().drawText('Short document page two');
+const shortInput = { name:'short.pdf', mimeType:'application/pdf', buffer:Buffer.from(await shortPdf.save()) };
 const one = await PDFDocument.create();one.addPage([300,400]).drawText('Single page local conversion');
 const singleInput={name:'single.pdf',mimeType:'application/pdf',buffer:Buffer.from(await one.save())};
 const security=JSON.parse(await readFile('scripts/fixtures/pdf-word-security.json','utf8'));
-const server = await preview({ configFile:false,logLevel:'error',preview:{host:'127.0.0.1',port:0,open:false} });
+const dist = process.env.TOOLKNIT_TEST_DIST || 'dist';
+const manifest = JSON.parse(await readFile(path.join(dist,'.vite','manifest.json'),'utf8'));
+const server = await preview({ configFile:false,logLevel:'error',
+  build:{outDir:dist},preview:{host:'127.0.0.1',port:0,open:false} });
 const url = 'http://127.0.0.1:'+server.httpServer.address().port+'/', browser = await chromium.launch({ channel:'msedge',headless:true });
   const errors = [], requests = [];
 try {
@@ -29,10 +38,85 @@ try {
   await context.addInitScript(() => {
     localStorage.setItem('toolknit-lang','zh'); localStorage.setItem('toolknit.theme.v3','light');
     const Native=Worker; window.__workers=new Set(); window.__finished=[];
-    window.Worker=class extends Native { constructor(...args){super(...args);window.__workers.add(this);this.addEventListener('message',({data})=>{if(data.result?.schemaVersion&&data.result.pages)window.__scene=data.result;});} terminate(){window.__workers.delete(this);return super.terminate();} postMessage(data,...args){if(data.type==='finish')window.__finished.push(structuredClone(data.document));return super.postMessage(data,...args);} };
+    const NativeObserver = IntersectionObserver;
+    window.__selectorObservers = [];
+    window.IntersectionObserver = class extends NativeObserver {
+      constructor(callback, options) {
+        super(callback, options);
+        if (options?.root?.closest('#pdfWordSelector')) {
+          window.__selectorObservers.push(entries => callback(entries, this));
+        }
+      }
+    };
+    window.Worker=class extends Native {
+      constructor(...args) {
+        super(...args);window.__workers.add(this);
+        this.addEventListener('message',({data})=>{if(data.result?.schemaVersion&&data.result.pages)window.__scene=data.result;});
+      }
+      terminate(){window.__workers.delete(this);return super.terminate();}
+      postMessage(data,...args){
+        if(data.type==='finish') {
+          window.__finished.push(structuredClone(data.document));
+          if(window.__holdFinish) { window.__heldFinish = true; return; }
+        }
+        return super.postMessage(data,...args);
+      }
+    };
   });
   const page=await context.newPage();page.setDefaultTimeout(20000);page.on('pageerror',error=>errors.push(error.message));await page.goto(url);
-  await page.locator('[data-tool="pdf-to-word"]').first().evaluate(node=>node.click());await page.waitForSelector('#pdfWordOverlay.visible');
+  const openConverter = async () => {
+    await page.locator('[data-tool="pdf-to-word"]').first().evaluate(node=>node.click());
+    await page.waitForSelector('#pdfWordOverlay.visible');
+  };
+  await openConverter();
+  const pickButton = page.locator('#pdfWordEmptyPick');
+  const fileInput = page.locator('#pdfWordFileInput');
+  const cancelledChooser = page.waitForEvent('filechooser');
+  await pickButton.click();
+  assert.equal((await cancelledChooser).isMultiple(), false);
+  assert(await pickButton.isDisabled(), 'the picker owns the import button until it settles');
+  await fileInput.dispatchEvent('cancel');
+  assert(await pickButton.isEnabled(), 'cancel restores the import button');
+  assert(await pickButton.evaluate(button => button === document.activeElement), 'cancel restores focus');
+
+  await fileInput.evaluate(element => {
+    element.showPicker = () => { throw new DOMException('Test picker failure', 'NotAllowedError'); };
+  });
+  await pickButton.click();
+  assert.match(await page.locator('#pdfWordStatus').innerText(), /无法打开文件选择窗口/);
+  assert(await pickButton.isEnabled(), 'a picker failure allows an immediate retry');
+  await fileInput.evaluate(element => { delete element.showPicker; });
+  const retriedChooser = page.waitForEvent('filechooser');
+  await pickButton.click();
+  await (await retriedChooser).setFiles(input);
+  await page.waitForSelector('#pdfWordPagesOverlay.visible');
+  await page.keyboard.press('Escape');
+  await page.waitForSelector('#pdfWordPagesOverlay.visible', {state:'hidden'});
+  assert(await pickButton.isEnabled(), 'a second import is available after choosing a PDF and returning');
+
+  const abandonedChooser = page.waitForEvent('filechooser');
+  await pickButton.click();
+  const retiredInput = (await abandonedChooser).element();
+  await page.keyboard.press('Escape');
+  await page.waitForSelector('#pdfWordOverlay.visible', {state:'hidden'});
+  await openConverter();
+  assert(await pickButton.isEnabled(), 'reopening works even if the old picker has not sent a result');
+  const currentChooser = page.waitForEvent('filechooser');
+  await pickButton.click();
+  const currentPicker = await currentChooser;
+  await retiredInput.evaluate(element => {
+    element.dispatchEvent(new Event('cancel', {bubbles:true}));
+    const transfer = new DataTransfer();
+    transfer.items.add(new File(['old picker result'], 'old.pdf', {type:'application/pdf'}));
+    element.files = transfer.files;
+    element.dispatchEvent(new Event('change', {bubbles:true}));
+  });
+  assert(await pickButton.isDisabled(), 'late events from the retired input cannot settle the current picker');
+  assert.equal(await page.locator('#pdfWordProgressOverlay.visible').count(),0);
+  await currentPicker.setFiles(input);
+  await page.waitForSelector('#pdfWordPagesOverlay.visible');
+  await page.keyboard.press('Escape');
+
   const load=async()=>{await page.locator('#pdfWordFileInput').setInputFiles(input);await page.waitForSelector('#pdfWordPagesOverlay.visible');};
   await load();await page.locator('#pdfWordSelectPages').click();await page.waitForSelector('#pdfWordSelector.visible');
   assert(await page.locator('#pdfWordSelectConfirm').isDisabled());
@@ -59,21 +143,64 @@ try {
     assert(contrast>=4.5,`${theme} selector zoom label keeps readable contrast after theme transition`);
     await page.screenshot({path:path.join(out,'selector-'+theme+'.png')});
   }
-  for(const height of [900,480]){
-    await page.setViewportSize({width:1100,height});
-    const fit=await page.locator('#pdfWordSelectConfirm').evaluate(node=>{const r=node.getBoundingClientRect();return r.top>=0&&r.bottom<=innerHeight;});
-    assert(fit,'selection confirm remains visible at low window height');
+  const confirmButton = page.locator('#pdfWordSelectConfirm');
+  for (const viewport of [{width:1100,height:900}, {width:1100,height:480}, {width:720,height:480}]) {
+    await page.setViewportSize(viewport);
+    await settlePaint();
+    const fit = await confirmButton.evaluate(button => {
+      const {top, bottom, left, right, width, height} = button.getBoundingClientRect();
+      return top >= 0 && bottom <= innerHeight && left >= 0 && right <= innerWidth &&
+        button.contains(document.elementFromPoint(left + width / 2, top + height / 2));
+    });
+    assert(fit, `selection confirm remains visible and unobstructed at ${viewport.width} × ${viewport.height}`);
   }
   await page.setViewportSize({width:1380,height:900});
   const geometry=await page.evaluate(()=>{const r=s=>document.querySelector(s).getBoundingClientRect();return {preview:r('#pdfWordSelector .pdf-editor-preview').x,pages:r('#pdfWordSelector .pdf-editor-page-sidebar').x};});assert(geometry.preview<geometry.pages);
+  const oldTile = await page.locator('#pdfWordSelector .pdf-editor-tile').last().elementHandle();
   await page.locator('#pdfWordSelector .settings-back').click();assert.equal(await page.locator('#pdfWordSelector.visible').count(),0);assert(await page.locator('#pdfWordEmptyPick').isEnabled());
+  await fileInput.setInputFiles(shortInput);
+  await page.waitForSelector('#pdfWordPagesOverlay.visible');
+  await page.locator('#pdfWordSelectPages').click();
+  assert.equal(await page.locator('#pdfWordSelector .pdf-editor-tile').count(),2);
+  await page.waitForFunction(() => document.querySelectorAll('#pdfWordSelector .pdf-editor-tile-frame.is-ready').length === 2);
+  assert.equal(await oldTile.evaluate(tile => {
+    window.__selectorObservers[0]([{target:tile,isIntersecting:true}]);
+    return tile.classList.contains('has-error');
+  }), false, 'a queued thumbnail event cannot operate on a newer document');
+  await oldTile.dispose();
+  await page.locator('#pdfWordSelector .settings-back').click();
   await load();await page.locator('#pdfWordSelectPages').click();
   await page.locator('#pdfWordSelectAll').click();assert.equal(await page.locator('#pdfWordSelector .is-selected').count(),4);
   await page.locator('#pdfWordSelectInvert').click();assert.equal(await page.locator('#pdfWordSelector .is-selected').count(),0);
-  await page.locator('#pdfWordSelectRange').fill('1,4');await page.locator('#pdfWordSelectForm').evaluate(form=>form.requestSubmit());
-  const selectedDownload=page.waitForEvent('download');await page.locator('#pdfWordSelectConfirm').click();await page.waitForSelector('#pdfWordSuccessOverlay.visible');await(await selectedDownload).saveAs(path.join(out,'selected.docx'));
+  await page.setViewportSize({width:720,height:480});
+  await page.locator('#pdfWordSelectRange').fill('1,4');
+  await page.locator('#pdfWordSelectForm button[type="submit"]').click();
+  assert.equal(await page.locator('#pdfWordSelector .is-selected').count(),2);
+  const selectedDownload=page.waitForEvent('download');await confirmButton.click();await page.waitForSelector('#pdfWordSuccessOverlay.visible');await(await selectedDownload).saveAs(path.join(out,'selected.docx'));
   assert.deepEqual(await page.evaluate(()=>window.__finished.at(-1).pages.map(p=>p.number)),[1,4]);
+  await page.setViewportSize({width:1380,height:900});
   await page.locator('#pdfWordSuccessOk').click();assert(await page.locator('#pdfWordEmptyPick').isEnabled());
+  await load();
+  const abandonedDownload = page.waitForEvent('download');
+  await page.locator('#pdfWordAllPages').click();
+  await page.waitForSelector('#pdfWordSuccessOverlay.visible');
+  await abandonedDownload;
+  const targetUrl = url + manifest['src/features/pdf-editor/tool.js'].file;
+  let releaseTarget;
+  const targetBlocked = new Promise(resolve => { releaseTarget = resolve; });
+  await page.route(targetUrl, async route => { await targetBlocked; await route.continue(); }, {times:1});
+  const targetRequested = page.waitForRequest(targetUrl);
+  await page.locator('#pdfWordEditDocument').click();
+  await targetRequested;
+  try {
+    await page.keyboard.press('Escape');
+    await page.waitForSelector('#pdfWordOverlay.visible', {state:'hidden'});
+  } finally {
+    releaseTarget();
+  }
+  await page.waitForFunction(()=>window.__workers.size===0 || document.querySelector('#wordDocumentOverlay.visible'));
+  assert.equal(await page.locator('#wordDocumentOverlay.visible, #pdfEditorOverlay.visible').count(),0,'a source closed during target load cannot activate the editor');
+  await openConverter();
   await load();const fullDownload=page.waitForEvent('download');await page.locator('#pdfWordAllPages').click();await page.waitForSelector('#pdfWordSuccessOverlay.visible');await(await fullDownload).saveAs(path.join(out,'all.docx'));
   await page.locator('#pdfWordEditDocument').click();await page.waitForSelector('#wordDocumentOverlay.visible');await page.waitForFunction(()=>document.querySelector('#wordDocumentOverlay [data-wb-canvas]').width>0);
   assert.equal(await page.locator('#pdfWordOverlay.visible').count(),0);assert.equal(await page.locator('#pdfEditorOverlay.visible').count(),0);
@@ -104,7 +231,50 @@ try {
   const edited=await page.evaluate(()=>window.__finished.at(-1)),initial=await page.evaluate(()=>window.__scene);
   for(let i=1;i<initial.pages.length;i++)assert.deepEqual(edited.pages[i],initial.pages[i],'untouched pages retain exact scene data');
   const xml=await(await JSZip.loadAsync(await readFile(path.join(out,'edited.docx')))).file('word/document.xml').async('string');assert(xml.includes('123'));
-  await page.locator('#wordDocumentSuccessOk').click();await page.locator('#wordDocumentOverlay .settings-back').click();await page.waitForSelector('#pdfWordOverlay.visible');
+  await page.locator('#wordDocumentSuccessOk').click();
+  await page.evaluate(()=>{window.__holdFinish=true;});
+  await page.locator('#wordDocumentExport').click();
+  await page.waitForFunction(()=>window.__heldFinish);
+  await page.locator('#wordDocumentCancel').click();
+  await page.locator('#wordDocumentOverlay .settings-back').click();
+  await page.waitForSelector('#pdfWordOverlay.visible');
+  await page.evaluate(()=>{window.__holdFinish=false;});
+  await load();
+  const nextDocumentDownload = page.waitForEvent('download');
+  await page.locator('#pdfWordAllPages').click();
+  await page.waitForSelector('#pdfWordSuccessOverlay.visible');
+  await nextDocumentDownload;
+  await page.locator('#pdfWordEditDocument').click();
+  await page.waitForSelector('#wordDocumentOverlay.visible');
+  assert(await page.locator('#wordDocumentExport').isEnabled(),'closing a cancelled export releases the next document export button');
+  await imageRegion.click();
+  await page.evaluate(() => {
+    const nativeArrayBuffer = File.prototype.arrayBuffer;
+    File.prototype.arrayBuffer = function () {
+      if (this.name !== 'delayed-replacement.png') return nativeArrayBuffer.call(this);
+      return new Promise(resolve => {
+        window.__finishImageRead = () => resolve(nativeArrayBuffer.call(this));
+      });
+    };
+  });
+  await page.locator('#wordDocumentImageInput').setInputFiles({name:'delayed-replacement.png',mimeType:'image/png',buffer:picture.toBuffer('image/png')});
+  await page.waitForFunction(()=>window.__finishImageRead);
+  assert(await page.locator('#wordDocumentReplace').isDisabled());
+  await page.locator('#wordDocumentOverlay .settings-back').click();
+  await page.waitForSelector('#pdfWordOverlay.visible');
+  await load();
+  const replacementDownload = page.waitForEvent('download');
+  await page.locator('#pdfWordAllPages').click();
+  await page.waitForSelector('#pdfWordSuccessOverlay.visible');
+  await replacementDownload;
+  await page.locator('#pdfWordEditDocument').click();
+  await page.waitForSelector('#wordDocumentOverlay.visible');
+  await imageRegion.click();
+  assert(await page.locator('#wordDocumentReplace').isEnabled(), 'a pending image read cannot disable replacement in a new document');
+  await page.evaluate(()=>window.__finishImageRead());
+  assert(await page.locator('#wordDocumentUndo').isDisabled(), 'decoding a retired image cannot edit a new document');
+  await page.locator('#wordDocumentOverlay .settings-back').click();
+  await page.waitForSelector('#pdfWordOverlay.visible');
   await page.evaluate(()=>document.documentElement.dataset.theme='light');await settlePaint();await page.screenshot({path:path.join(out,'converter-light.png')});
   await page.locator('#pdfWordFileInput').setInputFiles({name:'bad.pdf',mimeType:'application/pdf',buffer:Buffer.from('not a PDF')});await page.waitForFunction(()=>document.querySelector('#pdfWordStatus').classList.contains('is-error'));assert(await page.locator('#pdfWordEmptyPick').isEnabled());
   const securityInput=kind=>({name:kind+'.pdf',mimeType:'application/pdf',buffer:Buffer.from(security[kind],'base64')});
@@ -133,6 +303,6 @@ try {
   await page.waitForFunction(()=>window.__workers.size===0);
   assert.equal(await page.evaluate(()=>!!document.activeElement?.closest('[inert]')),false,'reset never leaves focus inside an inactive dialog');
   assert.deepEqual(errors,[]);assert.deepEqual(requests,[]);
-  await writeFile(path.join(out,'report.json'),JSON.stringify({checks:['empty selection','append ranges','all and invert','invalid range atomicity','readonly geometry','low-height actions','back destroys input','selected source pages','result reset','structured handoff','native table text hit target','image delete replace undo','hidden action visibility','no-op pixel stability','mixed style edits','undo redo','Word export','untouched pages','corrupt input recovery','wrong password and retry','copy restriction','password cancel','conversion cancel and reopen','single page direct conversion','worker and focus release'],errors,requests},null,2));
+  await writeFile(path.join(out,'report.json'),JSON.stringify({checks:['file picker cancel and retry','retired picker isolation','empty selection','append ranges','all and invert','invalid range atomicity','readonly geometry','low-height actions','back destroys input','retired thumbnail observer isolation','selected source pages','result reset','structured handoff','close during delayed handoff','native table text hit target','image delete replace undo','hidden action visibility','no-op pixel stability','mixed style edits','undo redo','Word export','export cancel and reopen','image replacement read and reopen','untouched pages','corrupt input recovery','wrong password and retry','copy restriction','password cancel','conversion cancel and reopen','single page direct conversion','worker and focus release'],errors,requests},null,2));
   console.log('PDF Word workflow browser: selection, local conversion, reset, handoff, no-op pixels, editing, history and DOCX export passed.');
 } finally {await browser.close();await new Promise(resolve=>server.httpServer.close(resolve));}

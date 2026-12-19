@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
 import { createServer } from 'node:http';
 import { mkdtemp, readFile, readdir, stat, writeFile } from 'node:fs/promises';
-import os from 'node:os';
+import { testTempDir } from './lib/test-workspace.mjs';
 import path from 'node:path';
 import { generatePptOutline } from '../cli/lib/ppt-outline-runtime.mjs';
 
@@ -104,7 +104,7 @@ function runCli(args, environment = {}) {
   });
 }
 
-const fixtureDirectory = await mkdtemp(path.join(os.tmpdir(), 'toolknit-ppt-outline-'));
+const fixtureDirectory = await mkdtemp(path.join(testTempDir(), 'toolknit-ppt-outline-'));
 const outputDirectory = path.join(fixtureDirectory, 'out');
 const dryRun = await generatePptOutline({
   prompt: '生成一份 4 页 ToolKnit 功能发布 PPT 大纲。',

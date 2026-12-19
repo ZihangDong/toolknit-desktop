@@ -4,7 +4,7 @@ ToolKnit CLI 是 ToolKnit Desktop 的命令行与 AI Agent/MCP 调用层。它�
 
 > 桌面端仓库：[ZihangDong/toolknit-desktop](https://github.com/ZihangDong/toolknit-desktop)
 
-当前源码版本为 3.4.0（未发布），与桌面端版本保持一致。npm 当前正式版为 3.3.0，安装命令不会获取尚未发布的源码版本。
+当前源码版本为 3.5.0（未发布），与桌面端版本保持一致。npm 当前正式版为 3.3.0，安装命令不会获取尚未发布的源码版本。
 
 ## 安装
 
@@ -24,7 +24,7 @@ npm install -g @toolknit/cli --registry=https://registry.npmjs.org
 
 ## CLI / MCP 能力
 
-当前开发源码版本为 **3.4.0**（未发布），提供 **78 项 CLI/MCP 能力**，沿用 V3.3 的 Word 转 PDF 等功能。下方安装命令对应已发布的 npm 3.3.0。
+当前开发源码版本为 **3.5.0**（未发布），提供 **78 项 CLI/MCP 能力**，沿用 V3.3 的 Word 转 PDF 等功能。下方安装命令对应已发布的 npm 3.3.0。
 
 已发布 V3.3 提供 **78 项 CLI/MCP 能力**，可独立于桌面端使用。完整名称、参数和桌面覆盖边界见随包提供的 [能力清单](guides/CLI_CAPABILITIES.md)。
 
@@ -163,6 +163,8 @@ V3.3 的作者自有代码（含 PDF 转 Word 引擎和派生适配器）采用 
 
 ### V3.3 新增：Word 转 PDF
 
+npm 正式版 3.3.0 支持 DOC / DOCX 单文件和批量转换。当前 3.5.0 源码还支持 V3.4 加入的 ZIP 批量输入、内部域刷新、水印和输出加密。
+
 V3.4 新增可选 `encryption` 对象，包含必需的 `password` 和可选 `permissions`，使用本地 AES-256。密码至少 8 个 Unicode 字符、最多 127 个 UTF-8 字节且不含 NUL / CR / LF；每份最多 200 页 / 150 MiB，可与 DOC / DOCX / ZIP、水印和内部域刷新组合。打印支持 false / lowResolution / highResolution，另可设置复制、修改、注释、表单和页面组装；辅助技术访问保留，权限由阅读器遵守。成功返回 `encrypted:true`，失败不发布普通 PDF，取消保留已完成的加密结果。带密码的完整请求通过 `toolknit run toolknit_word_to_pdf --arguments-stdin --json` 接收，拒绝将嵌套口令放进命令行或 `--arguments-file`；不要将口令写入文件、日志和结果路径。再次调用需要重新提供密码；桌面任务中心不保存密码或提供自动重试。
 
 V3.4 增加可选 `watermark`：`{"type":"text","text":"内部资料 DRAFT","pages":"1,3-5","opacity":0.2,"angle":45,"width":60}`。图片使用 `type:"image"` 与本地 `image_path`，支持 PNG / JPEG（4 MiB、400 万像素以内）。文字上限 80 个 Unicode 字符；页码留空为全部，超出每份文档实际页数时仅该项失败。水印层按各页纸张等比缩放并居中，保留正文文字；成功结果返回 `watermark_pages`。中间 PDF 保留在私有临时目录，盖印验证成功后逐项发布，取消保留已发布文件。通过 `toolknit run toolknit_word_to_pdf --arguments-file request.json --json` 或 MCP 传嵌套参数，可与 ZIP 和 `refresh_fields` 组合。首版居中灰色文字或图片，不含平铺 / 自由定位；检查最终结果。
@@ -171,7 +173,7 @@ V3.4 增加可选 `--refresh-fields true`（MCP / JSON 为 `refresh_fields:true`
 
 V3.4 开发源码新增 ZIP 批量输入：`input_paths` 可混合 DOC / DOCX / ZIP，并提供 `output_dir`；展开后最多 20 个 Word，每个文档或 ZIP 50 MiB。ZIP 限制 1000 项 / 200 MiB，拒绝不安全路径、链接与加密项；不展开嵌套 ZIP。逐项结果保留原包路径和 `archive_entry`，同名文档分开输出，临时副本自动清理。正式 npm 3.3.0 尚不含此新增 ZIP 能力，详见[随包 Agent 手册](guides/agent-guide.zh-CN.md#word-转-pdfv33-新增)。
 
-开发源码支持 `toolknit word to-pdf --input source.docx --output result.pdf --json`。需要完整 LibreOffice + UNO/Python，一次最多 20 个 DOC/DOCX、每个 50 MiB。批量通过 `toolknit run toolknit_word_to_pdf --arguments-file request.json --json`，参数为 `input_paths`、`output_dir`。取消保留已完成结果；源文件不修改。正式 npm 3.2.0 不包含此功能。
+单文件转换可运行 `toolknit word to-pdf --input source.docx --output result.pdf --json`。需要完整 LibreOffice + UNO/Python，一次最多 20 个 DOC / DOCX，每个 50 MiB。批量通过 `toolknit run toolknit_word_to_pdf --arguments-file request.json --json`，参数为 `input_paths`、`output_dir`。取消时保留已完成结果，源文件保持原样。
 
 转换全程使用 LibreOffice，不调用 WPS 或 Microsoft Word。对带中文行网格的 DOCX，导出前在内存中解析单行标题的自动行距、字符单位首行缩进，以及无字段、图形和边框的空页眉页脚的字体行框。行高依据源文档网格、字号和字体度量计算；保留正文固定行距、字体大小、页边距和页眉页脚内容，不保存改动到源文件。Windows 字体度量使用系统 GDI，无需安装其他 Office 软件。
 

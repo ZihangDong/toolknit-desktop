@@ -10,6 +10,10 @@ use std::{
 };
 use tokio::io::AsyncWriteExt;
 const MANIFEST: &str = include_str!("models.json");
+fn storage_error(stage: &'static str, error: std::io::Error) -> &'static str {
+    log::warn!(target: "toolknit::ocr", "error_id=TK-OCR-003 stage={stage} reason=io io_kind={:?} os_code={:?}", error.kind(), error.raw_os_error());
+    "ocr:storage"
+}
 #[derive(Deserialize)]
 struct Manifest {
     files: Vec<File>,
@@ -43,7 +47,7 @@ pub(super) fn safe_dir(path: &Path) -> Result<(), String> {
             }
         }
     }
-    std::fs::create_dir_all(path).map_err(|_| "ocr:storage".into())
+    std::fs::create_dir_all(path).map_err(|error| storage_error("install-directory", error).into())
 }
 fn regular(path: &Path, size: u64) -> bool {
     std::fs::symlink_metadata(path).is_ok_and(|m| {
@@ -193,7 +197,7 @@ async fn fetch_part(
         .truncate(size == 0)
         .open(part)
         .await
-        .map_err(|_| "ocr:storage")?;
+        .map_err(|error| storage_error("download-open", error))?;
     let mut last = Instant::now();
     while let Some(chunk) = download::network(response.chunk(), &state.install_cancel)
         .await
@@ -204,19 +208,25 @@ async fn fetch_part(
         if size > record.bytes {
             return Err("ocr:download".into());
         }
-        output.write_all(&chunk).await.map_err(|_| "ocr:storage")?;
+        output
+            .write_all(&chunk)
+            .await
+            .map_err(|error| storage_error("download-write", error))?;
         if last.elapsed() >= Duration::from_millis(100) {
             report(size);
             last = Instant::now();
         }
     }
-    output.flush().await.map_err(|_| "ocr:storage")?;
+    output
+        .flush()
+        .await
+        .map_err(|error| storage_error("download-flush", error))?;
     if size != record.bytes {
         return Err("ocr:download".into());
     }
     Ok(resumed)
 }
-const SOURCES: [&str; 1] = [download::RESOURCE_ORIGIN];
+const SOURCES: [&str; 2] = [download::RESOURCE_ORIGIN, download::OCR_MIRROR_BASE];
 pub(super) async fn install(app: &tauri::AppHandle, state: &OcrState) -> Result<(), String> {
     install_at(&runtime::root()?, state, &SOURCES, |phase, received| {
         progress(app, state, phase, received)
@@ -266,9 +276,11 @@ async fn install_at(
         staging.join("LICENSE-Apache-2.0.txt"),
         include_str!("../../../../LICENSES/Apache-2.0.txt"),
     )
-    .map_err(|_| "ocr:storage")?;
-    std::fs::write(staging.join("manifest.json"), MANIFEST).map_err(|_| "ocr:storage")?;
-    std::fs::write(staging.join("ready"), MANIFEST).map_err(|_| "ocr:storage")?;
+    .map_err(|error| storage_error("install-license", error))?;
+    std::fs::write(staging.join("manifest.json"), MANIFEST)
+        .map_err(|error| storage_error("install-manifest", error))?;
+    std::fs::write(staging.join("ready"), MANIFEST)
+        .map_err(|error| storage_error("install-ready", error))?;
     *lock(&state.engine) = None;
     let destination = root.join(VERSION);
     let backup = root.join(format!("previous-{VERSION}"));
@@ -278,9 +290,11 @@ async fn install_at(
     }
     if destination.exists() {
         safe_dir(&destination)?;
-        std::fs::rename(&destination, &backup).map_err(|_| "ocr:storage")?;
+        std::fs::rename(&destination, &backup)
+            .map_err(|error| storage_error("install-backup", error))?;
     }
-    if std::fs::rename(&staging, &destination).is_err() {
+    if let Err(error) = std::fs::rename(&staging, &destination) {
+        storage_error("install-publish", error);
         if backup.exists() {
             let _ = std::fs::rename(&backup, &destination);
         }
@@ -297,7 +311,7 @@ mod tests {
     use super::*;
     #[test]
     fn local_ocr_ready_marker_accepts_line_endings_but_not_changed_manifest() {
-        let root = std::env::temp_dir().join(format!(
+        let root = crate::test_temp_dir().join(format!(
             "toolknit-ocr-marker-{}-{}",
             std::process::id(),
             std::time::SystemTime::now()
@@ -342,11 +356,17 @@ mod tests {
             std::env::var("TOOLKNIT_OCR_INSTALL_TEST_ROOT").expect("isolated install directory"),
         );
         assert!(!root.exists(), "do not replace an existing directory");
-        let staging = root.join(format!("staging-{VERSION}"));
-        safe_dir(&staging).unwrap();
-        std::fs::write(staging.join("det.part"), vec![0; 65536]).unwrap();
+        let mirror = std::env::var_os("TOOLKNIT_OCR_INSTALL_TEST_MIRROR").is_some();
+        let sources = if mirror {
+            let staging = root.join(format!("staging-{VERSION}"));
+            safe_dir(&staging).unwrap();
+            std::fs::write(staging.join("det.part"), vec![0; 65536]).unwrap();
+            ["https://127.0.0.1:0", download::OCR_MIRROR_BASE]
+        } else {
+            SOURCES
+        };
         let state = OcrState::default();
-        install_at(&root, &state, &SOURCES, |_, _| {})
+        install_at(&root, &state, &sources, |_, _| {})
             .await
             .expect("real pinned OCR installation");
         let dir = root.join(VERSION);
@@ -354,7 +374,7 @@ mod tests {
         verify(&dir).unwrap();
         state.install_cancel.store(true, Ordering::SeqCst);
         assert_eq!(
-            install_at(&root, &state, &SOURCES, |_, _| {})
+            install_at(&root, &state, &sources, |_, _| {})
                 .await
                 .unwrap_err(),
             "ocr:cancelled"
@@ -383,6 +403,7 @@ mod tests {
         assert!(!complete(&dir));
         assert!(verify(&dir).is_err());
         // Leave this isolated directory for audit; no user installation is touched.
-        println!("Pinned OCR install passed resumption, model load, inference, cancellation and corruption rejection");
+        println!("Pinned OCR install ({}) passed model load/inference, cancellation, preservation and corruption rejection",
+            if mirror { "unavailable primary, bad partial, public mirror" } else { "standard download order" });
     }
 }

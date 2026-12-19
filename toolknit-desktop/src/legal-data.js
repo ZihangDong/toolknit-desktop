@@ -4,10 +4,10 @@ const developerLinks = leadName => `
   <a data-legal-external href="https://github.com/ZihangDong" target="_blank" rel="noopener noreferrer">${leadName}</a> ·
   <a data-legal-external href="https://github.com/hqyx2025" target="_blank" rel="noopener noreferrer">hqyx2025</a>`;
 
-const LEGAL_FOOTER_ZH = `<div class="help-note"><p>适用版本：ToolKnit Desktop 3.4.0<br/>
+const LEGAL_FOOTER_ZH = `<div class="help-note"><p>适用版本：ToolKnit Desktop 3.5.0<br/>
   最后更新：<time datetime="2026-11-27">2026 年 11 月 27 日</time><br/>
   开发者：${developerLinks('董子航（Zihang Dong）')}</p></div>`;
-const LEGAL_FOOTER_EN = `<div class="help-note"><p>Applies to: ToolKnit Desktop 3.4.0<br/>
+const LEGAL_FOOTER_EN = `<div class="help-note"><p>Applies to: ToolKnit Desktop 3.5.0<br/>
   Last updated: <time datetime="2026-11-27">November 27, 2026</time><br/>
   Developers: ${developerLinks('Zihang Dong')}</p></div>`;
 
@@ -16,7 +16,7 @@ const LEGAL_CONTENT_ZH = {
     title: '程序声明',
     html: `<div class="help-doc">
       <h2>程序声明</h2>
-      <p>本声明适用于 ToolKnit Desktop 3.4.0 及本仓库发布的 CLI / MCP 组件，用于说明软件性质、数据边界、第三方依赖与责任范围。使用前请结合实际任务阅读；继续使用即表示你理解本声明所述边界。</p>
+      <p>本声明适用于 ToolKnit Desktop 3.5.0 及本仓库发布的 CLI / MCP 组件，用于说明软件性质、数据边界、第三方依赖与责任范围。使用前请结合实际任务阅读；继续使用即表示你理解本声明所述边界。</p>
 
       <h3>一、软件性质与源码许可</h3>
       <p>ToolKnit Desktop 是 Windows 10 / 11（64 位）的免费、本地优先文件工作台。本版本作者自有源码采用 <strong>MIT 许可</strong>，允许商业及非商业使用、修改、编译、集成与分发，须保留版权和许可声明。第三方材料和既有 Apache-2.0 贡献继续遵循原许可，具体见随附 LICENSE、NOTICE 和 LICENSES。</p>
@@ -39,7 +39,7 @@ const LEGAL_CONTENT_ZH = {
       <h3>四、其他网络访问</h3>
       <p>桌面端不会进行静默行为分析或广告追踪。以下操作可能联网：</p>
       <ul>
-        <li>用户按需下载 FFmpeg、OCR 模型、Whisper、MODNet、LibreOffice 或本地翻译资源时，访问七彩云并进行完整性校验。</li>
+        <li>用户按需下载 FFmpeg、OCR 模型、Whisper、MODNet、LibreOffice 或本地翻译资源时，访问七彩云并进行完整性校验。FFmpeg 和 OCR 主源不可用时会尝试 hqyx.website 备用源。</li>
         <li>首页获取公开的 GitHub 仓库指标与公开支持记录；请求仅用于展示公开项目数据。</li>
         <li>启动后及设置页检查更新会读取 GitHub 与 AtomGit 的公开正式版本标签，不上传用户文件或进行使用计数。新版安装包通过 toolknit.com/exe.html 分发。</li>
         <li>用户点击网页端、GitHub、Issue 或其他外部链接时，由系统浏览器打开相应网站。</li>
@@ -58,7 +58,7 @@ const LEGAL_CONTENT_ZH = {
       <p>按需下载的 FFmpeg 6.1.6-toolknit-r3 Windows 构建由 ToolKnit 使用归档源码编译，适用 GNU GPL v3 或更新版本。对应主源码、依赖源码、构建脚本及原始许可在独立源码仓库提供；组件及工具链声明随应用附带。Whisper 项目使用 MIT 许可，Xenova 的 MODNet 模型卡标注 Apache-2.0。其他下载资源及其依赖仍适用各自的许可和声明。</p>
       <p>FFmpeg 下载弹框的 GitHub 入口可查看固定版本的完整源码包、构建记录及许可；历史版本在同一仓库单独保留。</p>
       <p>本地翻译使用 MTranServer（Apache-2.0，含 MPL-2.0 等组件）和 Mozilla 翻译模型；LibreOffice 运行时包含 MPL-2.0 等第三方许可。各组件来源及声明见随附的 <code>Download-Models-Notice.txt</code>。</p>
-      <p>界面默认使用阿里巴巴普惠体 Medium / Bold（Copyright © 2019 Alibaba（中国）有限公司，字体设计：Alibaba Design、汉仪字库）及 Montserrat Regular / Bold（Montserrat Project Authors，依据 SIL Open Font License 1.1 发布）。字体权利归各自权利人所有，完整声明见安装包内 <code>assets/fonts/THIRD_PARTY_FONTS.md</code>。用户自行上传替换的字体由用户确认其使用和分发授权。</p>
+      <p>界面中文默认使用操作系统提供的字体，英文使用随应用提供的 Montserrat Regular / Bold（Montserrat Project Authors，依据 SIL Open Font License 1.1 发布）。字体权利归各自权利人所有，完整声明见安装包内 <code>assets/fonts/THIRD_PARTY_FONTS.md</code>。用户自行上传替换的字体由用户确认其使用和分发授权。</p>
       <p>FFmpeg、Whisper 模型和 LibreOffice 不随基础安装包全部内置。下载源、网络速度、磁盘空间、系统策略及第三方发布变化都可能影响安装和运行。</p>
 
       <h3>七、输出、AI 内容与责任限制</h3>
@@ -150,7 +150,7 @@ const LEGAL_CONTENT_EN = {
     title: 'Program Declaration',
     html: `<div class="help-doc">
       <h2>Program Declaration</h2>
-      <p>This declaration applies to ToolKnit Desktop 3.4.0 and the CLI / MCP components published in this repository. It explains the software's nature, data boundaries, third-party dependencies, and limits of responsibility. Please read it in the context of your intended task before use.</p>
+      <p>This declaration applies to ToolKnit Desktop 3.5.0 and the CLI / MCP components published in this repository. It explains the software's nature, data boundaries, third-party dependencies, and limits of responsibility. Please read it in the context of your intended task before use.</p>
 
       <h3>1. Software and Source License</h3>
       <p>ToolKnit Desktop is a free, local-first workspace for 64-bit Windows 10 / 11. Author-owned source in this release uses the <strong>MIT License</strong>, allowing commercial and noncommercial use, modification, compilation, integration and distribution with copyright and permission notices retained. Third-party material and existing Apache-2.0 contributions keep their licenses. See LICENSE, NOTICE and LICENSES.</p>
@@ -173,7 +173,7 @@ const LEGAL_CONTENT_EN = {
       <h3>4. Other Network Access</h3>
       <p>The desktop app does not perform silent behavioral analytics or advertising tracking. It may access the network in these cases:</p>
       <ul>
-        <li>On request, ToolKnit downloads and verifies FFmpeg, OCR models, Whisper, MODNet, LibreOffice, and local translation resources from 7Caiyun.</li>
+        <li>On request, ToolKnit downloads and verifies FFmpeg, OCR models, Whisper, MODNet, LibreOffice, and local translation resources from 7Caiyun. If the primary FFmpeg or OCR source is unavailable, ToolKnit tries the mirror at hqyx.website.</li>
         <li>The home page reads public GitHub repository metrics and the public support record for display.</li>
         <li>Startup and Settings update checks read public stable version tags from GitHub and AtomGit without uploading user files or collecting usage counts. Installers are distributed at toolknit.com/exe.html.</li>
         <li>Website, GitHub, Issue, and other external links open in the system browser after the user clicks them.</li>
@@ -192,7 +192,7 @@ const LEGAL_CONTENT_EN = {
       <p>The optional FFmpeg 6.1.6-toolknit-r3 Windows build is compiled by ToolKnit from archived sources under GNU GPL v3 or later. Matching main and dependency sources, build scripts and original licenses are available in its separate source repository; component and toolchain notices accompany the application. The Whisper project uses the MIT license and Xenova's MODNet model card identifies Apache-2.0. Other downloaded resources and their dependencies retain their respective licenses and notices.</p>
       <p>The FFmpeg download dialog links to the fixed source package, build records and licenses on GitHub. Historical versions remain separately available in the same repository.</p>
       <p>Local translation uses MTranServer (Apache-2.0, including MPL-2.0 and other components) and Mozilla translation models. LibreOffice includes MPL-2.0 and other third-party licenses. Sources and notices are listed in the bundled <code>Download-Models-Notice.txt</code>.</p>
-      <p>The default interface uses Alibaba PuHuiTi Medium / Bold (Copyright © 2019 Alibaba (China) Co., Ltd.; font design by Alibaba Design and Hanyi Fonts) and Montserrat Regular / Bold (Montserrat Project Authors, released under the SIL Open Font License 1.1). Rights remain with their respective owners. See <code>assets/fonts/THIRD_PARTY_FONTS.md</code> in the installation for full notices. Users are responsible for confirming rights to any font they upload as a replacement.</p>
+      <p>The interface uses operating-system fonts for Chinese and bundled Montserrat Regular / Bold for English (Montserrat Project Authors, released under the SIL Open Font License 1.1). Rights remain with their respective owners. See <code>assets/fonts/THIRD_PARTY_FONTS.md</code> in the installation for full notices. Users are responsible for confirming rights to any font they upload as a replacement.</p>
       <p>FFmpeg, Whisper models, and LibreOffice are not all bundled with the base installer. Installation can be affected by the selected source, network speed, disk space, system policy, and upstream releases.</p>
 
       <h3>7. Outputs, AI Content, and Liability</h3>

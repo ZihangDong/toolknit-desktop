@@ -1,4 +1,7 @@
 export const COPY = {
+  optimizeSearch:['优化本机搜索','Optimize local search'], resumeSearchOptimization:['继续优化搜索','Resume search optimization'],
+  searchOptimized:['搜索优化已完成。','Search optimization complete.'], searchOptimizationPaused:['搜索优化已暂停，已完成的进度会保留，文档仍可搜索。','Search optimization paused. Completed progress is saved; documents remain searchable.'],
+  indexProgress:['索引处理进度','Index processing progress'],
   previousPage:['上一页','Previous page'],nextPage:['下一页','Next page'],
   workspace:['文档与自动化','Documents & automation'], search:['文档内容搜索','Document content search'], compare:['文档对比','Document comparison'], subtitles:['字幕工作台','Subtitle workbench'], folders:['文件夹自动处理','Folder automation'],
   searchHint:['在选定文件夹中建立本机文字索引，搜索 PDF、DOCX 和文本里的内容。','Index a chosen folder locally and search inside PDFs, DOCX and text files.'],
@@ -14,6 +17,30 @@ export const COPY = {
   importSubtitles:['导入 SRT / VTT','Import SRT / VTT'], chooseMedia:['选择音视频','Choose media'], transcribe:['本地转写为字幕','Transcribe locally'], exportSrt:['导出 SRT','Export SRT'], exportVtt:['导出 VTT','Export VTT'],
   cueEditor:['编辑选中字幕','Edit selected cue'], startTime:['开始时间','Start time'], endTime:['结束时间','End time'], cueText:['字幕文字','Cue text'], addCue:['新增字幕','Add cue'], deleteCue:['删除字幕','Delete cue'], splitCue:['在播放位置拆分','Split at playhead'],
   offset:['整体偏移（毫秒）','Shift all cues (ms)'], applyOffset:['应用偏移','Apply shift'], subtitleList:['字幕列表','Subtitle cues'], playCue:['播放此句','Play cue'], language:['转写语言','Transcription language'], auto:['自动识别','Auto detect'],
+  previewTextCut:['预览选中的句子','Preview selected lines'],
+  transcriptEdit:['按文字剪视频','Edit video by transcript'],
+  queueTextCut:['删除选中的句子','Remove selected lines'],
+  exportTextCut:['另存剪辑视频','Save edited video'],
+  selectTextCue:['选择第 {number} 句用于剪辑','Select line {number} for editing'],
+  undoTextCut:['撤销删除 {range}','Undo removal {range}'],
+  textCutDependency:['保存剪辑视频需要 FFmpeg。','FFmpeg is required to save the edited video.'],
+  textCutSaving:['正在保存剪辑视频…','Saving edited video…'],
+  textCutSaved:['已保存剪辑视频 {path}','Saved edited video {path}'],
+  invalidTextCut:['这些删除区间无法生成有效视频，请调整所选句子。','These removals leave no usable video. Adjust the selected lines.'],
+  textCutFileExists:['目标文件已存在，请选择其他文件名。','A file with this name already exists. Choose a different name.'],
+  textCutFailed:['无法导出剪辑视频。','Could not export the edited video.'],
+  textCutPreviewFailed:['无法预览选中的句子。','Could not preview the selected lines.'],
+  burnSubtitles:['另存带字幕的视频','Save video with subtitles'],
+  videoContainer:['封装格式','Container'],
+  videoCodec:['视频编码','Video codec'],
+  videoEncoderUnavailable:['当前 FFmpeg 缺少所选编码器。请更换输出选项或检查 FFmpeg。','This FFmpeg build lacks the selected encoder. Choose another output or check FFmpeg.'],
+  invalidVideoOutput:['文件扩展名须与选择的封装格式一致。','Use a filename extension that matches the selected container.'],
+  burnSubtitlesSaving:['正在将字幕写入视频…','Burning subtitles into the video…'],
+  burnSubtitlesSaved:['已保存带字幕的视频 {path}','Saved subtitled video {path}'],
+  burnSubtitlesFailed:['带字幕的视频导出失败。','Could not export the subtitled video.'],
+  burnSubtitlesUnavailable:['当前 FFmpeg 不支持将字幕写入画面，请使用 ToolKnit 提供的 FFmpeg。','This FFmpeg build cannot burn subtitles. Use the FFmpeg build provided by ToolKnit.'],
+  invalidBurnSubtitles:['请检查字幕文字和时间轴，字幕文件上限为 5 MB。','Check the subtitle text and timings. The subtitle file limit is 5 MB.'],
+  burnSubtitlesDependency:['带字幕导出需要 FFmpeg。','Subtitle export requires FFmpeg.'],
   subtitleEmpty:['导入一份字幕，或添加第一条字幕。','Import subtitles or add the first cue.'], subtitleLimits:['支持最多 5000 条字幕。时间格式为 00:00:00,000；重叠会提示，时间无效会阻止导出。草稿自动保存在本机。','Up to 5,000 cues. Time format: 00:00:00,000. Overlaps are marked; invalid timings block export. Drafts are saved locally.'],
   foldersHint:['文件写入稳定后执行规则；关闭主窗口后可在托盘继续处理。','Run rules after files finish writing; processing continues while the app stays in the tray.'],
   ruleName:['规则名称','Rule name'], inputFolder:['监控文件夹','Watch folder'], outputFolder:['输出文件夹','Output folder'], choose:['选择','Choose'], action:['处理方式','Action'], imageConvert:['图片格式转换','Convert image format'], imageCompress:['图片压缩','Compress images'], archiveCopy:['按扩展名复制归档','Copy into extension folders'],
@@ -21,10 +48,11 @@ export const COPY = {
   foldersLimits:['仅桌面版。最多 8 条规则，只监控文件夹第一层，最多 5000 个目录项。首次启用跳过已有文件；原文件保留，输出目录须与输入目录分开。','Desktop only. Up to 8 rules, watching the top folder level with at most 5,000 entries. Existing files are skipped on enable; originals are kept and output folders must be separate.'],
   folderEmpty:['还没有自动处理规则','No folder rules yet'], noHistory:['还没有处理记录','No processing history yet'], enabled:['已启用','Enabled'], paused:['已暂停','Paused'], desktopOnly:['此功能需要桌面版访问本机文件夹。','This feature needs the desktop app to access local folders.'],
   launcher:['快捷启动器','Quick launcher'], launcherHint:['搜索工具，Enter 打开，↑ ↓ 选择，Esc 返回。','Search tools; Enter to open, ↑ ↓ to select, Esc to close.'], launcherPlaceholder:['搜索工具或粘贴文件名…','Search tools or paste a filename…'], shortcut:['系统快捷键','Global shortcut'], saveShortcut:['保存快捷键','Save shortcut'], disableShortcut:['关闭系统快捷键','Disable global shortcut'], recent:['最近使用','Recent tools'], suggestions:['适合此文件的工具','Tools for this file'], allTools:['工具搜索','Tool search'],
-  pasteHint:['粘贴文件名或路径可推荐工具；打开后在工具中添加文件。','Paste a filename or path for tool suggestions, then add the file in that tool.'], shortcutHint:['在设置的「键盘快捷键」中管理全局和应用内快捷键。','Manage global and focused shortcuts under Keyboard shortcuts in Settings.']
+  pasteHint:['拖入文件或粘贴完整路径，可交给支持的转换工具；文件名仅用于推荐。','Drop files or paste a full path to send them to supported conversion tools. A filename only suggests tools.'], shortcutHint:['在设置的「键盘快捷键」中管理全局和应用内快捷键。','Manage global and focused shortcuts under Keyboard shortcuts in Settings.']
 };
 export const copy = (key, lang = 'zh') => COPY[key]?.[lang === 'en' ? 1 : 0] || key;
 export function applyCopy(root, lang) {
   root.querySelectorAll('[data-wb-copy]').forEach(node => { node.textContent = copy(node.dataset.wbCopy, lang); });
   root.querySelectorAll('[data-wb-placeholder]').forEach(node => { node.placeholder = copy(node.dataset.wbPlaceholder, lang); });
+  root.querySelectorAll('[data-wb-aria-label]').forEach(node => { node.setAttribute('aria-label', copy(node.dataset.wbAriaLabel, lang)); });
 }

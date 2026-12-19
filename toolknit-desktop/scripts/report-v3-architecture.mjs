@@ -1,3 +1,4 @@
+import { measureDist } from './lib/performance-budget.mjs';
 import { readGlobalStyles } from './lib/global-styles.mjs';
 import { readAppMarkup } from './lib/app-markup.mjs';
 import { readFile, readdir, stat } from 'node:fs/promises';
@@ -165,7 +166,9 @@ const report = {
     toolCount: mcpTools.length,
     tools: mcpTools
   },
+  productionBundleCurrent: await measureDist(process.env.TOOLKNIT_TEST_DIST || path.join(root, 'dist')).catch(error => ({ available: false, reason: error.message })),
   productionBundleBaseline: {
+    scope: 'Historical V3 baseline; current build metrics are productionBundleCurrent',
     mainJavaScriptBytes: 2_811_765,
     mainCssBytes: 816_198,
     indexHtmlBytes: 784_455,
@@ -179,10 +182,12 @@ const report = {
 
 if (process.argv.includes('--check')) {
   const failures = [];
-  if (report.desktopCatalog.count !== 92) failures.push(`expected 92 desktop tools, found ${report.desktopCatalog.count}`);
+  // Current desktop surface includes recording, shortcuts and developer diagnostics.
+  if (report.desktopCatalog.count !== 95) failures.push(`expected 95 desktop tools, found ${report.desktopCatalog.count}`);
   if (report.htmlContract.duplicateIds.length) failures.push(`duplicate HTML ids: ${report.htmlContract.duplicateIds.join(', ')}`);
-  if (report.rust.commandAttributeCount !== 182) failures.push(`expected 182 Tauri command implementations, found ${report.rust.commandAttributeCount}`);
-  if (report.rust.commandCount !== 181) failures.push(`expected 181 unique Tauri command names, found ${report.rust.commandCount}`);
+  // The desktop command list includes commands for task ownership, uninstall, and in-app updates.
+  if (report.rust.commandAttributeCount !== 209) failures.push(`expected 209 Tauri command implementations, found ${report.rust.commandAttributeCount}`);
+  if (report.rust.commandCount !== 208) failures.push(`expected 208 unique Tauri command names, found ${report.rust.commandCount}`);
   if (report.rust.testCount < 93) failures.push(`expected at least 93 Rust tests, found ${report.rust.testCount}`);
   if (report.mcp.toolCount !== 78) failures.push(`expected 78 MCP tools, found ${report.mcp.toolCount}`);
   if (failures.length) {

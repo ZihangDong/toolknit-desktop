@@ -77,6 +77,9 @@ Var MultiUser.InstallMode
 Var WixMode
 Var PassiveMode
 !include "$helperPath"
+; The probe runs in an install section. Instantiate the uninstaller DELETE check
+; here as NSIS does not allow calls to un.* from installer code.
+!insertmacro ToolKnitFileReleaseFunction ToolKnitWaitForFileRelease 0x10000 7
 OutFile "$taskRoot\upgrade-probe.exe"
 Section
   SetShellVarContext current

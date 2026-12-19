@@ -16,10 +16,16 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
+  browser-smoke:
+    if: github.event_name != 'workflow_dispatch' || github.ref == 'refs/heads/main'
+    uses: ./.github/workflows/browser-smoke.yml
+    with:
+      ref: ${{ inputs.tag || github.ref }}
   build-windows:
+    needs: browser-smoke
     if: github.event_name != 'workflow_dispatch' || github.ref == 'refs/heads/main'
     runs-on: windows-latest
-    timeout-minutes: 45
+    timeout-minutes: 90
     permissions:
       contents: write
     defaults:
@@ -107,6 +113,14 @@ jobs:
             throw "docs/desktop-update.md must start with the release version $releaseVersion"
           }
 
+      - name: Validate required pinned upgrade baseline before building
+        shell: pwsh
+        env:
+          TOOLKNIT_UPGRADE_BASELINE_URL: ${{ vars.TOOLKNIT_UPGRADE_BASELINE_URL }}
+          TOOLKNIT_UPGRADE_BASELINE_SHA256: ${{ vars.TOOLKNIT_UPGRADE_BASELINE_SHA256 }}
+          TOOLKNIT_UPGRADE_BASELINE_VERSION: ${{ vars.TOOLKNIT_UPGRADE_BASELINE_VERSION }}
+        run: ./scripts/validate-release-installer-baseline.ps1
+
       - name: Setup Node.js
         uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5
         with:
@@ -131,14 +145,25 @@ jobs:
       - name: Install Rust security auditor
         run: cargo install cargo-audit --locked --version 0.22.2
 
+      - name: Check out RustSec advisory database
+        uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+        with:
+          repository: RustSec/advisory-db
+          ref: main
+          path: toolknit-desktop/tmp/rustsec-advisory-db
+          fetch-depth: 1
+
       - name: Audit Rust dependencies
         working-directory: toolknit-desktop/src-tauri
         # RUSTSEC-2024-0429 affects glib, which is only present in Tauri's
         # Linux dependency graph. ToolKnit's supported release target is Windows.
-        run: cargo audit --target-os windows --target-arch x86_64 -D unsound -D yanked --ignore RUSTSEC-2024-0429
+        run: cargo audit --db ../tmp/rustsec-advisory-db --no-fetch --target-os windows --target-arch x86_64 -D unsound -D yanked --ignore RUSTSEC-2024-0429
 
       - name: Install dependencies
         run: npm ci
+
+      - name: Install locked Playwright Chromium
+        run: npx --no-install playwright install chromium
 
       - name: Build frontend
         run: npm run build
@@ -189,29 +214,69 @@ jobs:
         working-directory: toolknit-desktop/src-tauri
         run: cargo test --locked
 
-      - name: Build Tauri
-        run: npm run build:release-package
+      - name: Enforce real WebView binary memory budgets
+        run: npm run qa:binary-input-budget
 
-      - name: Generate installer checksum
+      - name: Upload native performance evidence
+        if: always()
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7
+        with:
+          name: release-native-memory-budget
+          path: |
+            toolknit-desktop/tmp/test-runs/native-memory-budget-*/**/*.json
+            toolknit-desktop/tmp/test-runs/native-memory-budget-*/**/*.log
+            toolknit-desktop/tmp/test-runs/native-memory-budget-*/**/*.png
+          retention-days: 7
+          if-no-files-found: warn
+
+      - name: Build Tauri
         shell: pwsh
         run: |
-          $installers = @(Get-ChildItem "src-tauri/target/release/bundle/nsis/*.exe" -File)
-          if ($installers.Count -ne 1) {
-            throw "Expected exactly one NSIS installer, found $($installers.Count)"
-          }
-          $installer = $installers[0]
-          $hash = (Get-FileHash -LiteralPath $installer.FullName -Algorithm SHA256).Hash.ToLowerInvariant()
-          "$hash  $($installer.Name)" | Set-Content -LiteralPath "$($installer.FullName).sha256" -Encoding ascii
+          New-Item -ItemType Directory -Path 'tmp/test-runs/release-installer-acceptance' -Force | Out-Null
+          [DateTimeOffset]::UtcNow.ToString('o') | Set-Content -LiteralPath 'tmp/test-runs/release-installer-acceptance/build-started.txt'
+          npm run tauri -- build --bundles nsis
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          ./scripts/bundle-current-user-installer.ps1
+
+      - name: Accept this release installer before checksum and upload
+        id: installer
+        shell: pwsh
+        env:
+          TOOLKNIT_UPGRADE_BASELINE_URL: ${{ vars.TOOLKNIT_UPGRADE_BASELINE_URL }}
+          TOOLKNIT_UPGRADE_BASELINE_SHA256: ${{ vars.TOOLKNIT_UPGRADE_BASELINE_SHA256 }}
+          TOOLKNIT_UPGRADE_BASELINE_VERSION: ${{ vars.TOOLKNIT_UPGRADE_BASELINE_VERSION }}
+        run: |
+          Start-Transcript -LiteralPath 'tmp/test-runs/release-installer-acceptance/acceptance.log'
+          try {
+            ./scripts/prepare-release-installer-acceptance.ps1 -BuildStartedFile 'tmp/test-runs/release-installer-acceptance/build-started.txt'
+          } finally { Stop-Transcript }
+
+      - name: Upload release installer acceptance evidence
+        if: always()
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7
+        with:
+          name: release-installer-acceptance
+          path: |
+            toolknit-desktop/tmp/test-runs/release-installer-acceptance/**/*.json
+            toolknit-desktop/tmp/test-runs/release-installer-acceptance/**/*.log
+            toolknit-desktop/tmp/test-runs/release-installer-acceptance/**/*.png
+            toolknit-desktop/tmp/test-runs/release-installer-acceptance/**/*.txt
+            toolknit-desktop/tmp/test-runs/release-installer-acceptance/**/*.manifest
+          retention-days: 7
+          if-no-files-found: warn
 
       - name: Upload to Release
+        if: success() && steps.installer.outcome == 'success'
         uses: softprops/action-gh-release@3bb12739c298aeb8a4eeaf626c5b8d85266b0e65 # v2
         with:
           tag_name: ${{ inputs.tag || github.ref_name }}
           name: ToolKnit Desktop ${{ inputs.tag || github.ref_name }}
           body_path: docs/desktop-update.md
           files: |
-            toolknit-desktop/src-tauri/target/release/bundle/nsis/*.exe
-            toolknit-desktop/src-tauri/target/release/bundle/nsis/*.exe.sha256
+            ${{ steps.installer.outputs.installer }}
+            ${{ steps.installer.outputs.checksum }}
+            ${{ steps.installer.outputs.current_user_installer }}
+            ${{ steps.installer.outputs.current_user_checksum }}
             toolknit-desktop/src-tauri/resources/taskbar-appearance/TranslucentTB-2026.4-source.zip
           draft: true
           prerelease: false

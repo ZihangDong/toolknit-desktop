@@ -1,3 +1,5 @@
+import { appendBinarySessionChunk } from '../../platform/binary-output.js';
+import { readLimitedBinaryFile } from '../../platform/binary-input.js';
 import { tauriCorePromise } from '../../platform/tauri-runtime.js';
 import {
   PDF_COMPRESS_LIMITS,
@@ -78,10 +80,11 @@ export function createPdfCompressProcessor({
     operation.controller?.abort();
     if (!isTauri) return Promise.resolve();
     if (!operation.cancelPromise) {
+      const taskId = operation.nativeTaskId;
       operation.cancelPromise = getInvoke()
         .then(invoke => operation.writeSessionId != null
           ? invoke('discard_pdf_compress_write', { sessionId: operation.writeSessionId })
-          : operation.nativeCompression ? invoke('cancel_convert', { toolknitTaskTool: 'pdf-compress' }) : undefined)
+          : taskId ? invoke('cancel_convert', { taskId }) : undefined)
         .catch(() => {});
     }
     return operation.cancelPromise;
@@ -95,8 +98,8 @@ export function createPdfCompressProcessor({
       });
       assertCurrent(operation);
       for (let offset = 0; offset < result.bytes.length; offset += 1024 * 1024) {
-        await invoke('append_pdf_compress_chunk', { sessionId: operation.writeSessionId, offset,
-          bytes: Array.from(result.bytes.subarray(offset, offset + 1024 * 1024)) });
+        await appendBinarySessionChunk(invoke, { command: 'append_pdf_compress_chunk_binary', sessionId: operation.writeSessionId, offset,
+          bytes: result.bytes.subarray(offset, offset + 1024 * 1024) });
         assertCurrent(operation);
       }
       const output = await invoke('finalize_pdf_compress_write', { sessionId: operation.writeSessionId });
@@ -149,16 +152,16 @@ export function createPdfCompressProcessor({
         assertCurrent(operation);
         if (mode === 'structure') {
           if (!file?.path) throw new Error('pdf-compress:desktop-only');
-          operation.nativeCompression = true;
+          const taskId = operation.nativeTaskId = crypto.randomUUID();
           try {
             normalized = normalizeNativeResult(await invoke('compress_pdf', {
-              inputPath: file.path, level, targetSizeMb: normalizedTarget, targetBytes: options.targetBytes, outputDir: directory
+              inputPath: file.path, level, targetSizeMb: normalizedTarget, targetBytes: options.targetBytes, outputDir: directory, taskId
             }));
             normalized.arguments = structureCompressionArguments(level);
-          } finally { operation.nativeCompression = false; }
+          } finally { operation.nativeTaskId = null; }
         } else {
           let bytes = isTauri
-            ? Uint8Array.from(await invoke('read_file_bytes_limited', { path: file.path, maxBytes: PDF_COMPRESS_LIMITS.maxInputBytes }))
+            ? await readLimitedBinaryFile(invoke, { path: file.path, maxBytes: PDF_COMPRESS_LIMITS.maxInputBytes })
             : new Uint8Array(await file.arrayBuffer());
           assertCurrent(operation);
           if (bytes.byteLength !== file.size) throw new Error('pdf-compress:input-changed');

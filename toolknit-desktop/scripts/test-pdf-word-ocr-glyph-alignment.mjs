@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import { createCanvas, GlobalFonts } from '@napi-rs/canvas';
+import { pinnedFontCanvas } from './lib/pdf-word-font-fixture.mjs';
 import { createOcrTypography } from '../src/features/pdf-to-word/adapters/ocr-typography.js';
 import { trimOcrOwnedFragments } from '../src/features/pdf-to-word/core/ocr-fragment-ownership.js';
 
@@ -8,17 +9,28 @@ import { trimOcrOwnedFragments } from '../src/features/pdf-to-word/core/ocr-frag
 const realSimHei=GlobalFonts.has('SimHei');
 if(!realSimHei)console.log('Real-SimHei mixed-face counterexamples unavailable; pinned/common-face ownership contracts still run.');
 const fixtureFont=GlobalFonts.registerFromPath('public/assets/fonts/NotoSansSC-Regular.ttf','SimHei');assert(fixtureFont);
+const portableFonts = new Map([
+  ['SimHei', 'GlyphFixtureNoto'],
+  ['SimSun', 'GlyphFixtureAlibaba'],
+]);
+const portableFontKeys = [
+  GlobalFonts.registerFromPath('public/assets/fonts/NotoSansSC-Regular.ttf', portableFonts.get('SimHei')),
+  GlobalFonts.registerFromPath('public/assets/fonts/Alibaba-PuHuiTi-Medium.ttf', portableFonts.get('SimSun')),
+];
+assert(portableFontKeys.every(Boolean));
+
+const createPortableCanvas = pinnedFontCanvas(portableFonts, portableFonts.get('SimHei'));
 try {
 // A small area may use a different CJK face from the dominant line. A drifted
 // comma must not inherit its neighbour's strokes merely because the otherwise
 // strong line cannot be aligned using one uniform face.
 const optionalFangSong=GlobalFonts.has('FangSong');
-if(!optionalFangSong)console.log('Optional real-FangSong outline controls unavailable; SimSun ownership and common-face alignment contracts still run.');
+if(!optionalFangSong)console.log('Optional real-FangSong outline controls unavailable; pinned mixed-face and common-face contracts still run.');
 const optionalKaiTi=GlobalFonts.has('KaiTi');
 if(!optionalKaiTi)console.log('Optional real-KaiTi outline control unavailable; common-face punctuation contracts still run.');
-for(const inner of [...(optionalFangSong?['FangSong']:[]),'SimSun']){
+for(const [inner, makeCanvas] of [['SimSun', createPortableCanvas], ...(optionalFangSong ? [['FangSong', createCanvas]] : [])]){
   const phrase='请在此处核对材料名称、法律条款以及约定事项。',mark=[...phrase].indexOf('、');
-  const canvas=createCanvas(1800,160),ctx=canvas.getContext('2d');
+  const canvas=makeCanvas(1800,160),ctx=canvas.getContext('2d');
   ctx.fillStyle='white';ctx.fillRect(0,0,1800,160);ctx.fillStyle='black';ctx.fontKerning='none';
   const expected=[],words=[];let x=25;
   for(const [i,char]of [...phrase].entries()){
@@ -33,15 +45,16 @@ for(const inner of [...(optionalFangSong?['FangSong']:[]),'SimSun']){
   const pixels=ctx.getImageData(0,0,1800,160).data,line={text:phrase,x:left,y:top,width:right-left,height:bottom-top,words,confidence:.99};
   const before=structuredClone(line),options={line,pixels,width:1800,height:160,sx:3,sy:3,
     tight:{x:left/3,y:top/3,width:(right-left)/3,height:(bottom-top)/3},allowSymbolCorrection:true,
-    inkAt:(x,y)=>pixels[(y*1800+x)*4]<220},fit=createOcrTypography(createCanvas);
+    inkAt:(x,y)=>pixels[(y*1800+x)*4]<220},fit=createOcrTypography(makeCanvas);
   const control=fit({...options,alignmentBudget:{remaining:100000,punctuationFace:{remaining:0,pixelsRemaining:0},
     localMarks:{remaining:0,pixelsRemaining:0,anchorUpgrade:{remaining:0,pixelsRemaining:0}},
     localHan:{remaining:0,pixelsRemaining:0,anchorUpgrade:{remaining:0,pixelsRemaining:0}}}});
   const budget={remaining:100000},result=fit({...options,alignmentBudget:budget});
   const error=output=>Math.max(...output.words.flatMap((c,i)=>['x','y','width','height'].map(k=>Math.abs(c.rect[k]-expected[i][k]/3))));
-  if(realSimHei)assert(error(control)>5,'the real-SimHei control exposes the source ownership defect');
-  else assert(error(result)<=error(control)+.01,'a portable font set may repair the same ink in an earlier pass');
-  assert(error(result)<1,'the independently rendered glyphs retain their actual ink bounds');
+  if(inner === 'FangSong' && realSimHei)assert(error(control)>5,'the real-SimHei control exposes the source ownership defect');
+  else assert(error(result)<=error(control)+.01,'the controlled font set may repair the same ink in an earlier pass');
+  const maxError = error(result);
+  assert(maxError<1,`${inner}: maximum independently painted glyph edge error was ${maxError.toFixed(3)} pt`);
   assert.equal(result.words.map(c=>c.text).join(''),phrase);
   for(let i=0;i<words.length;i++)if(Math.abs(i-mark)>8)assert.deepEqual(result.words[i],control.words[i],'distant inferred styles remain exact');
   // Another installed-font set can repair the same ink in an earlier bounded
@@ -133,7 +146,7 @@ canvas.width=canvas.height=0;
 // CTC peak can steal the preceding glyph's right stroke without ruining the
 // otherwise strong letters-only font score. Keep unrelated inferred styles.
 for(const mixed of [false,true]){
-  const phrase='五、材料、设备的供应',canvas=createCanvas(900,180),ctx=canvas.getContext('2d');
+  const phrase='五、材料、设备的供应',canvas=createPortableCanvas(900,180),ctx=canvas.getContext('2d');
   ctx.fillStyle='white';ctx.fillRect(0,0,900,180);ctx.fillStyle='black';ctx.fontKerning='none';
   const words=[],expected=[];let x=25;
   for(const [i,char]of [...phrase].entries()){
@@ -147,12 +160,12 @@ for(const mixed of [false,true]){
   const left=Math.min(...expected.map(c=>c.x)),top=Math.min(...expected.map(c=>c.y));
   const right=Math.max(...expected.map(c=>c.x+c.width)),bottom=Math.max(...expected.map(c=>c.y+c.height));
   const line={text:phrase,x:left,y:top,width:right-left,height:bottom-top,words,confidence:.99},before=structuredClone(line);
-  const pixels=ctx.getImageData(0,0,900,180).data,fit=createOcrTypography(createCanvas);
+  const pixels=ctx.getImageData(0,0,900,180).data,fit=createOcrTypography(createPortableCanvas);
   const options={line,pixels,width:900,height:180,sx:3,sy:3,allowSymbolCorrection:true,
     tight:{x:left/3,y:top/3,width:(right-left)/3,height:(bottom-top)/3},inkAt:(x,y)=>pixels[(y*900+x)*4]<220};
   const control=fit({...options,alignmentBudget:{remaining:0}}),budget={remaining:100000};
   const result=fit({...options,alignmentBudget:budget});
-  assert(result.ocrGlyphAlignment,'one corrupt comma with a strong neighbouring line still receives source ownership repair');
+  assert(result.ocrGlyphAlignment,`single corrupt comma (mixed weight: ${mixed}) receives source ownership repair`);
   assert(result.words[1].rect.height<control.words[1].rect.height*.6,'punctuation cannot retain the previous letter stroke');
   assert.equal(result.words.map(w=>w.text).join(''),phrase);
   for(const [i,word]of result.words.entries())for(const key of ['x','y','width','height'])
@@ -167,7 +180,7 @@ for(const mixed of [false,true]){
 // completely empty. Recover the adjacent pair without averaging the whole line.
 {
   const phrase='甲方支付预估总价，乙方按照双方约定开始工作。';
-  const canvas=createCanvas(1600,170),ctx=canvas.getContext('2d');
+  const canvas=createPortableCanvas(1600,170),ctx=canvas.getContext('2d');
   ctx.fillStyle='white';ctx.fillRect(0,0,1600,170);ctx.fillStyle='black';ctx.font='48px "SimSun"';ctx.fontKerning='none';
   const words=[],expected=[];let x=25;
   for(const char of phrase){
@@ -180,7 +193,7 @@ for(const mixed of [false,true]){
   const left=Math.min(...expected.map(c=>c.x)),top=Math.min(...expected.map(c=>c.y));
   const right=Math.max(...expected.map(c=>c.x+c.width)),bottom=Math.max(...expected.map(c=>c.y+c.height));
   const line={text:phrase,x:left,y:top,width:right-left,height:bottom-top,words,confidence:.9},before=structuredClone(line);
-  const pixels=ctx.getImageData(0,0,1600,170).data,fit=createOcrTypography(createCanvas);
+  const pixels=ctx.getImageData(0,0,1600,170).data,fit=createOcrTypography(createPortableCanvas);
   const options={line,pixels,width:1600,height:170,sx:3,sy:3,allowSymbolCorrection:true,
     tight:{x:left/3,y:top/3,width:(right-left)/3,height:(bottom-top)/3},inkAt:(x,y)=>pixels[(y*1600+x)*4]<220};
   const control=fit({...options,alignmentBudget:{remaining:0}}),budget={remaining:100000};
@@ -192,7 +205,7 @@ for(const mixed of [false,true]){
   assert.deepEqual(line,before);assert(budget.remaining>=0);canvas.width=canvas.height=0;
 }
 {
-  const phrase='1．甲方：按时付款，组织验收、确认方案。',canvas=createCanvas(1600,180),ctx=canvas.getContext('2d');
+  const phrase='1．甲方：按时付款，组织验收、确认方案。',canvas=createPortableCanvas(1600,180),ctx=canvas.getContext('2d');
   ctx.fillStyle='white';ctx.fillRect(0,0,1600,180);ctx.fillStyle='black';ctx.font='48px "SimSun"';ctx.fontKerning='none';
   const words=[],expected=[];let x=25;
   for(const char of phrase){
@@ -205,7 +218,7 @@ for(const mixed of [false,true]){
   const left=Math.min(...expected.map(c=>c.x)),top=Math.min(...expected.map(c=>c.y));
   const right=Math.max(...expected.map(c=>c.x+c.width)),bottom=Math.max(...expected.map(c=>c.y+c.height));
   const line={text:phrase,x:left,y:top,width:right-left,height:bottom-top,words,confidence:.9},before=structuredClone(line);
-  const pixels=ctx.getImageData(0,0,1600,180).data,fit=createOcrTypography(createCanvas);
+  const pixels=ctx.getImageData(0,0,1600,180).data,fit=createOcrTypography(createPortableCanvas);
   const options={line,pixels,width:1600,height:180,sx:3,sy:3,allowSymbolCorrection:true,
     tight:{x:left/3,y:top/3,width:(right-left)/3,height:(bottom-top)/3},inkAt:(x,y)=>pixels[(y*1600+x)*4]<220};
   const result=fit({...options,alignmentBudget:{remaining:100000}});
@@ -215,7 +228,7 @@ for(const mixed of [false,true]){
   assert.deepEqual(line,before);canvas.width=canvas.height=0;
 }
 for(const confidence of [.99,.5]){
-  const phrase='一、工程概况',canvas=createCanvas(600,180),ctx=canvas.getContext('2d');
+  const phrase='一、工程概况',canvas=createPortableCanvas(600,180),ctx=canvas.getContext('2d');
   ctx.fillStyle='white';ctx.fillRect(0,0,600,180);ctx.fillStyle='black';ctx.font='60px "SimSun"';ctx.fontKerning='none';
   const words=[],expected=[];let x=25;
   for(const char of phrase){
@@ -228,7 +241,7 @@ for(const confidence of [.99,.5]){
   const right=Math.max(...expected.map(c=>c.x+c.width)),bottom=Math.max(...expected.map(c=>c.y+c.height));
   const line={text:phrase,x:left,y:top,width:right-left,height:75,words,confidence:.9},before=structuredClone(line);
   const pixels=ctx.getImageData(0,0,600,180).data;
-  const fit=createOcrTypography(createCanvas),options={line,pixels,width:600,height:180,sx:3,sy:3,allowSymbolCorrection:true,
+  const fit=createOcrTypography(createPortableCanvas),options={line,pixels,width:600,height:180,sx:3,sy:3,allowSymbolCorrection:true,
     tight:{x:left/3,y:top/3,width:(right-left)/3,height:(bottom-top)/3},inkAt:(x,y)=>pixels[(y*600+x)*4]<220};
   const result=fit(options);
   if(confidence>=.9){
@@ -240,7 +253,7 @@ for(const confidence of [.99,.5]){
 }
 {
   const phrase='各部门严格执行基础设施维护管理规定24小时值班和领导带班制度';
-  const canvas=createCanvas(2400,180),ctx=canvas.getContext('2d');ctx.fillStyle='white';ctx.fillRect(0,0,2400,180);
+  const canvas=createPortableCanvas(2400,180),ctx=canvas.getContext('2d');ctx.fillStyle='white';ctx.fillRect(0,0,2400,180);
   ctx.fillStyle='black';ctx.fontKerning='none';let x=25;const expected=[],words=[];
   for(const char of phrase){
     ctx.font=`${char==='领'?'bold ':''}48px "Microsoft YaHei"`;
@@ -252,7 +265,7 @@ for(const confidence of [.99,.5]){
   const left=Math.min(...expected.map(c=>c.x)),top=Math.min(...expected.map(c=>c.y));
   const right=Math.max(...expected.map(c=>c.x+c.width)),bottom=Math.max(...expected.map(c=>c.y+c.height));
   const line={text:phrase,x:left,y:top,width:right-left,height:bottom-top,words,confidence:.99},before=structuredClone(line);
-  const pixels=ctx.getImageData(0,0,2400,180).data,fit=createOcrTypography(createCanvas);
+  const pixels=ctx.getImageData(0,0,2400,180).data,fit=createOcrTypography(createPortableCanvas);
   const options={line,pixels,width:2400,height:180,sx:3,sy:3,allowSymbolCorrection:true,
     tight:{x:left/3,y:top/3,width:(right-left)/3,height:(bottom-top)/3},inkAt:(x,y)=>pixels[(y*2400+x)*4]<220};
   const control=fit({...options,alignmentBudget:{remaining:0}}),result=fit({...options,alignmentBudget:{remaining:100000}});
@@ -267,7 +280,8 @@ for(const confidence of [.99,.5]){
 // The complete-line path must reject unrelated incorrect OCR spelling. A
 // small punctuation window can still prove unchanged local glyph ownership.
 for (const font of [...(optionalFangSong?['FangSong']:[]), 'SimSun']) {
-  const phrase='双方约定、材料设备供应时间另行协商确定', canvas=createCanvas(1500,180), ctx=canvas.getContext('2d');
+  const makeCanvas = font === 'FangSong' ? createCanvas : createPortableCanvas;
+  const phrase='双方约定、材料设备供应时间另行协商确定', canvas=makeCanvas(1500,180), ctx=canvas.getContext('2d');
   ctx.fillStyle='white';ctx.fillRect(0,0,1500,180);ctx.fillStyle='black';ctx.fontKerning='none';ctx.font=`bold 60px "${font}"`;
   const expected=[],words=[];let x=25;
   for(const [i,char]of [...phrase].entries()){
@@ -284,7 +298,7 @@ for (const font of [...(optionalFangSong?['FangSong']:[]), 'SimSun']) {
       width:(Math.max(...expected.map(c=>c.x+c.width))-Math.min(...expected.map(c=>c.x)))/3,
       height:(Math.max(...expected.map(c=>c.y+c.height))-Math.min(...expected.map(c=>c.y)))/3},
     inkAt:(x,y)=>pixels[(y*1500+x)*4]<220,alignmentBudget:{remaining:100000,pixelsRemaining:4000000}};
-  const fit=createOcrTypography(createCanvas),result=fit(options);
+  const fit=createOcrTypography(makeCanvas),result=fit(options);
   assert(result?.ocrGlyphAlignment,`${font}: a distant spelling mismatch cannot block a completely proven local punctuation window`);
   assert.equal(result.words.map(w=>w.text).join(''),line.text,'local geometry repair never guesses the unrelated OCR spelling');
   for(const i of[3,4,5])for(const key of['x','y','width','height'])
@@ -415,4 +429,7 @@ for(const [font,shift] of realSimHei?[['SimSun',-24],...(optionalKaiTi?[['KaiTi'
   assert.deepEqual(line,before);canvas.width=canvas.height=0;
 }
 console.log('OCR glyph alignment: clipped anchors/strokes, mixed-face Han/mark ownership, unchanged remote spelling/styles and bounded fallback passed.');
-} finally { GlobalFonts.remove(fixtureFont); }
+} finally {
+  for (const key of portableFontKeys) GlobalFonts.remove(key);
+  GlobalFonts.remove(fixtureFont);
+}

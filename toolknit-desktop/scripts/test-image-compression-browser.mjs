@@ -54,7 +54,7 @@ try {
       showError: message => qa.messages.push(message),
       tauriEvents: Promise.resolve({ listen: async () => () => {} }),
       tauriCore: Promise.resolve({ invoke: async command => {
-        if (command === 'cancel_convert') return;
+        if (command === 'cancel_convert') return true;
         if (command !== 'compress_image_batch') throw new Error(`Unexpected command: ${command}`);
         if (qa.pending) await new Promise(resolve => { qa.finish = resolve; });
         return qa.result;

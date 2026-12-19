@@ -12,7 +12,7 @@ const output=path.resolve('tmp/file-search-thumbnails-browser');await mkdir(outp
 await writeFile('tmp/file-search-thumbnails.html',`<!doctype html><html><head><meta charset="utf-8"><style>*{box-sizing:border-box}body{margin:0;font-family:"Segoe UI","Microsoft YaHei",sans-serif}#stage{height:520px;display:flex;flex-direction:column}</style></head><body><section id="stage"><div id="list" style="height:100%;min-height:0;display:flex;flex-direction:column"></div></section><script type="module">
 import {createResults,resultsMarkup} from '/src/features/file-search/results.js';import {t,setLangWithoutFade} from '/src/i18n.js';
 const mode=new URLSearchParams(location.search).get('mode');await import(mode==='main'?'/src/features/file-search/file-search.css':'/src/features/file-search/floating.css');
-setLangWithoutFade(window.__lang);document.documentElement.dataset.theme=window.__theme;
+await setLangWithoutFade(window.__lang);document.documentElement.dataset.theme=window.__theme;
 const stage=document.querySelector('#stage'),root=document.querySelector('#list');stage.className=mode==='main'?'fs-tool':'';root.className=mode==='main'?'fs-results':'fs-card';root.dataset.visible='true';root.innerHTML=resultsMarkup();
 window.__calls=[];window.__active=0;window.__maxActive=0;window.__hold=false;window.__pending=[];
 const rows=Array.from({length:1000},(_,i)=>({id:String(i),name:i%7===0?'notes'+i+'.pdf':'photo'+i+'.png',parent:'C:\\\\Synthetic\\\\Images',extension:i%7===0?'pdf':'png',size:400,modified:1793664000}));

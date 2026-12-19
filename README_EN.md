@@ -2,13 +2,13 @@
 
 <img src="assets/readme/v3.1/01-hero.webp" alt="ToolKnit Desktop: a boy and his head-perched spider make everyday desktop work simpler" width="100%" />
 
-# ToolKnit Desktop 3.4
+# ToolKnit Desktop 3.5
 
-> The current stable desktop release is 3.4.0, available as a lightweight Windows x64 installer. The CLI and MCP are distributed separately through npm. Author-owned source uses the MIT License. [Download and release notes](docs/desktop-update.md)
+> V3.5 is in development and has not been released. Version 3.5.0 is a Windows x64 release candidate. Version 3.4.0 remains the stable download and is available as a lightweight Windows x64 installer. The CLI and MCP are distributed separately through npm. Author-owned source uses the MIT License. [Download and release notes](docs/desktop-update.en.md)
 
 **One toolbox for the little tasks scattered across your desktop.**
 
-92 desktop tools · 12 categories · 78 CLI / MCP capabilities · Local first
+95 desktop tools · 12 categories · 78 CLI / MCP capabilities · Local first
 
 [MIT source license and attribution](#source-license)
 
@@ -36,7 +36,7 @@ Most need no account. Supported file tasks run locally in your browser. Network 
 
 ### Then bring it to your desktop
 
-V3.3 contains **75 desktop tools**. File search and Word to PDF are new, with improvements to local OCR, scanned PDF to Word and screenshots.
+The 3.5.0 release candidate includes **95 desktop tools across 12 categories**. The stable 3.4.0 release has **92 desktop tools across 12 categories**. The 75 tools in V3.3 are listed in the historical catalog below.
 
 V3.4 adds **PDF to PPT** for exporting selected pages as image-based PPTX at 144, 200 or 300 DPI. Each slide contains a movable, replaceable full-page picture. The tool supports cancellation and local saving.
 
@@ -46,18 +46,23 @@ V3.4 adds **PDF to PPT** for exporting selected pages as image-based PPTX at 144
 
 An optional **Refresh internal TOCs and fields** setting, off by default, updates TOCs, page numbers/counts, chapters and internal references, with skipped-type counts. Other fields and external data are not explicitly refreshed. CLI/MCP use `refresh_fields:true`.
 
-Optional **text/image watermarks during conversion** support CJK text, transparent PNG / JPEG, opacity, size, rotation and page ranges, with an A4 placement preview. CLI/MCP accept the same `watermark` settings. Body text stays searchable; failed items publish no PDF, and cancellation keeps completed results. Packaged WebView2 file selection and preview integration remain a pre-release check.
+Optional **text and image watermarks during conversion** support Chinese and English text, transparent PNG and JPEG, opacity, size, rotation, and page ranges, with an A4 placement preview. CLI/MCP accept the same `watermark` settings. Body text stays searchable, failed items publish no PDFs, and cancellation keeps completed results. The isolated V3.4 installer was tested for image selection and Chinese, English, and image watermark previews. [Acceptance record (Chinese)](TODO.md#验收余项与-word-扩展)
 
 Optionally **encrypt PDFs during conversion** with AES-256, an opening password and printing/copying/editing permissions, up to 200 pages per document. This composes with watermarks and internal refresh. CLI/MCP accept `encryption`; passwords apply to the current run and must be re-entered for retry. Failed items publish no plain intermediate PDF.
 Available installers are listed on the [Windows download page](https://toolknit.com/exe.html).
 Set an output folder and favorite your tools. Install models only when needed.
 Enable **one-click recording mode** for startup, clipboard monitoring and floating history. Press `Alt + Q` to capture.
-The home page groups **New features** by **V3.3 and V3.2**, newest first.
+The 3.5.0 candidate home page groups **What's New** by **V3.5, V3.4, V3.3 and V3.2**, newest first.
 See [Get started](#08--get-started) for installation requirements and instructions.
+
+### V3.5 release candidate changes
+
+- Screen recording captures a display, window, or region. Pause, annotate, add markers, or send a recording to Subtitle Workbench.
+- Images to PDF improves thumbnail drag reordering. Quick Launcher can hand files off to tools, Subtitle Workbench can edit video by transcript and burn in subtitles, and Task Center can recover supported batch conversions after restart. [V3.5 release candidate notes](docs/desktop-update.en.md)
 
 ### V3.4 updates
 
-- Added a global quick launcher (`Ctrl+Shift+Space`, or `Ctrl+K` inside the app), local document content search, text comparison, an SRT/VTT subtitle workbench, and folder automation that preserves original files. [Usage guide (Chinese)](docs/WORKBENCH.zh-CN.md).
+- Added a global quick launcher, local document content search, text comparison, an SRT/VTT subtitle workbench, and folder automation that preserves original files. [Usage guide (Chinese)](docs/WORKBENCH.zh-CN.md)
 - PDF Decrypt now supports up to 50 files per queue, shared or individual passwords, per-file results, stopping pending files, and retry through Task Center. Passwords apply to this run only and originals stay unchanged.
 - Added batch rename, Task Center, and reusable workflows. Rename supports live previews, sequences, dates, regular expressions, conflict checks, and undo for the most recent batch. Workflows combine images into a PDF or merge PDFs, optionally add page numbers, and save parameter presets. [Usage guide (Chinese)](docs/PRODUCTIVITY.zh-CN.md).
 - Task Center covers these new tools, Word to PDF, image conversion/compression, and batch audio/video conversion, with progress, cancellation, current-session retry, and local history. Supported native batch conversions run in sequence.
@@ -75,7 +80,7 @@ See [Get started](#08--get-started) for installation requirements and instructio
 - **Screenshots and PDFs:** reduced capture startup work; fixed overlays remaining after Escape and multi-page PDF export failures.
 - **MIT source license:** author-owned code, including the PDF-to-Word Engine, uses MIT. Credits and backlinks are recommended, not required.
 
-See the [changelog](changelog.md) and [V3.3 release notes](docs/desktop-update.en.md) for details.
+See the [changelog](changelog.md) and [V3.3 release notes](docs/desktop-update.en.md#toolknit-desktop-330) for details.
 
 ### People weaving it together
 
@@ -95,7 +100,7 @@ Thanks to everyone who uses, tests and improves ToolKnit. Joshua-Zion's contribu
 
 [05 Files](#05--keep-file-work-in-one-place) · [06 Pictures and sound](#06--a-workbench-for-pictures-and-sound) · [07 CLI / Agents](#07--work-by-hand-or-hand-it-to-an-agent) · [Actual screenshots](#the-actual-workspaces)
 
-[08 Get started](#08--get-started) · [Tool catalog](#complete-tool-catalog) · [Support and feedback](#support-and-feedback) · [Run and build from source](#run-and-build-from-source) · [Technology stack](#technology-stack) · [License](#source-license) · [Star History](#star-history)
+[08 Get started](#08--get-started) · [V3.3 tool catalog](#complete-tool-catalog) · [Support and feedback](#support-and-feedback) · [Run and build from source](#run-and-build-from-source) · [Technology stack](#technology-stack) · [License](#source-license) · [Star History](#star-history)
 
 <table width="100%">
 <tr>
@@ -198,7 +203,7 @@ A Windows-account-protected backup can restore a missing key file. Without a usa
 
 | Workflow | Common tasks |
 | --- | --- |
-| PDF | Merge, split, crop, page numbers, rotate, export images / Word, compress, encrypt, decrypt, edit and extract text / Markdown |
+| PDF | Merge, split, crop, page numbers, rotate, export images / Word / Excel, compress, encrypt, decrypt, edit and extract text / Markdown |
 | PPT | Export PDF / images, extract pictures and text, compress, generate AI outlines or editable PPTX drafts |
 | File search (new in V3.3) | Local filename / pinyin search, filters, sorting, image thumbnails, incremental results, Explorer reveal and a desktop capsule |
 | Word (new in V3.3) | Local DOC / DOCX to PDF; batches, cancellation, retry and handoff to PDF Editor |
@@ -220,7 +225,11 @@ Text-based PDFs need no Python, Office, GPU or extra model. Scanned pages use lo
 The conversion page handles processing. Returning from page selection clears the upload. After conversion, edit text, delete content or replace images, with undo, redo and reset.
 Mixed fonts, sizes and source positions are preserved. Some common formulas with complete source evidence become editable; complex or uncertain regions remain images. **Not every element will be editable or render identically in every reader.**
 Limit: **64 MiB / 100 pages per file**. CLI/MCP retain existing A4/AI options; scanned OCR is currently desktop-only. See the [implementation and verification notes](toolknit-desktop/docs/PDF_TO_WORD.zh-CN.md).
-**The V3.3 Engine uses MIT and permits reuse under its terms.** [Read the source license](#source-license).
+**The author-owned PDF-to-Word Engine has used MIT since V3.3 and can be reused under its terms.** [Read the source license](#source-license).
+
+### PDF to Excel: extract tables page by page
+
+The desktop app extracts tables from text PDFs and can use local OCR for scanned pages. Review each page and export a workbook with one worksheet per extracted page. Each PDF can be up to 50 MiB and 40 pages.
 
 ### Images to PDF: turn pictures into a document
 
@@ -272,9 +281,9 @@ WPS / Microsoft Office is not LibreOffice and cannot replace workflows that need
 
 **Desktop for visual interaction. CLI for batches. Agents for orchestration.**
 
-V3.3 exposes **78 CLI / MCP capabilities**, adding Word to PDF. npm 3.3.0 is also published.
+The 3.5.0 source offers **78 CLI / MCP capabilities**. Use the parameter reference for the version you run.
 
-> [npm CLI / MCP 3.3.0](https://www.npmjs.com/package/@toolknit/cli/v/3.3.0) is published and runs independently of Desktop.
+> The published npm package, version 3.3.0, offers 78 CLI / MCP capabilities and runs independently of the desktop app. [npm CLI / MCP 3.3.0](https://www.npmjs.com/package/@toolknit/cli/v/3.3.0)
 
 | Area | Examples |
 | --- | --- |
@@ -285,9 +294,9 @@ V3.3 exposes **78 CLI / MCP capabilities**, adding Word to PDF. npm 3.3.0 is als
 | File inspection | Read-only scanning, dependency checks and structured JSON results |
 
 Progress, cancellation and explicit errors are supported. Originals and existing outputs stay protected. Unicode paths, long paths and model downloads are improved.
-Window controls, clipboard monitoring and system cleanup remain desktop interactions. V3.4 includes 92 desktop tools and 78 CLI / MCP capabilities.
+The desktop app provides window controls, clipboard monitoring, and system cleanup.
 
-Use **`@toolknit/cli` 3.3.0 or later**, independently of the desktop app. See the [complete catalog](toolknit-desktop/docs/CLI_CAPABILITIES.md) for the 78 capabilities. Requires Node.js **22.13+**.
+Install the stable **`@toolknit/cli` 3.3.0** separately. The [complete catalog](toolknit-desktop/docs/CLI_CAPABILITIES.md) lists the 78 capabilities available in the source. Requires Node.js **22.13+**.
 
 ```powershell
 npm install --global @toolknit/cli
@@ -346,7 +355,7 @@ The comics share the approved Chinese-language artwork in both READMEs. Their ac
 | [Install the CLI](https://www.npmjs.com/package/@toolknit/cli) | Scripts, batch processing and MCP Agents |
 
 Requires Windows 10 **1803 / build 17134 or later**, or Windows 11, and Microsoft Edge WebView2 Runtime.
-The installer includes a bootstrapper. A missing WebView2 runtime needs an online download. Restart before using the app when requested.
+Starting in V3.5, ToolKnit setup can run entirely offline. If ToolKnit reports a missing runtime at launch, follow the bilingual guide to install WebView2 manually. You can download it on a connected computer and copy it to your offline PC. [WebView2 setup guide](toolknit-desktop/src-tauri/windows/WebView2-Setup-Guide.txt)
 Windows 7 / 8 / 8.1 are unsupported.
 Available installer versions follow the download page. See the [code signing policy](CODE_SIGNING_POLICY.md) for signing status.
 
@@ -361,7 +370,7 @@ Available installer versions follow the download page. See the [code signing pol
 | Inputs and dialogs | Focus underlines stay inside controls; improved narrow layouts, disabled initial focus and nested Escape handling |
 | Stability | Improves cancellation, failure recovery and resource cleanup after reopening; updates security dependencies |
 
-Update checks read GitHub and AtomGit. Downloads go to the official website. See the [changelog](changelog.md) for details.
+Update checks read GitHub and AtomGit. Starting with 3.5.0, when an update is available to install in the app, select it to see download progress. The app verifies the package and installs it automatically using the existing installation scope. Confirm the restart when installation finishes. Current-user updates run without administrator permissions. All-users updates may require confirmation through the Windows administrator prompt. The update dialog still offers the official download page. Users on 3.4.0 or earlier use the existing website link for their first upgrade. [Setup and update instructions](docs/desktop-update.en.md#setup-and-usage)
 
 ### Local first, with clear boundaries
 
@@ -370,6 +379,8 @@ Dependency downloads and update checks need a connection; installed offline capa
 File-size, page, pixel and batch limits vary by tool; support is not unlimited for every format.
 
 ## Complete tool catalog
+
+The archived catalog below lists the V3.3 desktop tools. The 3.5.0 release candidate includes 95 tools, available by category and search on the desktop home page. [Release history](docs/desktop-update.en.md)
 
 <details>
 <summary><strong>Expand the V3.3 release catalog of 75 desktop tools / 12 categories</strong></summary>
@@ -476,7 +487,7 @@ Third-party components retain their own licenses. See `package-lock.json` and `s
 
 ## Source license
 
-**Author-owned desktop source in the current V3.3 version uses the [MIT License](LICENSE), including the PDF-to-Word Engine and CLI/MCP adapter.**
+**Author-owned desktop source has used the [MIT License](LICENSE) since V3.3, including the PDF-to-Word Engine and CLI/MCP adapter.**
 
 - Commercial and noncommercial use, modification, compilation, redistribution, and integration are permitted. No separate Engine permission is required.
 - Retain the MIT copyright and permission notice with copies or substantial portions.
@@ -484,7 +495,7 @@ Third-party components retain their own licenses. See `package-lock.json` and `s
 - Third-party code, fonts, models, runtimes, and the Apache-2.0 contribution from PR #67 retain their licenses. See [NOTICE](NOTICE).
 - The license does not grant ToolKnit branding, domains, hosted services, or web code absent from this repository. Input files and converted output remain with their respective rightsholders.
 
-Earlier releases retain their distributed notices, and existing Apache-2.0 and other grants are not revoked. The [historical Engine terms](LICENSES/ToolKnit-PDF-Word-Source-View-1.0.md) document earlier versions and do not restrict current V3.3 MIT code.
+Earlier releases retain their distributed notices and existing Apache-2.0 and other grants remain valid. The [historical Engine terms](LICENSES/ToolKnit-PDF-Word-Source-View-1.0.md) record the license for earlier releases.
 
 ## Star History
 

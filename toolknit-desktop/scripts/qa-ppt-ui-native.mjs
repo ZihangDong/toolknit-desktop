@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { mkdir, readdir, readFile, rm, stat, writeFile } from 'node:fs/promises';
 import { mkdtemp } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
+import { testTempDir } from './lib/test-workspace.mjs';
 import path from 'node:path';
 import { PDFDocument } from 'pdf-lib';
 import { buildPptDraftPptx } from '../src/ppt-draft-core.js';
@@ -228,7 +228,7 @@ async function snapshot(client) {
 }
 
 async function main() {
-  const root = await mkdtemp(path.join(tmpdir(), 'toolknit-ppt-ui-native-qa-'));
+  const root = await mkdtemp(path.join(testTempDir(), 'toolknit-ppt-ui-native-qa-'));
   const inputPath = path.join(root, 'ppt-ui-native-qa.pptx');
   const outputRoot = path.join(root, 'outputs');
   await mkdir(outputRoot, { recursive: true });

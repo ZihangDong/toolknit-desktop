@@ -1,3 +1,4 @@
+import { reportFeatureFailure } from '../../platform/feature-diagnostics.js';
 import { applyTranslations } from '../../i18n.js';
 import { createLifecycleScope } from '../../app/tool-lifecycle.js';
 import { createModalSession } from '../../app/modal-runtime.js';
@@ -12,7 +13,7 @@ import {
 } from '../../ppt-image-extract-core.js';
 import {
   bindPptChrome,
-  choosePptxFile,
+  createPptxFilePicker,
   createOperationGuard,
   dragHasExternalFiles,
   isPptxFile,
@@ -108,7 +109,7 @@ export function createPptImagesController({
   const previewTitle = byPortalId('pptImagesPreviewTitle');
   const previewMeta = byPortalId('pptImagesPreviewMeta');
   const previewClose = byPortalId('pptImagesPreviewClose');
-  const lifecycle = createLifecycleScope({ onError: error => console.error('[PPT Images] dispose error:', error) });
+  const lifecycle = createLifecycleScope({ onError: error => reportFeatureFailure('ppt-image-extract', 'dispose', error) });
   const previewModal = createModalSession({ root: previewOverlay, background: overlay,
     initialFocus: previewClose, onClose: () => closePreview() });
   lifecycle.use(() => previewModal.dispose());
@@ -351,7 +352,7 @@ export function createPptImagesController({
         rendered += 1;
         if (rendered % 12 === 0) await new Promise(resolve => queueMicrotask(resolve));
       } catch (error) {
-        if (isOpen(owner)) console.warn('[PPT Images] preview failed:', error);
+        if (isOpen(owner)) reportFeatureFailure('ppt-image-extract', 'preview', error);
       }
     }
   }
@@ -401,7 +402,7 @@ export function createPptImagesController({
     if (disposed) return;
     guard.cancel();
     session?.dispose();
-    session = createLifecycleScope({ onError: error => console.error('[PPT Images] session cleanup:', error) });
+    session = createLifecycleScope({ onError: error => reportFeatureFailure('ppt-image-extract', 'session-dispose', error) });
     session.use(releasePreviewUrls);
     resetState();
     overlay.classList.add('visible');
@@ -417,7 +418,7 @@ export function createPptImagesController({
         onUnsupported: () => notify(text('unsupportedFormat')),
         onDrop: file => { void handleFile(file); }
       }).catch(error => {
-        if (isOpen(owner)) console.error('[PPT Images] drag registration failed:', error);
+        if (isOpen(owner)) reportFeatureFailure('ppt-image-extract', 'drag-register', error);
       });
     }
     updateControls();
@@ -481,7 +482,7 @@ export function createPptImagesController({
       notify(text('scanDone', { slides: manifest.slide_count, images: manifest.image_count }));
     } catch (error) {
       if (!guard.isCurrent(operation)) return;
-      console.error('[PPT Images] scan failed:', error);
+      reportFeatureFailure('ppt-image-extract', 'scan', error);
       setProgress(0, text('processing'), false);
       notify(errorMessage(error, text), { kind: 'error' });
     } finally {
@@ -599,7 +600,7 @@ export function createPptImagesController({
       notify(text('exportDone', { count: outputs.length }));
     } catch (error) {
       if (!guard.isCurrent(operation)) return;
-      console.error('[PPT Images] export failed:', error);
+      reportFeatureFailure('ppt-image-extract', 'export', error);
       notify(errorMessage(error, text), { kind: 'error' });
     } finally {
       if (!guard.isCurrent(operation)) return;
@@ -633,10 +634,16 @@ export function createPptImagesController({
     if (file) void handleFile(file);
     else notify(text('unsupportedFormat'));
   });
-  lifecycle.event(cta, 'click', () => {
-    if (busy) return;
-    void choosePptxFile({ isTauri, input, onSelected: handleFile, onError: error => notify(errorMessage(error, text)) });
+  const selectFile = createPptxFilePicker({
+    isTauri,
+    input,
+    getSession: () => session,
+    isCurrent: isOpen,
+    canPick: () => !busy,
+    onSelected: handleFile,
+    onError: error => notify(errorMessage(error, text))
   });
+  lifecycle.event(cta, 'click', selectFile);
   lifecycle.event(input, 'change', event => {
     const file = event.target.files?.[0];
     if (file) void handleFile(file);

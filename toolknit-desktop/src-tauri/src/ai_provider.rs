@@ -208,6 +208,16 @@ fn request_body(request: &AiProviderNativeRequest, endpoint: &url::Url) -> serde
 }
 
 fn provider_network_error(error: reqwest::Error) -> String {
+    let cause = if error.is_timeout() {
+        "timeout"
+    } else if error.is_connect() {
+        "connect"
+    } else if error.is_body() {
+        "body"
+    } else {
+        "request"
+    };
+    log::warn!(target: "toolknit::ai", "error_id=TK-AI-001 stage=provider-network reason={cause} http_status={:?}", error.status().map(|status| status.as_u16()));
     if error.is_timeout() {
         "ai-provider:timeout"
     } else {
@@ -222,7 +232,7 @@ fn valid_api_key(value: &str) -> bool {
 
 fn provider_client(timeout_ms: u64) -> Result<reqwest::Client, String> {
     reqwest::Client::builder()
-        .user_agent("ToolKnit/3.4.0 local-ai-provider")
+        .user_agent("ToolKnit/3.5.0 local-ai-provider")
         .connect_timeout(std::time::Duration::from_secs(8))
         .timeout(std::time::Duration::from_millis(timeout_ms))
         .redirect(reqwest::redirect::Policy::none())
@@ -351,6 +361,7 @@ async fn request_impl(
         .await
         .map_err(|error| request_network_error(error, &request))?;
     if !response.status().is_success() {
+        log::warn!(target: "toolknit::ai", "error_id=TK-AI-002 stage=completion-response reason=http-status http_status={}", response.status().as_u16());
         let code = format!("ai-provider:http_error:{}", response.status().as_u16());
         if !diagnostics_enabled(&request) {
             return Err(code);
@@ -368,6 +379,7 @@ async fn request_impl(
         })
     };
     let payload: serde_json::Value = serde_json::from_slice(&bytes).map_err(|_| {
+        log::warn!(target: "toolknit::ai", "error_id=TK-AI-003 stage=completion-parse reason=invalid-json bytes={}", bytes.len());
         diagnostic_error(
             "ai-provider:invalid_response".to_string(),
             &request,
@@ -375,6 +387,7 @@ async fn request_impl(
         )
     })?;
     let content = completion_content(&payload).map_err(|code| {
+        log::warn!(target: "toolknit::ai", "error_id=TK-AI-003 stage=completion-content reason=unusable-completion");
         let mut detail = response_detail("completion");
         if diagnostics_enabled(&request) {
             detail["completion"] = completion_diagnostics(&payload);
@@ -389,11 +402,14 @@ async fn read_provider_response(response: &mut reqwest::Response) -> Result<Vec<
         .content_length()
         .is_some_and(|value| value > AI_PROVIDER_MAX_RESPONSE_BYTES as u64)
     {
+        log::warn!(target: "toolknit::ai", "error_id=TK-AI-003 stage=provider-response-size reason=declared-size-limit limit_bytes={AI_PROVIDER_MAX_RESPONSE_BYTES}");
         return Err("ai-provider:response_too_large".to_string());
     }
 
     let mut bytes = Vec::new();
     while let Some(chunk) = response.chunk().await.map_err(|error| {
+        let cause = if error.is_timeout() { "timeout" } else { "body-read" };
+        log::warn!(target: "toolknit::ai", "error_id=TK-AI-001 stage=provider-response-read reason={cause}");
         if error.is_timeout() {
             "ai-provider:timeout".to_string()
         } else {
@@ -401,6 +417,7 @@ async fn read_provider_response(response: &mut reqwest::Response) -> Result<Vec<
         }
     })? {
         if bytes.len().saturating_add(chunk.len()) > AI_PROVIDER_MAX_RESPONSE_BYTES {
+            log::warn!(target: "toolknit::ai", "error_id=TK-AI-003 stage=provider-response-size reason=stream-size-limit limit_bytes={AI_PROVIDER_MAX_RESPONSE_BYTES}");
             return Err("ai-provider:response_too_large".to_string());
         }
         bytes.extend_from_slice(&chunk);
@@ -426,6 +443,7 @@ pub async fn list_ai_provider_models(
         .await
         .map_err(provider_network_error)?;
     if !response.status().is_success() {
+        log::warn!(target: "toolknit::ai", "error_id=TK-AI-002 stage=models-response reason=http-status http_status={}", response.status().as_u16());
         return Err(format!(
             "ai-provider:http_error:{}",
             response.status().as_u16()
@@ -927,8 +945,12 @@ mod tests {
                     Err(error) => panic!("mock server accept failed: {error}"),
                 }
             };
-            stream.set_read_timeout(Some(std::time::Duration::from_secs(2))).unwrap();
-            stream.set_write_timeout(Some(std::time::Duration::from_secs(2))).unwrap();
+            stream
+                .set_read_timeout(Some(std::time::Duration::from_secs(2)))
+                .unwrap();
+            stream
+                .set_write_timeout(Some(std::time::Duration::from_secs(2)))
+                .unwrap();
             let mut bytes = [0u8; 8192];
             let _ = stream.read(&mut bytes);
             std::thread::sleep(std::time::Duration::from_millis(250));

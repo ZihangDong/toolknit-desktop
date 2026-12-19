@@ -30,6 +30,15 @@ html:root[data-theme] .pdf-word-status.is-error { color:var(--tk-danger); }
 .pdf-word-process canvas { width:180px; height:180px; }
 .pdf-word-process h2, .pdf-word-process p { margin:0; text-align:center; }
 .pdf-word-process p { max-width:580px; color:var(--word-muted); }
+.pdf-word-select-controls {
+  display: grid;
+  align-content: start;
+  gap: 8px;
+  padding: 6px;
+  overflow: auto;
+  scrollbar-width: thin;
+}
+#pdfWordSelectStatus { margin: 0; }
 .pdf-word-select-buttons { display:flex; flex-wrap:wrap; gap:6px; }
 .pdf-word-select-buttons .pdf-word-button { flex:1; padding:8px; }
 .pdf-word-range-row { display:flex; gap:8px; margin-top:7px; }

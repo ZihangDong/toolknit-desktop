@@ -156,15 +156,16 @@ fn extract_zip(
         }
         let mut entry = zip.by_index(index).map_err(zip_error)?;
         let relative = entry.enclosed_name().ok_or_else(unsafe_entry)?;
-        if entry.is_symlink() || relative.as_os_str().is_empty() || relative.components().any(|part| {
-            match part {
+        if entry.is_symlink()
+            || relative.as_os_str().is_empty()
+            || relative.components().any(|part| match part {
                 Component::Normal(name) => {
                     let name = name.to_string_lossy();
                     name.contains([':', '\\']) || name.ends_with(['.', ' '])
                 }
                 _ => true,
-            }
-        }) {
+            })
+        {
             return Err(unsafe_entry());
         }
         let path = staged.join(relative);

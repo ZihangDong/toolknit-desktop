@@ -93,6 +93,13 @@ assert.equal(closed.mask.removed, true);
 assert.equal(closed.app.inert, false);
 closed.runtime.dispose();
 
+const reduced = fixture({ revealMs: 10000 });
+reduced.windowRef.matchMedia = () => ({ matches: true });
+reduced.fonts.resolve(); reduced.background.resolve(); reduced.layoutFonts.resolve(); reduced.image.resolve();
+await reduced.runtime.ready;
+assert.equal(reduced.mask.style.transitionDuration, '0ms', 'reduced motion skips the fixed reveal delay');
+assert.equal(reduced.app.inert, false);
+
 const nativeFonts = deferred();
 const settings = createFontSettingsRuntime({ root: {}, windowRef: {}, isTauri: true,
   tauriCorePromise: Promise.resolve({ invoke: () => nativeFonts.promise }) });

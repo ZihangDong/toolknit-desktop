@@ -275,7 +275,7 @@ pub(crate) fn toggle_autostart_tray(app: &tauri::AppHandle) {
         get_autostart(app.clone()).and_then(|current| set_autostart(app.clone(), !current.enabled));
     if result.is_err() {
         let _ = app.emit("toolknit-autostart-error", ());
-        log::warn!("Unable to update Windows startup setting");
+        log::warn!("error_id=TK-SYS-004 stage=autostart-write reason=settings-update-failed");
     }
 }
 

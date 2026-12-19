@@ -212,26 +212,46 @@ pub(crate) async fn local_ocr(
             Ok(serde_json::Value::Null)
         }
         "recognize" => {
-            use base64::Engine;
-            let image = request.image.as_deref().ok_or("ocr:invalid-input")?;
-            if image.len() > 34 * 1024 * 1024 {
-                return Err("ocr:image-too-large".into());
-            }
-            let encoded = image
-                .strip_prefix("data:image/png;base64,")
-                .or_else(|| image.strip_prefix("data:image/jpeg;base64,"))
-                .ok_or("ocr:invalid-image")?;
-            let bytes = base64::engine::general_purpose::STANDARD
-                .decode(encoded)
-                .map_err(|_| "ocr:invalid-image")?;
-            let result = recognize(&app, window.label(), &request.request_id, bytes).await?;
-            if !main {
-                quick_screenshot::require_session(
-                    &app.state::<quick_screenshot::ScreenshotState>(),
-                    &serde_json::json!({"session":request.session}),
-                )?;
-            }
-            Ok(result)
+            use super::super::core_runtime::capture_diagnostics as operation;
+            let id = if main {
+                None
+            } else {
+                quick_screenshot::session_operation(&app, request.session)
+            };
+            operation::scope(id, async {
+                let result = async {
+                    use base64::Engine;
+                    let image = request.image.as_deref().ok_or("ocr:invalid-input")?;
+                    if image.len() > 34 * 1024 * 1024 {
+                        return Err("ocr:image-too-large".into());
+                    }
+                    let encoded = image
+                        .strip_prefix("data:image/png;base64,")
+                        .or_else(|| image.strip_prefix("data:image/jpeg;base64,"))
+                        .ok_or("ocr:invalid-image")?;
+                    let bytes = base64::engine::general_purpose::STANDARD
+                        .decode(encoded)
+                        .map_err(|_| "ocr:invalid-image")?;
+                    let result =
+                        recognize(&app, window.label(), &request.request_id, bytes).await?;
+                    if !main {
+                        quick_screenshot::require_session(
+                            &app.state::<quick_screenshot::ScreenshotState>(),
+                            &serde_json::json!({"session":request.session}),
+                        )?;
+                    }
+                    Ok::<_, String>(result)
+                }
+                .await;
+                if !main {
+                    quick_screenshot::diagnostics::record_ocr_result(
+                        &app,
+                        result.as_ref().map(|_| ()).map_err(String::as_str),
+                    );
+                }
+                result
+            })
+            .await
         }
         _ => Err("ocr:forbidden".into()),
     }

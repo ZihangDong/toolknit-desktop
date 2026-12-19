@@ -1,3 +1,4 @@
+import { reportFeatureFailure } from '../platform/feature-diagnostics.js';
 import { backgroundGradientCss, CUSTOM_BACKGROUND_STORAGE_KEY, DEFAULT_DARK_BACKGROUND_SRC, initializeDefaultBackground, normalizeBackgroundGradient } from './custom-background-default.js';
 
 const CUSTOM_BACKGROUND_CHANGE_EVENT = 'toolknit-custom-background-change';
@@ -108,7 +109,7 @@ export function createBackgroundRuntime({
           const { invoke } = await tauriCorePromise;
           source = await invoke('get_custom_background_media_url', { path: current.path });
         } catch (error) {
-          console.error('Failed to resolve custom background:', error);
+          reportFeatureFailure('background', 'resolve', error);
           try {
             const { invoke } = await tauriCorePromise;
             await invoke('log_custom_background_event', { event: 'resolve-failed' });

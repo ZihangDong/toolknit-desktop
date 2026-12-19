@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
-import os from 'node:os';
+import { testTempDir } from './lib/test-workspace.mjs';
 import path from 'node:path';
 import { PDFDocument, degrees } from 'pdf-lib';
 import pdfLibPlusEncrypt from 'pdf-lib-plus-encrypt';
@@ -102,7 +102,7 @@ await assert.rejects(() => rotatePdfPages({
   pages: [{ pageIndex: 1, rotation: 90 }]
 }));
 
-const runtimeDirectory = await mkdtemp(path.join(os.tmpdir(), 'toolknit-pdf-rotate-'));
+const runtimeDirectory = await mkdtemp(path.join(testTempDir(), 'toolknit-pdf-rotate-'));
 try {
   const inputPath = path.join(runtimeDirectory, 'three-pages.pdf');
   const outputPath = path.join(runtimeDirectory, 'partial-rotation.pdf');

@@ -1,12 +1,13 @@
 import assert from 'node:assert/strict';
 import { mkdir, readdir, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
+import { testTempDir } from './lib/test-workspace.mjs';
 import path from 'node:path';
 import { createCanvas, GifEncoder, loadImage } from '@napi-rs/canvas';
 import { PDFDocument, rgb } from 'pdf-lib';
 
 const DEBUG_ENDPOINT = process.env.TOOLKNIT_CDP_ENDPOINT || 'http://127.0.0.1:9223';
-const QA_ROOT = path.join(tmpdir(), 'toolknit-image-stitch-native-qa');
+const QA_ROOT = path.join(testTempDir(), 'toolknit-image-stitch-native-qa');
 const REPORT_PATH = path.resolve('tmp', 'image-stitch-native-report.json');
 
 function solidImage(width, height, color, format = 'png') {
@@ -338,24 +339,31 @@ async function runRound(client, round) {
   await Promise.all(cancelPaths.map(file => writeFile(file, cancelBuffer)));
   const cancelJob = `native-round-${round}-cancel`;
   await clearProgress(client);
-  const startState = await client.evaluate(`(() => {
-    window.__qaImageStitchCancelDone = false;
-    window.__qaImageStitchCancelResult = null;
-    window.__TAURI_INTERNALS__.invoke('stitch_images', ${JSON.stringify({
-      inputPaths: cancelPaths, outputDir: cancelOutput, mode: 'vertical', reference: 'first',
-      spacingPx: 0, scalePercent: 100, format: 'png', jpegQuality: 92,
-      backgroundRgba: '#FFFFFFFF', jobId: cancelJob
-    })}).then(
-      value => { window.__qaImageStitchCancelResult = { ok: true, value }; },
-      error => { window.__qaImageStitchCancelResult = { ok: false, error: String(error) }; }
-    ).finally(() => { window.__qaImageStitchCancelDone = true; });
-    return 'started';
-  })()`);
-  assert.equal(startState, 'started');
-  await waitFor(client, `window.__qaImageStitchProgress.some((event) => event.jobId === ${JSON.stringify(cancelJob)} && event.percent >= 2)`);
-  await client.invoke('cancel_convert');
-  await waitFor(client, 'window.__qaImageStitchCancelDone === true');
-  const cancelResult = await client.evaluate('window.__qaImageStitchCancelResult');
+  const taskId = crypto.randomUUID();
+  assert.equal(await client.invoke('prepare_conversion', { taskId }), true);
+  let cancelResult;
+  try {
+    const startState = await client.evaluate(`(() => {
+      window.__qaImageStitchCancelDone = false;
+      window.__qaImageStitchCancelResult = null;
+      window.__TAURI_INTERNALS__.invoke('stitch_images', ${JSON.stringify({
+        inputPaths: cancelPaths, outputDir: cancelOutput, mode: 'vertical', reference: 'first',
+        spacingPx: 0, scalePercent: 100, format: 'png', jpegQuality: 92,
+        backgroundRgba: '#FFFFFFFF', jobId: cancelJob, taskId
+      })}).then(
+        value => { window.__qaImageStitchCancelResult = { ok: true, value }; },
+        error => { window.__qaImageStitchCancelResult = { ok: false, error: String(error) }; }
+      ).finally(() => { window.__qaImageStitchCancelDone = true; });
+      return 'started';
+    })()`);
+    assert.equal(startState, 'started');
+    await waitFor(client, `window.__qaImageStitchProgress.some((event) => event.jobId === ${JSON.stringify(cancelJob)} && event.percent >= 2)`);
+    assert.equal(await client.invoke('cancel_convert', { taskId }), true);
+    await waitFor(client, 'window.__qaImageStitchCancelDone === true');
+    cancelResult = await client.evaluate('window.__qaImageStitchCancelResult');
+  } finally {
+    await client.invoke('release_conversion', { taskId });
+  }
   assert.equal(cancelResult?.ok, false, 'cancelled native operation must reject');
   assert.match(cancelResult?.error || '', /cancelled/);
   const cancelEntries = await readdir(cancelOutput);

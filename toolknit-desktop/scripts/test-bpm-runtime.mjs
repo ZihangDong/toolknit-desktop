@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { mkdtemp, rm, writeFile } from 'node:fs/promises';
-import os from 'node:os';
+import { testTempDir } from './lib/test-workspace.mjs';
 import path from 'node:path';
 import { detectAudioBpm } from '../cli/lib/bpm-runtime.mjs';
 import { ToolKnitError } from '../cli/lib/errors.mjs';
@@ -26,7 +26,7 @@ function makeWav(samples, sampleRate) {
   return output;
 }
 
-const directory = await mkdtemp(path.join(os.tmpdir(), 'toolknit-bpm-runtime-'));
+const directory = await mkdtemp(path.join(testTempDir(), 'toolknit-bpm-runtime-'));
 try {
   const sampleRate = 44100;
   const samples = new Float32Array(sampleRate * 20);

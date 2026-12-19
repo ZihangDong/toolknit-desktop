@@ -139,7 +139,7 @@ mod tests {
     #[test]
     fn interrupted_swaps_recover_without_replacing_new_files() {
         for phase in ["staging", "publishing"] {
-            let root = std::env::temp_dir().join(format!(
+            let root = crate::test_temp_dir().join(format!(
                 "toolknit-rename-interrupt-{}-{}",
                 std::process::id(),
                 stamp()
@@ -230,7 +230,7 @@ fn read(folder: &Path) -> Result<Option<Journal>, String> {
                     .all(|path| {
                         path.file_name()
                             .and_then(|name| name.to_str())
-                            .is_some_and(core::valid_name)
+                            .is_some_and(core::valid_original_name)
                             && !path.components().any(|component| {
                                 matches!(component, std::path::Component::ParentDir)
                             })
@@ -370,7 +370,7 @@ fn run_with_checkpoint(
             let file_id = identity(&source)?.ok_or("Source is missing")?;
             if let Some(entries) = undo {
                 let entry = &entries[index];
-                let expected = entry.identity.ok_or("Undo record has no file identity")?;
+                let expected = entry.identity.ok_or("batch-rename:legacy-undo")?;
                 if file_id != expected
                     || identity(Path::new(&entry.rename.path))? != Some(expected)
                     || fingerprint(&source)? != (entry.bytes, entry.modified_ms)

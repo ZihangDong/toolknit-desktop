@@ -1,9 +1,12 @@
+import { readLimitedBinaryFile } from '../../platform/binary-input.js';
+import { reportFeatureFailure } from '../../platform/feature-diagnostics.js';
 import { matchesShortcut } from '../../app/shortcuts.js';
 import { AI_PROVIDER_LIMITS } from '../../ai-provider-core.js';
 import { getLang, onLangChange, t } from '../../i18n.js';
 import { createLifecycleScope } from '../../app/tool-lifecycle.js';
 import { createModalSession } from '../../app/modal-runtime.js';
 import { tauriCorePromise } from '../../platform/tauri-runtime.js';
+import { createSessionFilePicker } from '../../shared/session-file-picker.js';
 import { enhanceToolSelects } from '../../tool-custom-select.js';
 import {
   buildPptDraftPptx,
@@ -43,7 +46,7 @@ export function createPptDraftController(context = {}) {
   const document = overlay?.ownerDocument || globalThis.document;
   const window = document?.defaultView || globalThis.window;
   const featureScope = createLifecycleScope({
-    onError: error => console.error('[PptDraft] lifecycle disposal failed:', error)
+    onError: error => reportFeatureFailure('ppt-draft', 'dispose', error)
   });
   const bind = (target, type, listener, options) => {
     if (!target?.addEventListener) return;
@@ -70,6 +73,7 @@ export function createPptDraftController(context = {}) {
 let disposed = false;
 let sessionRevision = 0;
 let sessionScope = null;
+let outlineImportRevision = 0;
   const isCurrentOperation = (revision, controller = null) => Boolean(
     !disposed
     && revision === sessionRevision
@@ -80,6 +84,14 @@ let sessionScope = null;
 
 // ===== PPT AI Draft / PPTX =====
 const pptDraftOverlay = context.overlay || document.getElementById('pptDraftOverlay');
+const isCurrentDraftSession = owner => owner && owner === sessionScope
+  && !owner.disposed && !disposed && pptDraftOverlay?.classList.contains('visible');
+const pickDraftFile = createSessionFilePicker({
+  isTauri,
+  getSession: () => sessionScope,
+  isCurrent: isCurrentDraftSession,
+  canPick: () => !pptDraftBusy
+});
 const pptDraftBack = document.getElementById('pptDraftBack');
 const pptDraftPlasmaBg = document.getElementById('pptDraftPlasmaBg');
 const pptDraftScrollArea = document.getElementById('pptDraftScrollArea');
@@ -272,11 +284,6 @@ function resetPptDraftState({ clearPrompt = false } = {}) {
   setPptDraftProgress(0, pptDraftText('processing'), false);
 }
 
-function retainPptDraftPreviewUrl(url) {
-  if (!url || !sessionScope || typeof globalThis.URL?.revokeObjectURL !== 'function') return;
-  sessionScope.use(() => globalThis.URL.revokeObjectURL(url));
-}
-
 function pptDraftAssetMime(name, value = '') {
   const explicit = String(value || '').toLowerCase().split(';')[0].trim();
   if (PPT_DRAFT_ASSET_LIMITS.supportedMimeTypes.includes(explicit)) return explicit;
@@ -284,31 +291,37 @@ function pptDraftAssetMime(name, value = '') {
   return extension === 'png' ? 'image/png' : extension === 'gif' ? 'image/gif' : extension === 'jpg' || extension === 'jpeg' ? 'image/jpeg' : '';
 }
 
-async function readPptDraftAssetDimensions(previewUrl) {
+function readPptDraftAssetDimensions(previewUrl, owner) {
   if (!previewUrl || !window?.Image) return { width: 0, height: 0 };
   return new Promise(resolve => {
     const image = new window.Image();
-    let settled = false;
+    let release;
     const finish = (width = 0, height = 0) => {
-      if (settled) return;
-      settled = true;
       resolve({ width: Number(width) || 0, height: Number(height) || 0 });
+      release();
     };
+    const timer = window.setTimeout(() => finish(), 2500);
+    release = owner.use(() => {
+      window.clearTimeout(timer);
+      image.onload = null;
+      image.onerror = null;
+      resolve({ width: 0, height: 0 });
+    });
     image.onload = () => finish(image.naturalWidth, image.naturalHeight);
     image.onerror = () => finish();
     image.src = previewUrl;
-    featureScope.timeout(() => finish(), 2500);
   });
 }
 
-async function readPptDraftAssetFile(file) {
+async function readPptDraftAssetFile(file, owner) {
   const name = String(file?.name || file?.path || '').split(/[\\/]/).pop() || 'image';
   const mime = pptDraftAssetMime(name, file?.type);
   if (!mime) throw new Error(pptDraftText('assetUnsupported'));
   let bytes;
   if (isTauri && file?.path) {
     const { invoke } = await tauriCorePromise;
-    bytes = normalizeDesktopBytes(await invoke('read_file_bytes_limited', {
+    if (!isCurrentDraftSession(owner)) return null;
+    bytes = normalizeDesktopBytes(await readLimitedBinaryFile(invoke, {
       path: file.path,
       maxBytes: PPT_DRAFT_ASSET_LIMITS.maxBytesPerAsset
     }));
@@ -317,13 +330,14 @@ async function readPptDraftAssetFile(file) {
   } else {
     throw new Error(pptDraftText('assetReadFailed'));
   }
+  if (!isCurrentDraftSession(owner)) return null;
   if (!bytes.byteLength) throw new Error(pptDraftText('assetReadFailed'));
   if (bytes.byteLength > PPT_DRAFT_ASSET_LIMITS.maxBytesPerAsset) throw new Error(pptDraftText('assetTooLarge'));
   const previewUrl = typeof globalThis.URL?.createObjectURL === 'function'
     ? globalThis.URL.createObjectURL(new Blob([bytes], { type: mime }))
     : '';
-  retainPptDraftPreviewUrl(previewUrl);
-  const dimensions = await readPptDraftAssetDimensions(previewUrl);
+  if (previewUrl) owner.use(() => globalThis.URL.revokeObjectURL(previewUrl));
+  const dimensions = await readPptDraftAssetDimensions(previewUrl, owner);
   return {
     id: name.replace(/\.[^.]+$/, ''),
     name,
@@ -373,8 +387,8 @@ function removePptDraftAsset(id) {
   renderPptDraftAssets();
 }
 
-async function addPptDraftAssetFiles(files) {
-  if (pptDraftBusy) return;
+async function addPptDraftAssetFiles(files, owner = sessionScope) {
+  if (!isCurrentDraftSession(owner) || pptDraftBusy) return;
   const incoming = Array.from(files || []).slice(0, PPT_DRAFT_ASSET_LIMITS.maxAssets - pptDraftAssets.length);
   if (!incoming.length) {
     showToast(pptDraftText('assetLimit', { max: PPT_DRAFT_ASSET_LIMITS.maxAssets }));
@@ -382,12 +396,17 @@ async function addPptDraftAssetFiles(files) {
   }
   const loaded = [];
   try {
-    for (const file of incoming) loaded.push(await readPptDraftAssetFile(file));
+    for (const file of incoming) {
+      const asset = await readPptDraftAssetFile(file, owner);
+      if (!isCurrentDraftSession(owner)) return;
+      loaded.push(asset);
+    }
     const normalized = normalizePptDraftAssets([...pptDraftAssets, ...loaded]);
     if (normalized.length < pptDraftAssets.length + loaded.length) showToast(pptDraftText('assetLimit', { max: PPT_DRAFT_ASSET_LIMITS.maxAssets }));
     pptDraftAssets = normalized;
     renderPptDraftAssets();
   } catch (error) {
+    if (!isCurrentDraftSession(owner)) return;
     loaded.forEach(asset => {
       if (asset.preview_url && typeof globalThis.URL?.revokeObjectURL === 'function') globalThis.URL.revokeObjectURL(asset.preview_url);
     });
@@ -395,28 +414,30 @@ async function addPptDraftAssetFiles(files) {
   }
 }
 
-async function choosePptDraftAssetFiles() {
-  if (pptDraftBusy) return;
-  try {
-    if (isTauri) {
-      const { open } = await import('@tauri-apps/plugin-dialog');
-      const selected = await open({
-        multiple: true,
-        filters: [{ name: 'Images', extensions: ['png', 'jpg', 'jpeg', 'gif'] }],
-        title: getLang() === 'en' ? 'Add PPT image assets' : '添加 PPT 图片素材'
-      });
-      const paths = Array.isArray(selected) ? selected : (typeof selected === 'string' ? [selected] : []);
-      await addPptDraftAssetFiles(paths.map(path => ({ path, name: String(path).split(/[\\/]/).pop() || path })));
-      return;
+function choosePptDraftAssetFiles() {
+  return pickDraftFile({
+    nativeOptions: {
+      multiple: true,
+      filters: [{ name: 'Images', extensions: ['png', 'jpg', 'jpeg', 'gif'] }],
+      title: getLang() === 'en' ? 'Add PPT image assets' : '添加 PPT 图片素材'
+    },
+    browserOptions: pptDraftAssetFile && { document, accept: pptDraftAssetFile.accept, multiple: true },
+    onSelected: (selected, owner) => {
+      const entries = Array.isArray(selected) ? selected : [selected];
+      const files = isTauri
+        ? entries.map(path => ({ path, name: String(path).split(/[\\/]/).pop() || path }))
+        : entries;
+      return addPptDraftAssetFiles(files, owner);
+    },
+    onError: error => {
+      reportFeatureFailure('ppt-draft', 'asset-open', error);
+      showToast(String(error?.userMessage || error?.message || error));
     }
-    pptDraftAssetFile?.click();
-  } catch (error) {
-    console.error('Choose PPT draft assets failed:', error);
-    showToast(String(error?.userMessage || error?.message || error));
-  }
+  });
 }
 
 function clearPptDraftImportedOutline() {
+  outlineImportRevision += 1;
   pptDraftImportedOutline = null;
   pptDraftImportedOutlineSource = '';
   if (pptDraftOutlineFile) pptDraftOutlineFile.value = '';
@@ -541,7 +562,7 @@ function applyPptDraftOutlineDefaults(normalized) {
   return normalized;
 }
 
-async function readPptDraftOutlineFile(file) {
+async function readPptDraftOutlineFile(file, isCurrent) {
   if (!file) throw new Error('ppt-draft-outline:missing-file');
   const name = String(file.name || file.path || '').trim();
   if (!/\.json$/i.test(name)) {
@@ -550,7 +571,8 @@ async function readPptDraftOutlineFile(file) {
   let text = '';
   if (isTauri && file.path) {
     const { invoke } = await tauriCorePromise;
-    const rawBytes = await invoke('read_file_bytes_limited', {
+    if (!isCurrent()) return null;
+    const rawBytes = await readLimitedBinaryFile(invoke, {
       path: file.path,
       maxBytes: 4 * 1024 * 1024
     });
@@ -560,6 +582,7 @@ async function readPptDraftOutlineFile(file) {
   } else {
     throw new Error('ppt-draft-outline:unsupported-file');
   }
+  if (!isCurrent()) return null;
   const payload = JSON.parse(text);
   const seed = pptDraftOutlineRequestSeed(payload, {
     prompt: pptDraftPrompt?.value || '',
@@ -571,47 +594,45 @@ async function readPptDraftOutlineFile(file) {
     tone: pptDraftTone?.value || '',
     style: pptDraftStyle?.value || ''
   });
-  const normalized = applyPptDraftOutlineDefaults(normalizePptDraftOutline(payload, {
-    ...seed
-  }));
+  const normalized = normalizePptDraftOutline(payload, seed);
   return { normalized, name };
 }
 
-async function choosePptDraftOutlineFile() {
-  if (pptDraftBusy) return;
-  try {
-    if (isTauri) {
-      const { open } = await import('@tauri-apps/plugin-dialog');
-      const selected = await open({
-        multiple: false,
-        filters: [{ name: 'JSON', extensions: ['json'] }],
-        title: getLang() === 'en' ? 'Import PPT outline.json' : '导入 PPT 大纲 outline.json'
-      });
-      if (typeof selected === 'string') {
-        const file = { path: selected, name: selected.split(/[\\/]/).pop() || selected };
-        const { normalized, name } = await readPptDraftOutlineFile(file);
-        syncPptDraftImportedOutline(normalized, name);
-      }
-      return;
+function choosePptDraftOutlineFile() {
+  return pickDraftFile({
+    nativeOptions: {
+      multiple: false,
+      filters: [{ name: 'JSON', extensions: ['json'] }],
+      title: getLang() === 'en' ? 'Import PPT outline.json' : '导入 PPT 大纲 outline.json'
+    },
+    browserOptions: pptDraftOutlineFile && { document, accept: pptDraftOutlineFile.accept },
+    onSelected: (selected, owner) => {
+      const file = typeof selected === 'string'
+        ? { path: selected, name: selected.split(/[\\/]/).pop() || selected }
+        : selected[0];
+      return importPptDraftOutline(file, owner);
+    },
+    onError: error => {
+      reportFeatureFailure('ppt-draft', 'outline-open', error);
+      showToast(String(error?.userMessage || error?.message || error));
     }
-    pptDraftOutlineFile?.click();
-  } catch (error) {
-    console.error('Choose PPT outline failed:', error);
-    showToast(String(error?.userMessage || error?.message || error));
-  }
+  });
 }
 
-async function handlePptDraftOutlineFileInput(event) {
-  const file = event?.target?.files?.[0];
-  if (!file) return;
+async function importPptDraftOutline(file, owner = sessionScope) {
+  if (!file || !isCurrentDraftSession(owner) || pptDraftBusy) return;
+  const revision = ++outlineImportRevision;
+  const isCurrent = () => isCurrentDraftSession(owner) && revision === outlineImportRevision;
   try {
-    const { normalized, name } = await readPptDraftOutlineFile(file);
+    const result = await readPptDraftOutlineFile(file, isCurrent);
+    if (!result || !isCurrent()) return;
+    const { normalized, name } = result;
+    applyPptDraftOutlineDefaults(normalized);
     syncPptDraftImportedOutline(normalized, name);
   } catch (error) {
-    console.error('Load PPT outline failed:', error);
-    showToast(pptAiGenerationErrorMessage(error, pptDraftText));
-  } finally {
-    if (pptDraftOutlineFile) pptDraftOutlineFile.value = '';
+    if (!isCurrent()) return;
+    reportFeatureFailure('ppt-draft', 'outline-load', error);
+    showToast(isTauri ? String(error?.userMessage || error?.message || error) : pptAiGenerationErrorMessage(error, pptDraftText));
   }
 }
 
@@ -621,7 +642,7 @@ function openPptDraftOverlay() {
     sessionRevision += 1;
     sessionScope?.dispose();
     sessionScope = createLifecycleScope({
-      onError: error => console.error('[PptDraft] session disposal failed:', error)
+      onError: error => reportFeatureFailure('ppt-draft', 'session-dispose', error)
     });
   }
   pptDraftOverlay.classList.add('visible');
@@ -1029,7 +1050,7 @@ async function exportPptDraftEditorResult() {
     writePptDraftEditorState();
     showPptDraftSuccess(exported.output_dir, exported);
   } catch (error) {
-    console.error('Export edited PPT draft failed:', error);
+    reportFeatureFailure('ppt-draft', 'export', error);
     showToast(pptAiGenerationErrorMessage(error, pptDraftText));
   } finally {
     pptDraftEditorExporting = false;
@@ -1159,7 +1180,7 @@ function importOutlineIntoPptDraft(outline, sourceLabel = '') {
     syncPptDraftImportedOutline(normalized, sourceLabel || normalized.title || '');
     return true;
   } catch (error) {
-    console.error('Import outline into PPT draft failed:', error);
+    reportFeatureFailure('ppt-draft', 'outline-import', error);
     showToast(String(error?.userMessage || error?.message || error));
     return false;
   }
@@ -1219,7 +1240,7 @@ async function generatePptDraftFromUi() {
     showPptDraftSuccess(exported.output_dir, exported);
   } catch (error) {
     if (isCurrentOperation(operationRevision, operationController) && !operationController.signal.aborted) {
-      console.error('PPT draft generation failed:', error);
+      reportFeatureFailure('ppt-draft', 'ai-request', error);
       showToast(pptAiGenerationErrorMessage(error, pptDraftText));
     }
   } finally {
@@ -1248,7 +1269,10 @@ pptDraftPresetButtons.forEach(button => {
 bind(pptDraftGenerateBtn, 'click', () => { void generatePptDraftFromUi(); });
 bind(pptDraftOutlineImportBtn, 'click', () => { void choosePptDraftOutlineFile(); });
 bind(pptDraftOutlineClearBtn, 'click', () => clearPptDraftImportedOutline());
-bind(pptDraftOutlineFile, 'change', (event) => { void handlePptDraftOutlineFileInput(event); });
+bind(pptDraftOutlineFile, 'change', event => {
+  void importPptDraftOutline(event.target.files?.[0]);
+  pptDraftOutlineFile.value = '';
+});
 bind(pptDraftAssetPickBtn, 'click', () => { void choosePptDraftAssetFiles(); });
 bind(pptDraftAssetFile, 'change', event => {
   void addPptDraftAssetFiles(event?.target?.files);
@@ -1368,7 +1392,7 @@ bind(pptDraftSuccessOpenFolder, 'click', async () => {
     const { invoke } = await tauriCorePromise;
     await invoke('open_path', { path: pptDraftLastOutputPath });
   } catch (error) {
-    console.error('Open PPT draft output folder failed:', error);
+    reportFeatureFailure('ppt-draft', 'output-open', error);
     showToast(pptDraftText('openFolderFailed'));
   }
 });

@@ -190,8 +190,8 @@ canvas.width=canvas.height=0;
   'a displaced underscore peak cannot cut away the next glyph after its source stroke is proven');
  assert.deepEqual(raw,before);c.width=c.height=0;
 }
-function punctuationFixture({font='SimSun',size=60,symbol='。',symbolSize=size,zeroOwner=false}={}){
- const c=createCanvas(1600,260),paint=c.getContext('2d');paint.fillStyle='white';paint.fillRect(0,0,c.width,c.height);
+function punctuationFixture({font='SimSun',size=60,symbol='。',symbolSize=size,zeroOwner=false,makeCanvas=createCanvas}={}){
+ const c=makeCanvas(1600,260),paint=c.getContext('2d');paint.fillStyle='white';paint.fillRect(0,0,c.width,c.height);
  paint.fillStyle='black';paint.font=`${size}px "${font}"`;paint.fontKerning='none';let x=30;const words=[],ctc=[];const baseline=150;
  for(const char of '联系信息填写'){
   const m=paint.measureText(char);paint.fillText(char,x,baseline);const rect={x:(x-m.actualBoundingBoxLeft)/3,y:(baseline-m.actualBoundingBoxAscent)/3,
@@ -209,14 +209,33 @@ function punctuationFixture({font='SimSun',size=60,symbol='。',symbolSize=size,
  const pixels=paint.getImageData(0,0,c.width,c.height).data,options={rules:[rule],text,pixels,width:c.width,height:c.height,sx:3,sy:3,budget:{remaining:4_000_000}};
  return{canvas:c,paint,rule,markRect,options,ctc};
 }
+// Use the bundled face for the synthetic SimHei case even when a system face
+// already owns that name. The source and the glyph matcher use the same face.
+const punctuationFontName = 'ToolKnit Writing Punctuation Fixture';
+const punctuationFont = GlobalFonts.registerFromPath('public/assets/fonts/NotoSansSC-Regular.ttf', punctuationFontName);
+assert(punctuationFont);
+function createPunctuationCanvas(width, height) {
+ const canvas = createCanvas(width, height);
+ const context = canvas.getContext('2d');
+ const fontProperty = Object.getOwnPropertyDescriptor(Object.getPrototypeOf(context), 'font');
+ Object.defineProperty(context, 'font', {
+  get() { return fontProperty.get.call(context); },
+  set(value) { fontProperty.set.call(context, value.replace('"SimHei"', `"${punctuationFontName}"`)); },
+ });
+ return canvas;
+}
+try {
 for(const font of ['SimHei','SimSun'])for(const size of [36,60,90]){
- const f=punctuationFixture({font,size}),before=structuredClone({rules:f.options.rules,text:f.options.text});
- const marks=fitOcrWritingPunctuation(createCanvas,f.options);assert.equal(marks.length,1,`${font}/${size}: isolated printed full stop`);
+ const f=punctuationFixture({font,size,makeCanvas:createPunctuationCanvas}),before=structuredClone({rules:f.options.rules,text:f.options.text});
+ const marks=fitOcrWritingPunctuation(createPunctuationCanvas,f.options);assert.equal(marks.length,1,`${font}/${size}: isolated printed full stop`);
  assert.equal(marks[0].text,'。');assert(marks[0].confidence>=.93);assert.equal(marks[0].font,font);
  assert(Math.abs(marks[0].baseline-50)<1);assert.equal(marks[0].replaces,undefined);
  assert.deepEqual({rules:f.options.rules,text:f.options.text},before,'source marks do not mutate recognizer or table-rule data');
  assert(sceneLayoutBytes({items:[marks[0]],sources:[]})>=2048,'mark provenance consumes the existing scene budget');
  f.canvas.width=f.canvas.height=0;
+}
+} finally {
+ GlobalFonts.remove(punctuationFont);
 }
 for(const options of [{symbol:'0'},{symbol:'o'},{symbol:'O'},{symbol:'°'},{symbol:'·'}]){
  const f=punctuationFixture(options);assert.equal(fitOcrWritingPunctuation(createCanvas,f.options).length,0,`${options.symbol}/${options.symbolSize||60}: true symbols are not rewritten`);f.canvas.width=f.canvas.height=0;

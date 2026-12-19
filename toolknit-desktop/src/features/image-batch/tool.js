@@ -22,6 +22,7 @@ function initImageBatchTool(context, mode) {
   const controller = createImageBatchController({ ...context, overlay, portal, mode });
   return {
     open: (...args) => controller.open(...args),
+    openFiles: (...args) => controller.openFiles(...args),
     close: (...args) => controller.close(...args),
     dispose() {
       controller.dispose();

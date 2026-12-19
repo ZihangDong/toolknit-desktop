@@ -2,10 +2,10 @@ import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
 import { mkdtemp, mkdir, writeFile, readFile, rm, symlink } from 'node:fs/promises';
 import path from 'node:path';
-import os from 'node:os';
+import { testTempDir } from './lib/test-workspace.mjs';
 import { createCanvas, loadImage } from '@napi-rs/canvas';
 const executable=path.resolve(process.env.TOOLKNIT_FILE_SEARCH_IO_TEST_EXE||'src-tauri/target/debug/toolknit-desktop.exe');
-const root=await mkdtemp(path.join(os.tmpdir(),'toolknit-thumbnail-helper-')),inside=path.join(root,'images'),outside=path.join(root,'outside');
+const root=await mkdtemp(path.join(testTempDir(),'toolknit-thumbnail-helper-')),inside=path.join(root,'images'),outside=path.join(root,'outside');
 await mkdir(inside);await mkdir(outside);
 const encode=value=>[...Buffer.from(value,'utf16le')];
 async function request(file,scope=inside) {
@@ -45,4 +45,4 @@ try {
  const foreign=path.join(outside,'outside.png');await writeFile(foreign,source);assert.notEqual((await request(foreign)).code,0,'unapproved paths cannot be decoded');
  await symlink(outside,path.join(inside,'junction'),'junction');assert.equal((await request(path.join(inside,'junction','outside.png'))).frames[0].image,null,'directory junctions cannot borrow the approved scope');
  console.log('Real ordinary-user thumbnail helper passed: UTF-16/Unicode paths, bounded PNG and real SVG pixels, unchanged source, invalid files, scope and junction rejection.');
-} finally {assert.equal(path.dirname(root),path.resolve(os.tmpdir()));assert.ok(path.basename(root).startsWith('toolknit-thumbnail-helper-'));await rm(root,{recursive:true,force:true,maxRetries:3,retryDelay:100});}
+} finally {assert.equal(path.dirname(root),path.resolve(testTempDir()));assert.ok(path.basename(root).startsWith('toolknit-thumbnail-helper-'));await rm(root,{recursive:true,force:true,maxRetries:3,retryDelay:100});}

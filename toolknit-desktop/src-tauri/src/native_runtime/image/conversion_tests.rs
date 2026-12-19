@@ -14,7 +14,7 @@ mod image_conversion_tests {
                 .expect("system clock before Unix epoch")
                 .as_nanos()
         );
-        let directory = std::env::temp_dir().join(unique);
+        let directory = crate::test_temp_dir().join(unique);
         std::fs::create_dir_all(&directory).expect("create temporary image test directory");
         directory
     }
@@ -194,6 +194,7 @@ mod image_conversion_tests {
         ).unwrap();
         CANCEL_FLAG.store(false, Ordering::SeqCst);
         assert_eq!((result.success_count, result.fail_count), (0, 0));
+        assert!(result.diagnostic_codes.is_empty());
         assert_eq!(std::fs::read_dir(cancel_outputs).unwrap().count(), 0);
         std::fs::remove_dir_all(directory).unwrap();
     }
@@ -325,7 +326,7 @@ mod image_conversion_tests {
                 .expect("system clock before Unix epoch")
                 .as_nanos()
         );
-        let directory = std::env::temp_dir().join(unique);
+        let directory = crate::test_temp_dir().join(unique);
         std::fs::create_dir_all(&directory).expect("create temporary image test directory");
         let output = directory.join("converted.svg");
         let source = image::DynamicImage::new_rgba8(3, 2);
@@ -348,7 +349,7 @@ mod image_conversion_tests {
                 .expect("system clock before Unix epoch")
                 .as_nanos()
         );
-        let directory = std::env::temp_dir().join(unique);
+        let directory = crate::test_temp_dir().join(unique);
         std::fs::create_dir_all(&directory).expect("create temporary image test directory");
         let input = directory.join("input.png");
         image::DynamicImage::new_rgba8(2, 2)
@@ -438,7 +439,7 @@ mod image_conversion_tests {
                 .expect("system clock before Unix epoch")
                 .as_nanos()
         );
-        let directory = std::env::temp_dir().join(unique);
+        let directory = crate::test_temp_dir().join(unique);
         let output = directory.join("导出 结果");
         std::fs::create_dir_all(&output).expect("create stitch output directory");
         let red = directory.join("红 色.png");
@@ -558,7 +559,7 @@ mod image_conversion_tests {
     #[test]
     fn image_stitch_grid_png_jpg_order_and_padding() {
         let _conversion_lock = test_conversion_lock();
-        let directory = std::env::temp_dir().join(format!("toolknit-stitch-grid-{}-{}", std::process::id(),
+        let directory = crate::test_temp_dir().join(format!("toolknit-stitch-grid-{}-{}", std::process::id(),
             std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_nanos()));
         let output = directory.join("out");
         std::fs::create_dir_all(&output).unwrap();
@@ -596,7 +597,7 @@ mod image_conversion_tests {
         use image::codecs::gif::GifEncoder;
         use image::{Delay, Frame};
         let unique = format!("toolknit-stitch-invalid-{}", std::process::id());
-        let directory = std::env::temp_dir().join(unique);
+        let directory = crate::test_temp_dir().join(unique);
         std::fs::create_dir_all(&directory).expect("create invalid stitch test directory");
         let valid = directory.join("valid.png");
         let damaged = directory.join("damaged.png");
@@ -649,7 +650,7 @@ mod image_conversion_tests {
                 .expect("system clock before Unix epoch")
                 .as_nanos()
         );
-        let directory = std::env::temp_dir().join(unique);
+        let directory = crate::test_temp_dir().join(unique);
         std::fs::create_dir_all(&directory).expect("create temporary icon archive directory");
         std::fs::write(directory.join("icons.zip"), b"existing").expect("write existing archive");
 
@@ -717,6 +718,7 @@ mod image_conversion_tests {
         assert_eq!((result.success_count, result.fail_count), (2, 1));
         assert_eq!(result.errors.len(), 1);
         assert!(result.errors[0].contains("damaged.png"));
+        assert_eq!(result.diagnostic_codes, [IMAGE_DECODE]);
         assert_eq!(
             image::open(outputs.join("first.png")).unwrap().dimensions(),
             (8, 6)
@@ -796,6 +798,7 @@ mod image_conversion_tests {
 
         assert_eq!((result.success_count, result.fail_count), (2, 2));
         assert_eq!(result.errors.len(), 2);
+        assert_eq!(result.diagnostic_codes, [IMAGE_DECODE, IMAGE_FORMAT]);
         assert!(result
             .errors
             .iter()
@@ -827,6 +830,40 @@ mod image_conversion_tests {
     }
 
     #[test]
+    fn image_batch_diagnostics_distinguish_size_decode_and_output_failures() {
+        let _conversion_lock = test_conversion_lock();
+        CANCEL_FLAG.store(false, Ordering::SeqCst);
+        let directory = image_test_directory("batch-diagnostics");
+        let damaged = directory.join("private.png");
+        std::fs::write(&damaged, b"not an image").unwrap();
+        let oversized = directory.join("oversized.bmp");
+        image::RgbImage::new(1, 1).save(&oversized).unwrap();
+        let mut header = std::fs::read(&oversized).unwrap();
+        header[18..22].copy_from_slice(&16_000u32.to_le_bytes());
+        header[22..26].copy_from_slice(&16_000u32.to_le_bytes());
+        std::fs::write(&oversized, header).unwrap();
+        let valid = directory.join("valid.png");
+        image::RgbImage::new(1, 1).save(&valid).unwrap();
+        let outputs = directory.join("output");
+        let blocked = outputs.join(format!(".valid-toolknit-{}-2.tmp", std::process::id()));
+        std::fs::create_dir_all(blocked).unwrap();
+        let result = convert_image_batch_blocking_with_progress(
+            [&damaged, &oversized, &valid].map(|path| path.to_string_lossy().into_owned()).into(),
+            outputs.to_string_lossy().into_owned(), "PNG".into(), |_| {},
+        ).unwrap();
+        assert_eq!((result.success_count, result.fail_count), (0, 3));
+        assert_eq!(result.diagnostic_codes, [IMAGE_DECODE, IMAGE_LIMIT, IMAGE_OUTPUT]);
+        assert!(result.errors[1].contains("160 megapixel"));
+
+        let rejected = compress_image_batch_blocking_with_progress(
+            vec![valid.to_string_lossy().into_owned()],
+            damaged.to_string_lossy().into_owned(), "medium".into(), |_| {},
+        ).err().expect("a file cannot be used as an output directory");
+        assert_eq!(rejected.code, IMAGE_OUTPUT);
+        std::fs::remove_dir_all(directory).unwrap();
+    }
+
+    #[test]
     fn jpeg_compression_produces_a_smaller_readable_file() {
         let unique = format!(
             "toolknit-compression-test-{}-{}",
@@ -836,7 +873,7 @@ mod image_conversion_tests {
                 .expect("system clock before Unix epoch")
                 .as_nanos()
         );
-        let directory = std::env::temp_dir().join(unique);
+        let directory = crate::test_temp_dir().join(unique);
         std::fs::create_dir_all(&directory).expect("create temporary compression test directory");
         let source_path = directory.join("source.jpg");
         let compressed_path = directory.join("compressed.jpg");
@@ -884,7 +921,7 @@ mod image_conversion_tests {
                 .expect("system clock before Unix epoch")
                 .as_nanos()
         );
-        let directory = std::env::temp_dir().join(unique);
+        let directory = crate::test_temp_dir().join(unique);
         std::fs::create_dir_all(&directory).expect("create temporary image test directory");
         let high_quality_output = directory.join("high.webp");
         let low_quality_output = directory.join("low.webp");

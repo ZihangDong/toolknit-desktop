@@ -1,3 +1,4 @@
+import { reportFeatureFailure } from '../platform/feature-diagnostics.js';
 import { createLifecycleScope } from './tool-lifecycle.js';
 import { themeEngine, THEME_PRESETS, normalizeColor, normalizeThemeConfig, readAppearancePreference, applyTheme, APPEARANCE_STORAGE_KEY } from './theme-palette.js';
 
@@ -24,7 +25,8 @@ export function createThemeRuntime({ root = globalThis.document, windowRef = glo
   const picker = node('themeCustomColor'), input = node('themeCustomHex'), error = node('themeColorError');
   const wallpaper = node('themeWallpaperToggle'), previewActions = node('themePreviewActions');
   let saved = enabled ? readAppearancePreference(windowRef) : normalizeThemeConfig({ mode: 'dark' });
-  let config = { ...saved }, revision = 0, previewing = false;
+  let config = { ...saved }, previewing = false;
+  let pending = null, scheduledCommit = null;
   function localizePalettes() {
     const language = (root?.documentElement?.lang || '').startsWith('en') ? 'en' : 'zh';
     presets.forEach(button => {
@@ -67,21 +69,39 @@ export function createThemeRuntime({ root = globalThis.document, windowRef = glo
     listeners.forEach(listener => listener(config.mode, { ...config }));
     if (windowRef?.CustomEvent) windowRef.dispatchEvent(new windowRef.CustomEvent('toolknit-theme-change', { detail: { ...config } }));
   }
+  function commit() {
+    if (!pending || scope.disposed) return;
+    const { next, preview, save } = pending;
+    pending = null;
+    const changed = JSON.stringify(next) !== JSON.stringify(config);
+    config = next;
+    previewing = preview;
+    if (save) { saved = { ...save }; persist(); }
+    render();
+    if (changed) notify();
+  }
+  function commitUnderCover() {
+    if (scheduledCommit) return;
+    const apply = () => {
+      if (scheduledCommit !== apply) return;
+      scheduledCommit = null;
+      commit();
+    };
+    scheduledCommit = apply;
+    void pageTransition.run(apply, { replaceable: false, mode: 'theme' }).catch(error => {
+      reportFeatureFailure('theme-settings', 'transition', error);
+      apply();
+    });
+  }
   function update(value, { persist: shouldPersist = true, transition = false, preview = false } = {}) {
     if (!enabled || scope.disposed) return { ...config };
-    const next = normalizeThemeConfig({ ...config, ...value });
-    const request = ++revision;
-    const commit = () => {
-      if (scope.disposed || request !== revision) return;
-      const changed = JSON.stringify(next) !== JSON.stringify(config);
-      config = next;
-      previewing = preview;
-      if (shouldPersist) { saved = { ...config }; persist(); }
-      render();
-      if (changed) notify();
-    };
-    if (transition && pageTransition?.run && next.mode !== config.mode) {
-      void pageTransition.run(commit, { replaceable: false, mode: 'theme' }).catch(error => console.error('[Theme] transition failed:', error));
+    // Palette and wallpaper changes can arrive while a mode switch is covered.
+    // Merge them with the requested mode and keep reversible previews out of storage.
+    const next = normalizeThemeConfig({ ...(pending?.next ?? config), ...value });
+    pending = { next, preview, save: shouldPersist ? next : pending?.save };
+    const explicitlyImmediateMode = Object.hasOwn(value, 'mode') && !transition;
+    if (next.mode !== config.mode && pageTransition?.run && !explicitlyImmediateMode && (transition || scheduledCommit)) {
+      commitUnderCover();
     } else commit();
     return { ...config };
   }
@@ -94,10 +114,13 @@ export function createThemeRuntime({ root = globalThis.document, windowRef = glo
     listeners.add(listener); return () => listeners.delete(listener);
   }
   function cancelPreview() {
-    if (previewing) update(saved, { persist: false });
+    if (pending?.preview ?? previewing) {
+      const { preset, customColor } = pending?.save ?? saved;
+      update({ preset, customColor }, { persist: false });
+    }
     if (error) error.hidden = true;
     input?.removeAttribute('aria-invalid');
-    if (input) input.value = config.customColor;
+    if (input) input.value = (pending?.next ?? config).customColor;
   }
   function previewColor(value) {
     const color = normalizeColor(value);
@@ -139,13 +162,13 @@ export function createThemeRuntime({ root = globalThis.document, windowRef = glo
     if (picker) scope.event(picker, 'input', () => previewColor(picker.value));
     if (input) scope.event(input, 'input', () => previewColor(input.value));
     if (node('themePreviewSave')) scope.event(node('themePreviewSave'), 'click', () => {
-      if (input?.getAttribute('aria-invalid') !== 'true') update(config);
+      if (input?.getAttribute('aria-invalid') !== 'true') update({});
     });
     if (node('themePreviewCancel')) scope.event(node('themePreviewCancel'), 'click', cancelPreview);
     if (node('themeRestoreDefault')) scope.event(node('themeRestoreDefault'), 'click', () => {
       cancelPreview(); update({ preset: 'neutral', customColor: '#3565a6' });
     });
-    if (wallpaper) scope.event(wallpaper, 'click', () => { cancelPreview(); update({ wallpaperEnabled: !config.wallpaperEnabled }); });
+    if (wallpaper) scope.event(wallpaper, 'click', () => { cancelPreview(); update({ wallpaperEnabled: !(pending?.next ?? config).wallpaperEnabled }); });
     const overlay = node('settingsOverlay');
     if (overlay && windowRef?.MutationObserver) {
       const observer = new windowRef.MutationObserver(() => { if (!overlay.classList.contains('visible')) cancelPreview(); });
@@ -154,7 +177,9 @@ export function createThemeRuntime({ root = globalThis.document, windowRef = glo
     if (windowRef?.addEventListener) {
       scope.event(windowRef, 'storage', event => {
         if ([APPEARANCE_STORAGE_KEY, THEME_STORAGE_KEY, null].includes(event.key)) {
-          saved = readAppearancePreference(windowRef); update(saved, { persist: false });
+          pending = null;
+          saved = readAppearancePreference(windowRef);
+          update(saved, { persist: false });
         }
       });
       scope.event(windowRef, 'pagehide', event => { if (!event.persisted) dispose(); });

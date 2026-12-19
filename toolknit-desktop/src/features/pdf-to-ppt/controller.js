@@ -1,11 +1,13 @@
+import { createPdfFilePicker } from '../../shared/pdf-file-picker.js';
 import pdfWorkerUrl from 'pdfjs-dist/legacy/build/pdf.worker.mjs?url';
+import { readLimitedBinaryFile } from '../../platform/binary-input.js';
 import { createPdfWorkbench } from '../../shared/pdf-workbench.js';
 import { pdfjsDocumentOptions, destroyPdfDocument } from '../../shared/pdfjs-options.js';
 import { moveFocusOutOfHiddenRegion } from '../../shared/tool-page-shell.js';
 import { createLifecycleScope } from '../../app/tool-lifecycle.js';
 import { createModalSession, setModalInteractivity } from '../../app/modal-runtime.js';
 import { taskCenter } from '../../app/task-center.js';
-import { tauriCorePromise, loadTauriDialog, loadTauriWebview } from '../../platform/tauri-runtime.js';
+import { tauriCorePromise, loadTauriWebview } from '../../platform/tauri-runtime.js';
 import { onLangChange, t } from '../../i18n.js';
 import { PDF_PPT_LIMITS, pptError, pptErrorCode, pptPageRange, validatePptInput, validatePptPages } from './core.js';
 import { exportPdfPresentation, publishPdfPresentation } from './processor.js';
@@ -24,7 +26,7 @@ export function createPdfPptController({ overlay, isTauri = false, getOutputDir,
     onClose: cancel, canClose: () => !operation?.committing });
   const successModal = createModalSession({ root: q('Success'), background: overlay, initialFocus: q('Done'), onClose: () => successModal.close() });
   scope.use(processModal.dispose); scope.use(successModal.dispose);
-  workbench = createPdfWorkbench({ root: overlay, pageStrip: q('Pages'), back, actions: q('Actions'), tag: 'PDF TO PPT · TOOL PAGE 3.4',
+  workbench = createPdfWorkbench({ root: overlay, pageStrip: q('Pages'), back, actions: q('Actions'), tag: 'PDF TO PPT · TOOL PAGE 3.5',
     labels: { back: 'settings.back', selectedCount: 'home.pdfPpt.selected', sourcePage: 'home.pdfPpt.sourcePage' },
     onChange: () => { if (workbench) updateControls(); }, refreshIcons });
   const body = overlay.querySelector('.pdf-workbench-body'), shell = overlay.querySelector('.pdf-workbench-shell');
@@ -73,7 +75,8 @@ export function createPdfPptController({ overlay, isTauri = false, getOutputDir,
     op.clearTimer = op.owner.use(() => clearTimeout(timer));
     updateControls(); workbench.setLocked(true); q('Cancel').disabled = false;
     setProgress({ key: kind === 'load' ? 'loading' : 'preparing', percent: 0 }); processModal.open();
-    if (kind === 'export') op.task = center.begin({ label: tr('title'), tool: 'pdf-to-ppt', cancel });
+    if (kind === 'export') op.task = center.begin({ label: tr('title'), tool: 'pdf-to-ppt',
+      cancel: () => { if (current(op)) cancel(); } });
     return op;
   }
   function cancel() {
@@ -81,11 +84,15 @@ export function createPdfPptController({ overlay, isTauri = false, getOutputDir,
     op.cancelled = true; op.clearTimer();
     try { op.renderTask?.cancel(); } catch {}
     op.worker?.dispose(); void op.loadingTask?.destroy().catch(() => {});
-    processModal.close(); setStatus(op.timedOut ? 'error.timeout' : 'cancelled', {}, op.timedOut);
+    op.task?.fail(pptError(op.timedOut ? 'timeout' : 'cancelled'));
+    end(op);
+    setStatus(op.timedOut ? 'error.timeout' : 'cancelled', {}, op.timedOut);
   }
   function end(op) {
-    op.clearTimer(); if (operation !== op) return;
+    op.clearTimer();
+    if (operation !== op) return false;
     operation = null; processModal.close(); workbench.setLocked(false); updateControls();
+    return true;
   }
   function releaseDocument() {
     workbench.clear(); const previous = pdf; pdf = null; file = null;
@@ -103,7 +110,7 @@ export function createPdfPptController({ overlay, isTauri = false, getOutputDir,
       if (candidate.path) {
         candidate = { ...candidate, size: Number(await invoke('get_file_size', { path: candidate.path })) }; op.check();
         validatePptInput(candidate);
-        bytes = Uint8Array.from(await invoke('read_file_bytes_limited', { path: candidate.path, maxBytes: PDF_PPT_LIMITS.inputBytes }));
+        bytes = await readLimitedBinaryFile(invoke, { path: candidate.path, maxBytes: PDF_PPT_LIMITS.inputBytes });
       } else { validatePptInput(candidate); bytes = new Uint8Array(await candidate.arrayBuffer()); }
       op.check(); validatePptInput({ name: candidate.name, size: bytes.length });
       const pdfjs = await import('pdfjs-dist/legacy/build/pdf.mjs'); op.check();
@@ -121,25 +128,27 @@ export function createPdfPptController({ overlay, isTauri = false, getOutputDir,
     finally {
       if (loaded) void Promise.resolve(destroyPdfDocument(loaded)).catch(() => {});
       if (task && !adopted) void task.destroy().catch(() => {});
-      end(op); if (ownerCurrent(op.owner)) (pdf ? q('Export') : q('Pick')).focus({ preventScroll: true });
+      if (end(op) && ownerCurrent(op.owner)) (pdf ? q('Export') : q('Pick')).focus({ preventScroll: true });
     }
   }
-  async function pick() {
-    if (!session || operation) return;
-    if (!isTauri) { input.click(); return; }
+  const picker = createPdfFilePicker({
+    isTauri, input: input,
+    onFiles: ([candidate]) => { void loadFile(candidate); },
+    onError: () => setStatus('error.read', {}, true)
+  });
+  scope.use(picker.dispose);
+
+  function pick() {
     const owner = session;
-    try {
-      const { open } = await loadTauriDialog(); if (!ownerCurrent(owner)) return;
-      const path = await open({ multiple: false, filters: [{ name: 'PDF', extensions: ['pdf'] }] });
-      if (path && ownerCurrent(owner)) await loadFile({ path, name: path.split(/[\\/]/).pop() });
-    } catch { if (ownerCurrent(owner)) setStatus('error.read', {}, true); }
+    if (!ownerCurrent(owner) || operation) return;
+    return picker.choose(() => ownerCurrent(owner));
   }
   function reset() {
     if (operation) return;
     releaseDocument(); result = null; successModal.close();
     moveFocusOutOfHiddenRegion(body); body.hidden = true; upload.hidden = false;
     upload.querySelector('.pdf-ppt-upload-copy').prepend(q('Title'));
-    dpi = 200; q('Range').value = ''; input.value = ''; status = null; renderStatus(); updateControls(); q('Pick').focus({ preventScroll: true });
+    dpi = 200; q('Range').value = ''; picker.reset(); status = null; renderStatus(); updateControls(); q('Pick').focus({ preventScroll: true });
   }
   async function runExport() {
     if (!pdf || operation || !session) return;
@@ -166,7 +175,8 @@ export function createPdfPptController({ overlay, isTauri = false, getOutputDir,
       renderResult(); setStatus('success'); end(op); successModal.open();
     } catch (error) {
       const actual = op.cancelled ? pptError(op.timedOut ? 'timeout' : 'cancelled') : error;
-      op.task.fail(actual); if (ownerCurrent(op.owner)) report(actual);
+      op.task.fail(actual);
+      if (current(op)) report(actual);
     } finally { end(op); }
   }
   scope.event(q('Pick'), 'click', () => { void pick(); }); scope.event(back, 'click', close);
@@ -174,7 +184,6 @@ export function createPdfPptController({ overlay, isTauri = false, getOutputDir,
   scope.event(q('MobileExport'), 'click', () => { void runExport(); });
   scope.event(q('MobileOptions'), 'click', () => { q('Range').scrollIntoView({ block: 'center' }); q('Range').focus({ preventScroll: true }); });
   scope.event(q('Cancel'), 'click', cancel); scope.event(q('Done'), 'click', () => successModal.close());
-  scope.event(input, 'change', () => { const candidate = input.files?.[0]; input.value = ''; if (candidate) void loadFile(candidate); });
   scope.event(overlay, 'click', event => {
     const button = event.target.closest('[data-ppt-dpi]'); if (button && !button.disabled) { dpi = Number(button.dataset.pptDpi); updateControls(); }
   });
@@ -221,7 +230,8 @@ export function createPdfPptController({ overlay, isTauri = false, getOutputDir,
   }
   function close() {
     if (operation?.committing) return false;
-    if (operation) { cancel(); operation.task?.fail(pptError('cancelled')); }
+    if (operation) cancel();
+    picker.reset();
     const owner = session; session = null; operation = null; owner?.dispose();
     processModal.close({ restore: false }); successModal.close({ restore: false });
     releaseDocument(); result = null; moveFocusOutOfHiddenRegion(overlay);

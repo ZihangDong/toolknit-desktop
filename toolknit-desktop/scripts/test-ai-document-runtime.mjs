@@ -1,11 +1,11 @@
 import assert from 'node:assert/strict';
 import { mkdtemp, readFile, rm, stat } from 'node:fs/promises';
-import os from 'node:os';
+import { testTempDir } from './lib/test-workspace.mjs';
 import path from 'node:path';
 import { createCanvas, loadImage } from '@napi-rs/canvas';
 import { generateAiDocument } from '../cli/lib/ai-document-runtime.mjs';
 
-const fixtureDirectory = await mkdtemp(path.join(os.tmpdir(), 'toolknit-ai-document-runtime-'));
+const fixtureDirectory = await mkdtemp(path.join(testTempDir(), 'toolknit-ai-document-runtime-'));
 const environment = {
   DEEPSEEK_API_KEY: 'toolknit-runtime-test-key',
   TOOLKNIT_AI_API_URL: 'https://provider.example.test/v1/chat/completions',

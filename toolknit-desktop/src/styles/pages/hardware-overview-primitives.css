@@ -1,0 +1,128 @@
+/* Hardware overview primitives, loaded with the hardware inspector. */
+      .hardware-overview-section {
+        padding: 17px 0 16px;
+        border-top: 1px solid rgba(255, 255, 255, 0.16);
+      }
+
+      .hardware-overview-section:last-child {
+        border-bottom: 1px solid rgba(255, 255, 255, 0.16);
+      }
+
+      .hardware-overview-section-heading {
+        display: flex;
+        align-items: baseline;
+        justify-content: space-between;
+        gap: 18px;
+        margin-bottom: 14px;
+      }
+
+      .hardware-overview-section-title {
+        margin: 0;
+        color: rgba(255, 255, 255, 0.86);
+        font-size: 13px;
+        font-weight: 700;
+      }
+
+      .hardware-overview-section-note {
+        color: rgba(255, 255, 255, 0.35);
+        font-size: 11px;
+      }
+
+      .hardware-overview-grid {
+        display: grid;
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+        column-gap: 64px;
+        row-gap: 10px;
+      }
+
+      .hardware-overview-field {
+        min-width: 0;
+        display: grid;
+        grid-template-columns: minmax(88px, 0.34fr) minmax(0, 0.66fr);
+        align-items: baseline;
+        column-gap: 16px;
+      }
+
+      .hardware-overview-key {
+        color: rgba(255, 255, 255, 0.45);
+        font-size: 12px;
+        line-height: 1.55;
+      }
+
+      .hardware-overview-value {
+        min-width: 0;
+        color: rgba(255, 255, 255, 0.94);
+        font-size: 13px;
+        font-weight: 500;
+        line-height: 1.55;
+        overflow-wrap: anywhere;
+      }
+
+      .hardware-overview-status-list {
+        display: grid;
+        gap: 9px;
+      }
+
+      .hardware-overview-status-item {
+        display: flex;
+        align-items: flex-start;
+        gap: 10px;
+        color: rgba(255, 255, 255, 0.74);
+        font-size: 13px;
+        line-height: 1.5;
+      }
+
+      .hardware-overview-status-icon {
+        width: 17px;
+        height: 17px;
+        flex: 0 0 17px;
+        display: inline-grid;
+        place-items: center;
+        margin-top: 1px;
+        border: 1px solid currentColor;
+        border-radius: 50%;
+        font-size: 10px;
+        font-weight: 700;
+      }
+
+      .hardware-overview-status-item.is-good { color: rgba(146, 224, 175, 0.95); }
+      .hardware-overview-status-item.is-neutral { color: rgba(255, 255, 255, 0.6); }
+      .hardware-overview-status-item.is-attention { color: rgba(246, 209, 126, 0.95); }
+
+      .hardware-overview-loading,
+      .hardware-overview-error {
+        min-height: 220px;
+        display: grid;
+        place-items: center;
+        text-align: center;
+        color: rgba(255, 255, 255, 0.55);
+        font-size: 13px;
+      }
+
+      .hardware-overview-loading-copy {
+        display: inline-flex;
+        align-items: center;
+        gap: 10px;
+      }
+
+      .hardware-overview-loading-copy::before {
+        content: '';
+        width: 8px;
+        height: 8px;
+        border-radius: 50%;
+        background: rgba(255, 255, 255, 0.85);
+        animation: hardware-overview-pulse 1.1s ease-in-out infinite;
+      }
+
+      @keyframes hardware-overview-pulse { 50% { opacity: 0.25; transform: scale(0.72); } }
+
+      .hardware-overview-error { gap: 8px; align-content: center; }
+      .hardware-overview-error strong { color: rgba(255, 255, 255, 0.88); font-size: 14px; }
+      .hardware-overview-error span { max-width: 460px; color: rgba(255, 255, 255, 0.48); line-height: 1.6; }
+
+      @media (max-width: 720px) {
+        .hardware-overview-body { padding-inline: 18px; }
+        .hardware-overview-grid { grid-template-columns: 1fr; row-gap: 9px; }
+        .hardware-overview-field { grid-template-columns: minmax(78px, 0.3fr) minmax(0, 0.7fr); }
+        .hardware-overview-section-heading { margin-bottom: 12px; }
+      }

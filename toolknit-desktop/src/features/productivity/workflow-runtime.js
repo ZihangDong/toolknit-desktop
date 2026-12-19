@@ -1,3 +1,4 @@
+import { readLimitedBinaryFile } from '../../platform/binary-input.js';
 import { PDFDocument } from 'pdf-lib';
 import { copyPdfPages } from '../../core/pdf-page-copy.js';
 import { flattenPdfFormForPageCopy } from '../../pdf-document-structure.js';
@@ -15,7 +16,7 @@ export async function executeWorkflow({ files, options, isTauri, invoke, getOutp
       flattenPdfFormForPageCopy(source); return copyPdfPages(target, source, indexes);
     } },
     readFile: async file => {
-      const value = isTauri ? await invoke('read_file_bytes_limited', { path: file.path, maxBytes: 150 * 1024 * 1024 }) : await file.arrayBuffer();
+      const value = isTauri ? await readLimitedBinaryFile(invoke, { path: file.path, maxBytes: 150 * 1024 * 1024 }) : await file.arrayBuffer();
       return value instanceof Uint8Array ? value : new Uint8Array(value);
     },
     readImages: async (file, settings) => {
@@ -32,6 +33,7 @@ export async function executeWorkflow({ files, options, isTauri, invoke, getOutp
           canvas.height = Math.max(1, Math.round(plan.drawHeight * plan.pixelHeight / plan.height));
           const ctx = canvas.getContext('2d');
           ctx.fillStyle = '#fff'; ctx.fillRect(0, 0, canvas.width, canvas.height);
+          if (settings.grayscale) ctx.filter = 'grayscale(1)';
           ctx.drawImage(bitmap, 0, 0, canvas.width, canvas.height);
           const blob = await new Promise(resolve => canvas.toBlob(resolve, 'image/jpeg', QUALITY[settings.quality].jpeg));
           check(); if (!blob) throw new Error('Cannot encode image');

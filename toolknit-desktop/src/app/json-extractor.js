@@ -76,7 +76,7 @@ function repairTruncatedJson(str) {
     const candidate = str.substring(start, pos + 1) + closing;
     try {
       JSON.parse(candidate);
-      console.warn('[AI] Repaired truncated JSON response:', candidate.length);
+      console.info('operation=ai-json-extraction stage=repair outcome=recovered');
       return candidate;
     } catch {}
   }

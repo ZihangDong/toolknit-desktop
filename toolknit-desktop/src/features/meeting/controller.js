@@ -1,3 +1,4 @@
+import { readLimitedBinaryFile } from '../../platform/binary-input.js';
 import { createLifecycleScope } from '../../app/tool-lifecycle.js';
 import { createModalSession } from '../../app/modal-runtime.js';
 import { taskCenter } from '../../app/task-center.js';
@@ -22,7 +23,7 @@ export function createMeetingController({ overlay, isTauri = false, getOutputDir
   let recording = { state: 'idle', elapsed: 0 }, notice = null, outputs = [], stale = false, sourceMismatch = false;
   let liveCapture = null, liveStatus = '', liveHasText = false;
   const drafts = isTauri ? createMeetingDraftStore() : null;
-  let draftWrite = Promise.resolve(), draftTimer, draftBusy = false, draftExists = false;
+  let draftWrite = Promise.resolve(), draftTimer, draftBusy = false, draftExists = false, draftWriting = 0;
   let leaveTask = null, resumeLeaving = null, allowReload = false;
   const currentOwner = token => token && token === owner && !token.disposed;
   const current = op => operation === op && currentOwner(op?.owner) && !op.cancelled;
@@ -115,9 +116,9 @@ export function createMeetingController({ overlay, isTauri = false, getOutputDir
     if (blob) { audioUrl = URL.createObjectURL(blob); q('Audio').src = audioUrl; }
   }
   function hasDraft() {
-    return drafts && (draftExists || source?.recorded || q('Name').value || q('Transcript').value || q('Minutes').value);
+    return drafts && (draftExists || draftWriting || source?.recorded || q('Name').value || q('Transcript').value || q('Minutes').value);
   }
-  function persistDraft() {
+  function persistDraft(token) {
     clearTimeout(draftTimer);
     const draft = {
       audio: source?.recorded ? { blob: source.blob, name: source.name } : null,
@@ -128,18 +129,24 @@ export function createMeetingController({ overlay, isTauri = false, getOutputDir
       language: q('Language').value,
       stale, sourceMismatch
     };
-    const save = draftWrite.then(() => drafts.save(draft)).then(() => { draftExists = true; });
+    draftWriting += 1;
+    const save = draftWrite.then(() => drafts.save(draft)).then(() => {
+      if (currentOwner(token)) draftExists = true;
+    }).finally(() => { draftWriting -= 1; });
     draftWrite = save.catch(() => {});
     return save;
   }
+  function saveDraftInBackground(token) {
+    void persistDraft(token).catch(() => {
+      if (currentOwner(token)) setNotice('draftWriteFailed', {}, true);
+    });
+  }
   function queueDraft() {
-    if (!hasDraft()) return;
+    const token = owner;
+    if (!token || !hasDraft()) return;
     clearTimeout(draftTimer);
     draftTimer = setTimeout(() => {
-      const token = owner;
-      void persistDraft().catch(() => {
-        if (currentOwner(token)) setNotice('draftWriteFailed', {}, true);
-      });
+      if (currentOwner(token)) saveDraftInBackground(token);
     }, 350);
   }
   function recordingSettled() {
@@ -149,28 +156,35 @@ export function createMeetingController({ overlay, isTauri = false, getOutputDir
     if (!owner) return true;
     if (leaveTask) return leaveTask;
     if (draftBusy || operation?.committing) return false;
-    if (recordingBusy() && recording.state !== 'stopping') { setNotice('stopFirst'); return false; }
-    const waitingForAudio = recordingBusy() || liveStatus === 'finishing';
+    if (recordingBusy() && (!drafts || recording.state !== 'stopping')) {
+      setNotice('stopFirst');
+      return false;
+    }
+    const waitingForAudio = drafts && (recordingBusy() || liveStatus === 'finishing');
     if (!waitingForAudio && !hasDraft()) return true;
     const token = owner;
-    leaveTask = (async () => {
+    const pending = (async () => {
       if (waitingForAudio) await new Promise(resolve => { resumeLeaving = resolve; });
-      if (!currentOwner(token)) return false;
+      if (!currentOwner(token) || operation?.committing) return false;
       if (!hasDraft()) return true;
       draftBusy = true;
       setNotice('draftSaving');
       render();
       try {
-        await persistDraft();
-        return currentOwner(token);
+        await persistDraft(token);
+        return currentOwner(token) && !operation?.committing;
       } catch {
         if (currentOwner(token)) setNotice('draftWriteFailed', {}, true);
         return false;
       } finally {
         if (currentOwner(token)) { draftBusy = false; render(); }
       }
-    })().finally(() => { leaveTask = null; resumeLeaving = null; });
-    return leaveTask;
+    })();
+    leaveTask = pending;
+    void pending.then(() => {
+      if (leaveTask === pending) { leaveTask = null; resumeLeaving = null; }
+    });
+    return pending;
   }
   function newRecorder(token) {
     return createMeetingRecorder({ ...recorderOptions,
@@ -225,23 +239,19 @@ export function createMeetingController({ overlay, isTauri = false, getOutputDir
         sourceMismatch = !liveHasText && !!q('Transcript').value.trim();
         recording = { state: 'idle', elapsed: value.elapsed }; render();
         setNotice(value.reason ? `recordEnded.${value.reason}` : 'recordReady');
-        if (drafts) {
-          if (!leaveTask || liveStatus === 'finishing') void persistDraft().catch(() => {
-            if (currentOwner(token)) setNotice('draftWriteFailed', {}, true);
-          });
-        }
+        if (drafts && (!leaveTask || liveStatus === 'finishing')) saveDraftInBackground(token);
         recordingSettled();
       }
     });
   }
   async function importFile(file) {
-    if (!owner || operation || recordingBusy() || liveStatus === 'finishing') return;
+    if (!owner || operation || recordingBusy() || liveStatus === 'finishing' || draftBusy) return;
     const op = begin('import');
     try {
       if (file.path) { file = { ...file, size: Number(await invoke('get_file_size', { path: file.path })) }; op.check(); }
       const kind = validateMeetingFile(file);
       if (kind === 'text') {
-        const bytes = file.path ? Uint8Array.from(await invoke('read_file_bytes_limited', { path: file.path, maxBytes: MEETING_LIMITS.transcriptBytes })) : new Uint8Array(await file.arrayBuffer()); op.check();
+        const bytes = file.path ? await readLimitedBinaryFile(invoke, { path: file.path, maxBytes: MEETING_LIMITS.transcriptBytes }) : new Uint8Array(await file.arrayBuffer()); op.check();
         q('Transcript').value = meetingTranscript(new TextDecoder('utf-8', { fatal: true }).decode(bytes), file.name, { timestamps: true });
         stale = !!q('Minutes').value; sourceMismatch = false; activeTab = 'transcript';
       } else { source = { name: file.name, size: file.size, path: file.path, blob: file.path ? null : file }; player(source.blob); sourceMismatch = !!q('Transcript').value.trim(); }
@@ -312,8 +322,8 @@ export function createMeetingController({ overlay, isTauri = false, getOutputDir
       if (currentOwner(op.owner)) outputs = op.outputs;
       op.check(); op.committing = true; op.task.disableCancellation(); render();
       const subtitles = result.raw_srt_path;
-      const bytes = await invoke('read_file_bytes_limited', { path: subtitles || result.raw_txt_path, maxBytes: MEETING_LIMITS.transcriptBytes }); op.check();
-      q('Transcript').value = meetingTranscript(new TextDecoder().decode(Uint8Array.from(bytes)), subtitles ? 'transcript.srt' : 'transcript.txt', { timestamps: true });
+      const bytes = await readLimitedBinaryFile(invoke, { path: subtitles || result.raw_txt_path, maxBytes: MEETING_LIMITS.transcriptBytes }); op.check();
+      q('Transcript').value = meetingTranscript(new TextDecoder().decode(bytes), subtitles ? 'transcript.srt' : 'transcript.txt', { timestamps: true });
       liveStatus = '';
       stale = !!q('Minutes').value; sourceMismatch = false; activeTab = 'transcript'; setNotice('transcribed'); op.task.finish({ outputs: op.outputs });
       queueDraft();
@@ -377,23 +387,32 @@ export function createMeetingController({ overlay, isTauri = false, getOutputDir
   });
   scope.event(q('Pause'), 'click', () => recorder?.pause()); scope.event(q('Stop'), 'click', () => recorder?.stop());
   scope.event(q('Reset'), 'click', async () => {
-    if (operation || recordingBusy() || draftBusy) return;
+    if (operation || recordingBusy() || liveStatus === 'finishing' || draftBusy || !owner) return;
+    const token = owner;
     clearTimeout(draftTimer);
     if (drafts) {
       draftBusy = true; render();
-      try { await draftWrite; await drafts.clear(); draftExists = false; }
-      catch { setNotice('draftWriteFailed', {}, true); return; }
-      finally { draftBusy = false; render(); }
+      try {
+        await draftWrite;
+        await drafts.clear();
+        if (currentOwner(token)) draftExists = false;
+      } catch {
+        if (currentOwner(token)) setNotice('draftWriteFailed', {}, true);
+        return;
+      } finally {
+        if (currentOwner(token)) { draftBusy = false; render(); }
+      }
     }
-    reset();
+    if (currentOwner(token)) reset();
   });
   scope.event(q('JumpEditor'), 'click', () => { overlay.querySelector('.meeting-editor').scrollIntoView({ block: 'start' }); q(activeTab === 'transcript' ? 'Transcript' : 'Minutes').focus({ preventScroll: true }); });
   scope.event(q('JumpRecord'), 'click', () => { q('Title').scrollIntoView({ block: 'start' }); q(recordingBusy() ? 'Stop' : 'Record').focus({ preventScroll: true }); });
   scope.event(overlay.querySelector('[data-meeting-close]'), 'click', close);
   scope.event(q('FileInput'), 'change', () => { const file = q('FileInput').files?.[0]; q('FileInput').value = ''; if (file) void importFile(file); });
   scope.event(q('Transcript'), 'input', () => { stale = !!q('Minutes').value; sourceMismatch = false; render(); queueDraft(); });
-  for (const id of ['Name', 'Minutes', 'Language']) scope.event(q(id), 'change', queueDraft);
-  for (const id of ['Name', 'Minutes']) scope.event(q(id), 'input', queueDraft);
+  scope.event(q('Minutes'), 'input', () => { render(); queueDraft(); });
+  scope.event(q('Name'), 'input', queueDraft);
+  scope.event(q('Language'), 'change', queueDraft);
   scope.event(q('Copy'), 'click', async () => {
     try { await navigator.clipboard.writeText(q(activeTab === 'transcript' ? 'Transcript' : 'Minutes').value); setNotice('copied'); }
     catch { setNotice('error.copy', {}, true); }
@@ -409,7 +428,13 @@ export function createMeetingController({ overlay, isTauri = false, getOutputDir
   });
   scope.use(onLangChange(translate)); scope.event(window, 'pagehide', teardown);
   if (drafts) {
-    scope.event(window, 'toolknit:tray-quit', event => { event.detail.ready = Promise.resolve(prepareToLeave()); });
+    scope.event(window, 'toolknit:uninstall-local-work', event => {
+      if (!owner || !recordingBusy() && liveStatus !== 'finishing' && !draftBusy) return;
+      event.detail.push({ label: tr('record'), stop: recordingBusy() ? () => recorder?.stop() : null });
+    });
+    scope.event(window, 'toolknit:tray-quit', event => {
+      event.detail.ready = Promise.resolve(prepareToLeave());
+    });
     let reloadTask = null;
     const reload = () => {
       reloadTask ??= Promise.resolve(prepareToLeave()).then(ready => {
@@ -431,43 +456,46 @@ export function createMeetingController({ overlay, isTauri = false, getOutputDir
   }
   function open() {
     if (disposed || owner) return false;
-    owner = createLifecycleScope(); recorder = newRecorder(owner); modal.open(); reset(); translate(); refreshIcons();
+    const token = owner = createLifecycleScope();
+    recorder = newRecorder(token); modal.open(); reset(); translate(); refreshIcons();
     draftExists = false;
-    if (!isTauri) setNotice('browserMode');
-    else {
-      const token = owner;
-      draftBusy = true; render();
-      void drafts.load().then(draft => {
-        if (!currentOwner(token) || !draft) return;
-        draftExists = true;
-        q('Name').value = draft.title;
-        q('Transcript').value = draft.transcript;
-        q('Minutes').value = draft.minutes;
-        q('Language').value = draft.language;
-        stale = draft.stale;
-        sourceMismatch = draft.sourceMismatch;
-        recording.elapsed = draft.elapsed;
-        if (draft.audio?.blob instanceof Blob) {
-          source = { ...draft.audio, size: draft.audio.blob.size, recorded: true };
-          player(source.blob);
-        }
-        setNotice('draftRestored');
-      }).catch(() => {
-        if (currentOwner(token)) setNotice('draftReadFailed', {}, true);
-      }).finally(() => {
-        if (currentOwner(token)) { draftBusy = false; render(); }
-      });
+    if (!drafts) {
+      setNotice('browserMode');
+      return;
     }
+    draftBusy = true; render();
+    void draftWrite.then(() => drafts.load()).then(draft => {
+      if (!currentOwner(token) || !draft) return;
+      draftExists = true;
+      q('Name').value = draft.title;
+      q('Transcript').value = draft.transcript;
+      q('Minutes').value = draft.minutes;
+      q('Language').value = draft.language;
+      stale = draft.stale;
+      sourceMismatch = draft.sourceMismatch;
+      recording.elapsed = draft.elapsed;
+      if (draft.audio?.blob instanceof Blob) {
+        source = { ...draft.audio, size: draft.audio.blob.size, recorded: true };
+        player(source.blob);
+      }
+      setNotice('draftRestored');
+    }).catch(() => {
+      if (currentOwner(token)) setNotice('draftReadFailed', {}, true);
+    }).finally(() => {
+      if (currentOwner(token)) { draftBusy = false; render(); }
+    });
   }
   function close() {
-    const ready = prepareToLeave();
+    const token = owner, ready = prepareToLeave();
     if (typeof ready === 'boolean') return ready && teardown();
-    return ready.then(saved => saved && teardown());
+    return ready.then(saved => saved && (!owner || (currentOwner(token) && teardown())));
   }
   function teardown() {
     if (!owner) return true;
     clearTimeout(draftTimer);
     resumeLeaving?.();
+    resumeLeaving = null;
+    leaveTask = null;
     draftBusy = false;
     if (operation && !operation.committing) {
       const pending = operation;

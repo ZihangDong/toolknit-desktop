@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { mkdtemp, writeFile, readFile, rm, readdir } from 'node:fs/promises';
 import path from 'node:path';
-import os from 'node:os';
+import { testTempDir } from './lib/test-workspace.mjs';
 import { createServer } from 'node:http';
 import { once } from 'node:events';
 import ExcelJS from 'exceljs';
@@ -14,7 +14,7 @@ import { publishTemporaryOutput } from '../cli/lib/fs-safety.mjs';
 import { withPdf } from '../cli/lib/pdf-headless.mjs';
 import { runDocumentWorker } from '../cli/lib/document-worker.mjs';
 
-const root = await mkdtemp(path.join(os.tmpdir(), 'toolknit-cli-office-'));
+const root = await mkdtemp(path.join(testTempDir(), 'toolknit-cli-office-'));
 const file = name => path.join(root, name), call = (name, args, options = {}) => executeTool(`toolknit_${name}`, args, options);
 const env = { TOOLKNIT_AI_API_KEY: 'local-fixture-provider-credential', TOOLKNIT_AI_API_URL: 'http://127.0.0.1:1/v1', TOOLKNIT_AI_MODEL: 'fixture' };
 const response = content => new Response(JSON.stringify({ choices: [{ message: { content: typeof content === 'string' ? content : JSON.stringify(content) }, finish_reason: 'stop' }] }), { headers: { 'content-type': 'application/json' } });
@@ -66,9 +66,18 @@ try {
   assert.ok(wordCalls > 0); assert.ok(word.ai_review.reviewed > 0); assert.equal(word.ai_review.remaining, 0);
   assert.ok((await JSZip.loadAsync(await readFile(file('assisted.docx')))).file('word/document.xml'));
 
-  await writeFile(file('source.md'), '# Document\n\n| A | B |\n|---|---|\n| 1 | 2 |\n\n$E=mc^2$\n\n<script>alert(1)</script>\n\n![private](https://example.invalid/tracker.png)');
+  await writeFile(file('plain.md'), '# Plain\n\n`$code$` and \\$5.\n\n```text\n$not-formula$\n```');
+  await call('markdown_html', { input_path: file('plain.md'), output_path: file('plain.html') });
+  const plainHtml = await readFile(file('plain.html'), 'utf8');
+  assert.doesNotMatch(plainHtml, /<math|katex/);
+  assert.match(plainHtml, /<code>\$code\$<\/code>/);
+  assert.match(plainHtml, /\$5/);
+  await writeFile(file('source.md'), '# Document\n\n| A | B |\n|---|---|\n| 1 | 2 |\n\n$E=mc^2$\n\n$$a^2+b^2=c^2$$\n\n<script>alert(1)</script>\n\n![private](https://example.invalid/tracker.png)');
   await call('markdown_html', { input_path: file('source.md'), output_path: file('result.html') });
   const html = await readFile(file('result.html'), 'utf8'); assert.match(html, /<table>/); assert.match(html, /<math/); assert.doesNotMatch(html, /<script|<img/); assert.match(html, /default-src 'none'/);
+  assert.equal((html.match(/<math\b/g) || []).length, 2, 'CLI renders inline and block formulas offline');
+  assert.match(html, /<math[^>]*display="block"/);
+  assert.doesNotMatch(html, /katex-html|\$E=mc\^2\$/);
 
   const workbook = new ExcelJS.Workbook(), sheet = workbook.addWorksheet('Sheet 1'); sheet.addRow(['Item', 'Price']); sheet.addRow(['Fixture', 42]);
   sheet.addTable({ name: 'LocalItems', ref: 'D1', headerRow: true, columns: [{ name: 'Amount' }], rows: [[5], [7]] });

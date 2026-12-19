@@ -1,3 +1,4 @@
+import { readLimitedBinaryFile } from '../../platform/binary-input.js';
 import pdfWorkerUrl from 'pdfjs-dist/legacy/build/pdf.worker.mjs?url';
 import { pdfjsDocumentOptions } from '../../shared/pdfjs-options.js';
 import { readRasterDimensions } from '../../core/image-dimensions.js';
@@ -10,16 +11,27 @@ const maxSide = 8000;
 export const captureError = code => new Error('capture:' + code);
 export const releaseCanvas = canvas => { if (canvas) canvas.width = canvas.height = 1; };
 
-async function readInput(file, invoke, check) {
+async function readInput(file, invoke, check, { maxPdfBytes = inputLimit, pdfSizeErrorCode = 'size' } = {}) {
   if (!/\.(pdf|png|jpe?g|webp)$/i.test(file.name)) throw captureError('type');
+  const isPdf = /\.pdf$/i.test(file.name);
+  const maxBytes = isPdf ? maxPdfBytes : inputLimit;
+  const sizeErrorCode = isPdf ? pdfSizeErrorCode : 'size';
   const size = file.path ? await invoke('get_file_size', { path: file.path }) : file.size;
   check();
-  if (!(size > 0 && size <= inputLimit)) throw captureError('size');
-  const bytes = file.path
-    ? Uint8Array.from(await invoke('read_file_bytes_limited', { path: file.path, maxBytes: inputLimit }))
-    : new Uint8Array(await file.arrayBuffer());
+  if (!(size > 0 && size <= maxBytes)) throw captureError(sizeErrorCode);
+  let bytes;
+  try {
+    bytes = file.path
+      ? await readLimitedBinaryFile(invoke, { path: file.path, maxBytes })
+      : new Uint8Array(await file.arrayBuffer());
+  } catch (error) {
+    if (/exceeds the requested size limit/i.test(String(error?.message || error))) {
+      throw captureError(sizeErrorCode);
+    }
+    throw error;
+  }
   check();
-  if (!bytes.length || bytes.length > inputLimit) throw captureError('size');
+  if (!bytes.length || bytes.length > maxBytes) throw captureError(sizeErrorCode);
   return bytes;
 }
 
@@ -71,8 +83,8 @@ export function pngBytes(canvas) {
   });
 }
 
-export async function openCapture(file, invoke, operation) {
-  const bytes = await readInput(file, invoke, operation.check);
+export async function openCapture(file, invoke, operation, inputOptions) {
+  const bytes = await readInput(file, invoke, operation.check, inputOptions);
   if (/\.pdf$/i.test(file.name)) {
     const pdf = await openPdf(bytes, operation);
     return { pdf, count: pdf.numPages, close: () => pdf.loadingTask.destroy() };

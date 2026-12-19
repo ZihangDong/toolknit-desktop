@@ -1,37 +1,75 @@
 
 // ===== Image Conversion =====
 
+pub(crate) const IMAGE_DECODE: &str = "TK-IMAGE-001";
+pub(crate) const IMAGE_OUTPUT: &str = "TK-IMAGE-002";
+pub(crate) const IMAGE_LIMIT: &str = "TK-IMAGE-003";
+pub(crate) const IMAGE_INPUT: &str = "TK-IMAGE-004";
+pub(crate) const IMAGE_FORMAT: &str = "TK-IMAGE-005";
+pub(crate) const IMAGE_REQUEST: &str = "TK-IMAGE-006";
+
+#[derive(Debug, serde::Serialize)]
+pub(crate) struct ImageBatchError {
+    pub(crate) code: &'static str,
+    pub(crate) message: String,
+}
+
+impl ImageBatchError {
+    pub(crate) fn new(code: &'static str, message: impl Into<String>) -> Self {
+        Self { code, message: message.into() }
+    }
+
+    pub(crate) fn decoder_code(error: &image::ImageError) -> &'static str {
+        match error {
+            image::ImageError::IoError(_) => IMAGE_INPUT,
+            image::ImageError::Limits(_) => IMAGE_LIMIT,
+            _ => IMAGE_DECODE,
+        }
+    }
+}
+
+impl From<ImageBatchError> for String {
+    fn from(error: ImageBatchError) -> Self {
+        error.message
+    }
+}
+
 #[tauri::command]
 pub(crate) async fn convert_image_batch(
     app_handle: tauri::AppHandle,
     input_paths: Vec<String>,
     output_dir: String,
     target_format: String,
-) -> Result<BatchConvertResult, String> {
-    let _conversion_guard = begin_conversion()?;
+    task_id: Option<String>,
+) -> Result<BatchConvertResult, ImageBatchError> {
+    let _conversion_guard = begin_task_conversion(task_id.as_deref())
+        .map_err(|error| ImageBatchError::new(IMAGE_REQUEST, error))?;
     tokio::task::spawn_blocking(move || {
-        convert_image_batch_blocking(app_handle, input_paths, output_dir, target_format)
+        let _conversion_guard = _conversion_guard;
+        convert_image_batch_blocking_with_progress(input_paths, output_dir, target_format, |progress| {
+            let _ = conversion_history::emit_progress(&app_handle, task_id.as_deref(), progress);
+        })
     })
     .await
-    .map_err(|error| format!("Image conversion worker failed: {}", error))?
+    .map_err(|error| ImageBatchError::new("TK-IMAGE-000", format!("Image conversion worker failed: {error}")))?
 }
 
-pub(crate) fn validate_image_batch_request(input_paths: &[String]) -> Result<(), String> {
+pub(crate) fn validate_image_batch_request(input_paths: &[String]) -> Result<(), ImageBatchError> {
     if input_paths.is_empty() {
-        return Err("Select at least one image file".to_string());
+        return Err(ImageBatchError::new(IMAGE_REQUEST, "Select at least one image file"));
     }
     if input_paths.len() > MAX_IMAGE_BATCH_FILES {
-        return Err(format!(
+        return Err(ImageBatchError::new(IMAGE_LIMIT, format!(
             "A batch can contain at most {} image files",
             MAX_IMAGE_BATCH_FILES
-        ));
+        )));
     }
     Ok(())
 }
 
-pub(crate) fn validate_image_batch_input(input_path: &str) -> Result<(std::path::PathBuf, String), String> {
+pub(crate) fn validate_image_batch_input(input_path: &str) -> Result<(std::path::PathBuf, String), ImageBatchError> {
     if input_path.contains('\0') {
-        return Err("An image input path is invalid".to_string());
+        return Err(ImageBatchError::new(IMAGE_INPUT, "An image input path is invalid"));
     }
     let input = std::path::Path::new(input_path);
     let file_name = input
@@ -47,41 +85,45 @@ pub(crate) fn validate_image_batch_input(input_path: &str) -> Result<(std::path:
         extension.as_str(),
         "jpg" | "jpeg" | "png" | "webp" | "bmp" | "gif"
     ) {
-        return Err(format!("{} has an unsupported image format", file_name));
+        return Err(ImageBatchError::new(IMAGE_FORMAT, format!("{} has an unsupported image format", file_name)));
     }
     let metadata = std::fs::symlink_metadata(input)
-        .map_err(|error| format!("Cannot read {}: {}", file_name, error))?;
+        .map_err(|error| ImageBatchError::new(IMAGE_INPUT, format!("Cannot read {}: {}", file_name, error)))?;
     if metadata.file_type().is_symlink() || !metadata.is_file() {
-        return Err(format!("{} is not a regular file", file_name));
+        return Err(ImageBatchError::new(IMAGE_INPUT, format!("{} is not a regular file", file_name)));
     }
     if metadata.len() > MAX_IMAGE_FILE_BYTES {
-        return Err(format!(
+        return Err(ImageBatchError::new(IMAGE_LIMIT, format!(
             "{} exceeds the {} MB file limit",
             file_name,
             MAX_IMAGE_FILE_BYTES / 1024 / 1024
-        ));
+        )));
     }
     let canonical = input
         .canonicalize()
-        .map_err(|error| format!("Cannot resolve {}: {}", file_name, error))?;
-    let (width, height) = image::image_dimensions(&canonical)
-        .map_err(|error| format!("Cannot read dimensions for {}: {}", file_name, error))?;
+        .map_err(|error| ImageBatchError::new(IMAGE_INPUT, format!("Cannot resolve {}: {}", file_name, error)))?;
+    let (width, height) = image::image_dimensions(&canonical).map_err(|error| {
+        ImageBatchError::new(
+            ImageBatchError::decoder_code(&error),
+            format!("Cannot read dimensions for {file_name}: {error}"),
+        )
+    })?;
     let pixels = u64::from(width) * u64::from(height);
     if width == 0 || height == 0 || pixels > MAX_IMAGE_PIXELS {
-        return Err(format!(
+        return Err(ImageBatchError::new(IMAGE_LIMIT, format!(
             "{} exceeds the {} megapixel limit",
             file_name,
             MAX_IMAGE_PIXELS / 1_000_000
-        ));
+        )));
     }
     if extension == "gif" {
         let has_multiple_frames = image_has_multiple_gif_frames(&canonical)
-            .map_err(|error| format!("Cannot inspect {}: {}", file_name, error))?;
+            .map_err(|error| ImageBatchError::new(IMAGE_DECODE, format!("Cannot inspect {}: {}", file_name, error)))?;
         if has_multiple_frames {
-            return Err(format!(
+            return Err(ImageBatchError::new(IMAGE_FORMAT, format!(
                 "{} is animated and cannot be converted without losing frames",
                 file_name
-            ));
+            )));
         }
     }
     Ok((canonical, extension))
@@ -126,22 +168,74 @@ pub(crate) fn image_has_multiple_gif_frames(input: &std::path::Path) -> Result<b
         .is_some())
 }
 
-pub(crate) fn validate_image_output_dir(output_dir: &str) -> Result<std::path::PathBuf, String> {
+#[derive(Debug)]
+pub(crate) enum OutputDirectoryError {
+    Invalid,
+    Rejected(String),
+    Create(std::io::Error),
+    Resolve(std::io::Error),
+}
+
+impl OutputDirectoryError {
+    pub(crate) fn stage(&self) -> &'static str {
+        match self {
+            Self::Invalid => "invalid",
+            Self::Rejected(_) => "rejected",
+            Self::Create(_) => "create",
+            Self::Resolve(_) => "resolve",
+        }
+    }
+
+    pub(crate) fn io_error(&self) -> Option<&std::io::Error> {
+        match self {
+            Self::Create(error) | Self::Resolve(error) => Some(error),
+            _ => None,
+        }
+    }
+}
+
+impl std::fmt::Display for OutputDirectoryError {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::Invalid => formatter.write_str("Image output path is invalid or is not a directory"),
+            Self::Rejected(error) => formatter.write_str(error),
+            Self::Create(error) => write!(formatter, "Cannot create image output directory: {error}"),
+            Self::Resolve(error) => write!(formatter, "Cannot resolve image output directory: {error}"),
+        }
+    }
+}
+
+pub(crate) fn check_output_directory(output_dir: &str) -> Result<std::path::PathBuf, OutputDirectoryError> {
     if output_dir.trim().is_empty() || output_dir.contains('\0') {
-        return Err("Image output directory is invalid".to_string());
+        return Err(OutputDirectoryError::Invalid);
     }
     let directory = std::path::PathBuf::from(output_dir);
-    is_path_safe(&directory)?;
-    std::fs::create_dir_all(&directory)
-        .map_err(|error| format!("Cannot create image output directory: {}", error))?;
+    is_path_safe(&directory).map_err(OutputDirectoryError::Rejected)?;
+    if directory.is_file() {
+        return Err(OutputDirectoryError::Invalid);
+    }
+    std::fs::create_dir_all(&directory).map_err(OutputDirectoryError::Create)?;
     if !directory.is_dir() {
-        return Err("Image output path is not a directory".to_string());
+        return Err(OutputDirectoryError::Invalid);
     }
     let directory = directory
         .canonicalize()
-        .map_err(|error| format!("Cannot resolve image output directory: {}", error))?;
-    is_path_safe(&directory)?;
+        .map_err(OutputDirectoryError::Resolve)?;
+    is_path_safe(&directory).map_err(OutputDirectoryError::Rejected)?;
     Ok(directory)
+}
+
+pub(crate) fn validate_image_output_dir(output_dir: &str) -> Result<std::path::PathBuf, String> {
+    check_output_directory(output_dir).map_err(|error| {
+        log::warn!(
+            target: "toolknit::output",
+            "error_id=TK-IMAGE-002 stage={} reason=output-directory io_kind={:?} os_code={:?}",
+            error.stage(),
+            error.io_error().map(std::io::Error::kind),
+            error.io_error().and_then(std::io::Error::raw_os_error)
+        );
+        error.to_string()
+    })
 }
 
 pub(crate) fn publish_image_output(
@@ -149,7 +243,10 @@ pub(crate) fn publish_image_output(
     output_path: &std::path::Path,
 ) -> Result<(), String> {
     std::fs::hard_link(temporary_output_path, output_path)
-        .map_err(|error| format!("Cannot publish image output: {}", error))?;
+        .map_err(|error| {
+            log::warn!(target: "toolknit::output", "error_id=TK-IMAGE-002 stage=image-publish reason=io io_kind={:?} os_code={:?}", error.kind(), error.raw_os_error());
+            format!("Cannot publish image output: {error}")
+        })?;
     let _ = std::fs::remove_file(temporary_output_path);
     Ok(())
 }
@@ -178,12 +275,26 @@ pub(crate) fn flatten_image_to_rgb(
     output
 }
 
+fn log_image_error(error_id: &'static str, stage: &'static str, error: &image::ImageError) {
+    match error {
+        image::ImageError::IoError(error) => log::warn!(target: "toolknit::image", "error_id={error_id} stage={stage} reason=io io_kind={:?} os_code={:?}", error.kind(), error.raw_os_error()),
+        _ => {
+            let reason = match error {
+                image::ImageError::Decoding(_) => "decode", image::ImageError::Encoding(_) => "encode",
+                image::ImageError::Parameter(_) => "parameter", image::ImageError::Limits(_) => "resource-limit",
+                image::ImageError::Unsupported(_) => "unsupported", _ => "image-operation",
+            };
+            log::warn!(target: "toolknit::image", "error_id={error_id} stage={stage} reason={reason}");
+        }
+    }
+}
+
 pub(crate) fn write_converted_image(
     image: &image::DynamicImage,
     output_path: &std::path::Path,
     target_format: image::ImageFormat,
 ) -> image::ImageResult<()> {
-    match target_format {
+    let result = (|| { match target_format {
         image::ImageFormat::Jpeg => {
             use image::codecs::jpeg::JpegEncoder;
             use std::io::BufWriter;
@@ -200,7 +311,9 @@ pub(crate) fn write_converted_image(
             )
         }
         _ => image.save_with_format(output_path, target_format),
-    }
+    } })();
+    if let Err(error) = &result { log_image_error("TK-IMAGE-002", "image-encode-write", error); }
+    result
 }
 
 pub(crate) fn write_raster_svg(
@@ -216,12 +329,18 @@ pub(crate) fn write_raster_svg(
     let mut png = Vec::new();
     image::codecs::png::PngEncoder::new(&mut png)
         .write_image(&rgba, width, height, image::ExtendedColorType::Rgba8)
-        .map_err(|error| format!("Cannot encode SVG image data: {}", error))?;
+        .map_err(|error| {
+            log_image_error("TK-IMAGE-002", "svg-image-encode", &error);
+            format!("Cannot encode SVG image data: {}", error)
+        })?;
     let encoded = base64::engine::general_purpose::STANDARD.encode(png);
     let svg = format!(
         r#"<svg xmlns="http://www.w3.org/2000/svg" width="{width}" height="{height}" viewBox="0 0 {width} {height}"><image width="{width}" height="{height}" href="data:image/png;base64,{encoded}"/></svg>"#
     );
-    std::fs::write(output_path, svg).map_err(|error| format!("Cannot write SVG output: {}", error))
+    std::fs::write(output_path, svg).map_err(|error| {
+        log::warn!(target: "toolknit::image", "error_id=TK-IMAGE-002 stage=svg-output-write reason=io io_kind={:?} os_code={:?}", error.kind(), error.raw_os_error());
+        format!("Cannot write SVG output: {}", error)
+    })
 }
 
 #[derive(Clone, Debug, serde::Serialize)]
@@ -266,6 +385,7 @@ pub(crate) struct ImageStitchLayout {
 
 pub(crate) fn decode_oriented_image(path: &std::path::Path) -> image::ImageResult<image::DynamicImage> {
     use image::ImageDecoder;
+    let result = (|| {
     let reader = image::ImageReader::open(path)
         .map_err(image::ImageError::IoError)?
         .with_guessed_format()
@@ -275,6 +395,9 @@ pub(crate) fn decode_oriented_image(path: &std::path::Path) -> image::ImageResul
     let mut decoded = image::DynamicImage::from_decoder(decoder)?;
     decoded.apply_orientation(orientation);
     Ok(decoded)
+    })();
+    if let Err(error) = &result { log_image_error("TK-IMAGE-001", "image-decode-orient", error); }
+    result
 }
 
 #[derive(Clone, Debug, serde::Serialize)]

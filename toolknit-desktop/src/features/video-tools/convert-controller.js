@@ -1,8 +1,10 @@
+import { reportFeatureFailure } from '../../platform/feature-diagnostics.js';
 import { createLifecycleScope } from '../../app/tool-lifecycle.js';
 import { bindSortableFileList } from '../../shared/sortable-file-list.js';
 import { formatFileSize } from '../../shared/file-size.js';
+import { createSessionFilePicker } from '../../shared/session-file-picker.js';
 import { onLangChange } from '../../i18n.js';
-import { loadTauriDialog, tauriCorePromise, tauriEventPromise } from '../../platform/tauri-runtime.js';
+import { tauriCorePromise, tauriEventPromise } from '../../platform/tauri-runtime.js';
 import { normalizeVideoTargetFormat, validateVideoBatchSelection, VideoConvertError } from '../../video-convert-core.js';
 import {
   VIDEO_EXTENSIONS,
@@ -46,7 +48,7 @@ export function createVideoConvertController({
   const successFormat = byId('videoConvertSuccessFormat');
   const successCount = byId('videoConvertSuccessCount');
   const plasmaBackground = byId('videoConvertPlasmaBg');
-  const lifecycle = createLifecycleScope({ onError: error => console.error('[Video Convert] cleanup:', error) });
+  const lifecycle = createLifecycleScope({ onError: error => reportFeatureFailure('video-convert', 'dispose', error) });
   let session = null;
   let queueScope = createLifecycleScope();
   let plasma = null;
@@ -55,11 +57,18 @@ export function createVideoConvertController({
   let processing = false;
   let targetFormat = 'MP4';
   let runId = 0;
+  let nativeRun = null;
   let completionTimer = null;
   let lastOutputPath = '';
   let disposed = false;
 
   const current = owner => Boolean(owner && owner === session && !disposed && overlay.classList.contains('visible'));
+  const selectFiles = createSessionFilePicker({
+    isTauri,
+    getSession: () => session,
+    isCurrent: current,
+    canPick: () => !processing
+  });
 
   function errorText(error) {
     if (error instanceof VideoConvertError) {
@@ -167,32 +176,26 @@ export function createVideoConvertController({
     renderQueue();
   }
 
-  async function chooseFiles() {
-    if (processing) return;
-    if (isTauri) {
-      try {
-        const { open } = await loadTauriDialog();
-        const selected = await open({ multiple: true, filters: [{ name: 'Video Files', extensions: VIDEO_EXTENSIONS }] });
-        if (Array.isArray(selected)) addFiles(selected.map(path => ({ name: fileNameFromPath(path), path, size: 0 })));
-      } catch (error) { console.error('[Video Convert] file picker failed:', error); }
-      return;
-    }
-    const input = documentRef.createElement('input');
-    input.type = 'file';
-    input.multiple = true;
-    input.accept = VIDEO_EXTENSIONS.map(extension => `.${extension}`).join(',');
-    input.addEventListener('change', () => { addFiles(input.files); input.value = ''; }, { once: true });
-    input.click();
+  function chooseFiles() {
+    return selectFiles({
+      nativeOptions: { multiple: true, filters: [{ name: 'Video Files', extensions: VIDEO_EXTENSIONS }] },
+      browserOptions: { document: documentRef, accept: VIDEO_EXTENSIONS.map(extension => `.${extension}`).join(','), multiple: true },
+      onSelected: selected => {
+        if (!Array.isArray(selected)) return;
+        addFiles(isTauri ? selected.map(path => ({ name: fileNameFromPath(path), path, size: 0 })) : selected);
+      },
+      onError: error => reportFeatureFailure('video-convert', 'file-open', error)
+    });
   }
 
   function cancel() {
-    const wasProcessing = processing;
+    const taskId = nativeRun?.operation === runId ? nativeRun.taskId : null;
     runId += 1;
     processing = false;
     if (completionTimer !== null) { clearTimeout(completionTimer); completionTimer = null; }
     setProgress(0, t('home.videoConvert.processing'), false);
-    if (isTauri && wasProcessing) {
-      void tauriCorePromise.then(({ invoke }) => invoke('cancel_convert', { toolknitTaskTool: 'video-convert' })).catch(error => console.error('[Video Convert] cancel failed:', error));
+    if (taskId) {
+      void tauriCorePromise.then(({ invoke }) => invoke('cancel_convert', { taskId })).catch(error => reportFeatureFailure('video-convert', 'cancel', error));
     }
   }
 
@@ -223,13 +226,16 @@ export function createVideoConvertController({
     if (!isTauri) { notify(t('home.videoConvert.desktopOnly')); return; }
     const owner = session;
     const operation = ++runId;
+    const taskId = crypto.randomUUID();
+    const inputPaths = selectedFiles.map(file => file.path).filter(Boolean);
+    const inputCount = selectedFiles.length;
     processing = true;
     setProgress(0);
     let release = null;
     try {
       const [{ invoke }, { listen }] = await Promise.all([tauriCorePromise, tauriEventPromise]);
-      const inputPaths = selectedFiles.map(file => file.path).filter(Boolean);
-      if (inputPaths.length !== selectedFiles.length) throw new Error(t('common.filePathsNotAvailableShort'));
+      if (!current(owner) || operation !== runId) return;
+      if (inputPaths.length !== inputCount) throw new Error(t('common.filePathsNotAvailableShort'));
       const outputDir = await getOutputDir('Videos');
       if (!current(owner) || operation !== runId) return;
       const ffmpegReady = await ensureFfmpegAvailable();
@@ -242,9 +248,10 @@ export function createVideoConvertController({
       }
       if (!current(owner) || operation !== runId) return;
       const progressByFile = new Map();
-      const rawUnlisten = await listen('convert-progress', event => {
+      const rawUnlisten = await listen('convert-task-progress', event => {
         if (!current(owner) || operation !== runId) return;
         const data = event?.payload || {};
+        if (data.task_id !== taskId) return;
         const currentFile = Number(data.current);
         const total = Number(data.total);
         if (!Number.isInteger(currentFile) || !Number.isInteger(total) || currentFile < 1 || total < 1) return;
@@ -253,8 +260,11 @@ export function createVideoConvertController({
         const totalProgress = [...progressByFile.values()].reduce((sum, item) => sum + item, 0);
         setProgress(Math.min(99, Math.round(totalProgress / total * 100)), `${t('home.videoConvert.processing')} (${currentFile}/${total})`);
       });
-      release = session?.use ? session.use(rawUnlisten) : rawUnlisten;
-      const result = await invoke('convert_video_batch', { inputPaths, outputDir, targetFormat });
+      release = owner.use(rawUnlisten);
+      if (!current(owner) || operation !== runId) return;
+      nativeRun = { operation, taskId };
+      const result = await invoke('convert_video_batch', { inputPaths, outputDir, targetFormat, taskId });
+      if (nativeRun?.operation === operation) nativeRun = null;
       if (!current(owner) || operation !== runId) return;
       setProgress(100);
       completionTimer = setTimeout(() => {
@@ -271,6 +281,7 @@ export function createVideoConvertController({
         notify(errorText(error));
       }
     } finally {
+      if (nativeRun?.operation === operation) nativeRun = null;
       release?.();
     }
   }
@@ -311,7 +322,6 @@ export function createVideoConvertController({
   }
 
   function close() {
-    runId += 1;
     cancel();
     session?.dispose();
     session = null;
@@ -328,15 +338,16 @@ export function createVideoConvertController({
     isTauri,
     overlay,
     scope: lifecycle,
-    isActive: () => overlay.classList.contains('visible'),
+    isActive: () => overlay.classList.contains('visible') && !document.querySelector('#quickLauncherOverlay.visible'),
     isBusy: () => processing,
     onVisibility: visible => setDropVisible(overlay, dropZone, visible),
     onDrop: path => addFiles([{ name: fileNameFromPath(path), path, size: 0 }]),
     onUnsupported: () => notify(t('home.videoConvert.selectionError'))
-  }).then(unlisten => { if (!disposed) nativeDropUnlisten = unlisten; else unlisten?.(); }).catch(error => console.warn('[Video Convert] native drop unavailable:', error));
+  }).then(unlisten => { if (!disposed) nativeDropUnlisten = unlisten; else unlisten?.(); }).catch(error => reportFeatureFailure('video-convert', 'drag-register', error));
 
   return {
     open,
+    openFiles(values) { if (disposed || processing) return false; addFiles(values); },
     close,
     dispose() {
       if (disposed) return;

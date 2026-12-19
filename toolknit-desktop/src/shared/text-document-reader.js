@@ -1,3 +1,4 @@
+import { readLimitedBinaryFile } from '../platform/binary-input.js';
 import pdfWorkerUrl from 'pdfjs-dist/legacy/build/pdf.worker.mjs?url';
 import { pdfjsDocumentOptions } from './pdfjs-options.js';
 import JSZip from 'jszip';
@@ -132,7 +133,7 @@ async function readFileBytes(file, isTauri) {
   if (!isSupportedTextDocument(name)) throw new Error('text-document:unsupported-file');
   if (isTauri && file?.path) {
     const { invoke } = await tauriCorePromise;
-    return normalizeBytes(await invoke('read_file_bytes_limited', {
+    return normalizeBytes(await readLimitedBinaryFile(invoke, {
       path: file.path,
       maxBytes: TEXT_STATS_LIMITS.maxDocumentBytes
     }));

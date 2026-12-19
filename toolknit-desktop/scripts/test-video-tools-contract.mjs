@@ -81,7 +81,7 @@ for (const id of ['videoGifSelectStart', 'videoGifSelectEnd', 'videoGifPrev', 'v
 
 assert.match(shared, /scope\?\.use \? scope\.use\(unlisten\) : unlisten/);
 for (const [source, eventName, command] of [
-  [convert, 'convert-progress', 'convert_video_batch'],
+  [convert, 'convert-task-progress', 'convert_video_batch'],
   [frame, 'video-frame-progress', 'extract_video_frame'],
   [gif, 'video-gif-progress', 'extract_video_gif']
 ]) {
@@ -93,7 +93,7 @@ for (const [source, eventName, command] of [
   assert.match(source, new RegExp(command));
   assert.match(source, /operation(?:Id|ation)|runId/);
   assert.match(source, /current\(owner\)/);
-  assert.match(source, /session\?\.use \? session\.use\(rawUnlisten\) : rawUnlisten/);
+  assert.match(source, /release = owner\.use\(rawUnlisten\)/);
   assert.doesNotMatch(source, /innerHTML/);
 }
 

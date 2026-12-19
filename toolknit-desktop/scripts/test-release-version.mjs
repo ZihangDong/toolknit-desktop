@@ -5,6 +5,7 @@ import { readFile, readdir } from 'node:fs/promises';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { LAZY_TOOL_SPECS } from '../src/features/lazy-tools.js';
+import { APP_VERSION, CURRENT_SERIES, releaseLabelKey } from '../src/app/release-series.js';
 
 const projectRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const readText = filePath => readFile(path.join(projectRoot, filePath), 'utf8');
@@ -97,7 +98,6 @@ const [
   cargoLock,
   cliEntry,
   mcpServer,
-  mainSource,
   indexHtml,
   zhLocale,
   enLocale,
@@ -115,7 +115,6 @@ const [
   readText('src-tauri/Cargo.lock'),
   readText('cli/toolknit.mjs'),
   readText('cli/lib/mcp-server.mjs'),
-  readText('src/main.js'),
   readStaticHtml(),
   readJson('src/locales/zh.json'),
   readJson('src/locales/en.json'),
@@ -152,7 +151,7 @@ const currentReleaseNotes = releaseNotes.split(/\r?\n---\s*\r?\n/, 1)[0];
 const releasedToolCount = Number(captureExactlyOnce(currentReleaseNotes,
   /^- \d+ 个分类、(\d+) 项工具/m, 'Published desktop catalog'));
 const publishedSeriesVersion = captureExactlyOnce(currentReleaseNotes,
-  /^## (V\d+\.\d+) 正式版记录/m, 'Published release series');
+  /^## (V\d+\.\d+) (?:正式版|候选版)记录/m, 'Documented release series');
 assert.equal(publishedSeriesVersion, `V${publishedVersion.split('.').slice(0, 2).join('.')}`);
 assert.ok(releasedToolCount > 0 && releasedToolCount <= desktopToolCount,
   'Published catalog must be valid and no larger than the current catalog');
@@ -192,13 +191,14 @@ assert.doesNotMatch(
 const runtimeVersions = new Map([
   ['CLI VERSION', captureExactlyOnce(cliEntry, /const VERSION\s*=\s*'([^']+)'/, 'CLI VERSION')],
   ['MCP SERVER_INFO version', captureExactlyOnce(mcpServer, /const SERVER_INFO\s*=\s*Object\.freeze\(\{[^}]*\bversion:\s*'([^']+)'[^}]*\}\)/, 'MCP SERVER_INFO version')],
-  ['APP_VERSION_FALLBACK', captureExactlyOnce(mainSource, /const APP_VERSION_FALLBACK\s*=\s*'([^']+)'/, 'APP_VERSION_FALLBACK')]
+  ['Desktop runtime version', APP_VERSION]
 ]);
-runtimeVersions.set('Application runtime fallback', captureExactlyOnce(
-  await readText('src/application-runtime.js'),
-  /const APP_VERSION_FALLBACK\s*=\s*'([^']+)'/,
-  'Application runtime APP_VERSION_FALLBACK'
-));
+assert.equal(CURRENT_SERIES, seriesVersion);
+assert.equal(releaseLabelKey(seriesVersion), 'newFeatureCurrentRelease');
+const [major, minor] = seriesVersion.split('.').map(Number);
+assert.equal(releaseLabelKey(`${major - 1}.99`), 'newFeaturePreviousRelease');
+assert.equal(releaseLabelKey(`${major}.${minor + 10}`), 'newFeaturePlannedRelease');
+assert.match(await readText('src/application-runtime.js'), /fallbackVersion:\s*APP_VERSION\b/);
 
 for (const [label, actual] of runtimeVersions) {
   assert.equal(actual, fullVersion, `${label} must match package.json version`);

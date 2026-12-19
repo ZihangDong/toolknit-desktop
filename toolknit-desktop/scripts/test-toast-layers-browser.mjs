@@ -40,7 +40,17 @@ try {
           const veil = document.querySelector('[data-tk-page-transition-veil]');
           return veil && getComputedStyle(veil).visibility === 'hidden';
         });
-        if (tool === 'settings') await page.locator('#screenPickerShortcutBtn').click();
+        if (tool === 'settings') {
+          const shortcutPage = page.locator('#settingsShortcutPanel');
+          const shortcutEntry = page.locator('[data-open-shortcut-settings]');
+          await page.locator('button[aria-controls="settings-section-shortcuts"]').click();
+          assert.equal(await shortcutPage.isHidden(), true);
+          assert.equal(await page.evaluate(() => document.activeElement.id), 'settings-section-shortcuts');
+          await shortcutEntry.click();
+          await shortcutPage.waitFor();
+          await page.locator('[data-shortcut-feature="picker"]').click();
+          await page.locator('#screenPickerShortcutBtn').click();
+        }
         else await page.evaluate(() => window.showToast('Layer regression: operation failed', { kind: 'error' }));
         const toast = page.locator('#toastContainer .app-toast').last();
         await toast.waitFor({ state: 'visible' });
@@ -66,6 +76,11 @@ try {
         await toast.locator('.app-toast-close').click();
         await toast.waitFor({ state: 'detached' });
         assert.equal(await page.evaluate(() => Boolean(document.activeElement?.closest('[inert], [aria-hidden="true"]'))), false);
+        if (tool === 'settings') {
+          await page.locator('#settingsBack').click();
+          await page.locator('#settingsShortcutPanel').waitFor({ state: 'hidden' });
+          assert.equal(await page.locator('[data-open-shortcut-settings]').evaluate(node => node === document.activeElement), true);
+        }
         console.log(`PASS ${tool} notification ${viewport.width}x${viewport.height}`);
       }
       assert.deepEqual(errors, []);

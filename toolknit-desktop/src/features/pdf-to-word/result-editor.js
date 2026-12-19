@@ -14,6 +14,7 @@ export function createWordResultEditor({ overlay, byId, tr, enabled, pageNumber,
   fontContext = context => context }) {
   const scope = createLifecycleScope(), context = document.createElement('canvas').getContext('2d');
   let baseline = null, edits = {}, derived = null, selected = null, revision = 0, saved = '{}', loadingImage = false, imageRequest = null;
+  let imagePicker = null;
   const assets = new Map(), targetCache = new Map();
   const changedPages = (before, after) => [...new Set([...Object.keys(before), ...Object.keys(after)].filter(key => JSON.stringify(before[key]) !== JSON.stringify(after[key])).map(key => Number(key.split('/')[0])))];
   const targetsFor = page => {
@@ -25,6 +26,7 @@ export function createWordResultEditor({ overlay, byId, tr, enabled, pageNumber,
     byId('Undo').disabled = !enabled() || !history.canUndo();
     byId('Redo').disabled = !enabled() || !history.canRedo();
     byId('Reset').disabled = !enabled() || !Object.keys(edits).length;
+    byId('Replace').disabled = loadingImage || Boolean(imagePicker);
   };
   const history = createSnapshotHistory({ capture: () => structuredClone(edits),
     apply: value => { const pages = changedPages(edits, value); edits = structuredClone(value); derived = null; revision++; selected = null; changed({ pages }); },
@@ -94,7 +96,7 @@ export function createWordResultEditor({ overlay, byId, tr, enabled, pageNumber,
   scope.event(byId('EditCancel'), 'click', closeEdit);
   scope.event(byId('EditForm'), 'submit', event => {
     event.preventDefault();
-    if (!baseline || !target()) return;
+    if (!baseline || !target() || byId('EditOverlay').inert) return;
     try {
       const measure = (text, style) => measureResultText(text, style, fontContext(context));
       measure.metrics = (text, style) => measureResultText.metrics(text, style, fontContext(context));
@@ -104,14 +106,50 @@ export function createWordResultEditor({ overlay, byId, tr, enabled, pageNumber,
       commit(selected, value); closeEdit();
     } catch (error) { byId('EditError').textContent = tr('error.' + (error?.code || 'edit-text')); }
   });
-  scope.event(byId('Replace'), 'click', () => { if (enabled() && !loadingImage) byId('ImageInput').click(); });
-  scope.event(byId('ImageInput'), 'change', async () => {
-    const file = byId('ImageInput').files?.[0]; byId('ImageInput').value = '';
-    const value = target(), epoch = revision;
-    if (!file || !enabled() || value?.type !== 'image' || loadingImage) return;
-    loadingImage = true; byId('Replace').disabled = true; changed();
+  function closeImagePicker() {
+    imagePicker = null;
+    refresh();
+  }
+  function clearImageWork() {
+    if (imagePicker) {
+      const input = byId('ImageInput');
+      const replacement = input.cloneNode();
+      replacement.value = '';
+      input.replaceWith(replacement);
+    }
+    imagePicker = null;
+    imageRequest = null;
+    loadingImage = false;
+  }
+  scope.event(byId('Replace'), 'click', () => {
+    const value = target();
+    if (!enabled() || value?.type !== 'image' || loadingImage || imagePicker) return;
+    imagePicker = { value, epoch: revision };
+    refresh();
+    try {
+      const input = byId('ImageInput');
+      if (typeof input.showPicker === 'function') input.showPicker();
+      else input.click();
+    } catch (error) {
+      closeImagePicker();
+      report(error);
+    }
+  });
+  scope.event(overlay, 'cancel', event => {
+    if (event.target === byId('ImageInput')) closeImagePicker();
+  }, true);
+  scope.event(overlay, 'change', async event => {
+    const input = byId('ImageInput');
+    if (event.target !== input) return;
+    const file = input.files?.[0];
+    input.value = '';
+    const { value, epoch } = imagePicker || { value: target(), epoch: revision };
+    closeImagePicker();
+    if (!file || !enabled() || value?.type !== 'image' || loadingImage || epoch !== revision) return;
+    loadingImage = true;
+    refresh();
     const ticket = imageRequest = Symbol('replacement');
-    let bitmap;
+    let bitmap, canvas;
     try {
       if (file.size <= 0 || file.size > 8 * 1024 * 1024 || !['image/png', 'image/jpeg'].includes(file.type)) throw wordError('edit-image');
       const input = new Uint8Array(await file.arrayBuffer());
@@ -123,20 +161,30 @@ export function createWordResultEditor({ overlay, byId, tr, enabled, pageNumber,
       bitmap = await createImageBitmap(file);
       if (epoch !== revision || !enabled()) return;
       if (bitmap.width > 8192 || bitmap.height > 8192 || bitmap.width * bitmap.height > 16000000) throw wordError('edit-image');
-      const canvas = document.createElement('canvas');
+      canvas = document.createElement('canvas');
       const ratio = Math.min(2, 2048 / Math.max(value.rect.width, value.rect.height));
       canvas.width = Math.max(1, Math.ceil(value.rect.width * ratio)); canvas.height = Math.max(1, Math.ceil(value.rect.height * ratio));
       const fit = Math.min(canvas.width / bitmap.width, canvas.height / bitmap.height);
       canvas.getContext('2d').drawImage(bitmap, (canvas.width - bitmap.width * fit) / 2, (canvas.height - bitmap.height * fit) / 2, bitmap.width * fit, bitmap.height * fit);
-      const blob = await new Promise(resolve => canvas.toBlob(resolve, 'image/png')); canvas.width = canvas.height = 0;
+      const blob = await new Promise(resolve => canvas.toBlob(resolve, 'image/png'));
       if (!blob) throw wordError('image');
       const bytes = new Uint8Array(await blob.arrayBuffer()); if (epoch !== revision || !enabled()) return;
       if (bytes.length + [...assets.values()].reduce((sum, asset) => sum + asset.bytes.length, 0) > 24 * 1024 * 1024) throw wordError('edit-image');
       const id = 'word-edit-' + crypto.randomUUID();
-      assets.set(id, { id, bytes, format: 'png' }); commit(value.key, { type: 'image', assetId: id }); render();
+      assets.set(id, { id, bytes, format: 'png' });
+      try { commit(value.key, { type: 'image', assetId: id }); } catch (error) { assets.delete(id); throw error; }
+      render();
     } catch (error) { if (epoch === revision) report(error); }
-    finally { bitmap?.close(); if (imageRequest === ticket) { imageRequest = null; loadingImage = false; byId('Replace').disabled = false; changed(); } }
-  });
+    finally {
+      bitmap?.close();
+      if (canvas) canvas.width = canvas.height = 0;
+      if (imageRequest === ticket) {
+        imageRequest = null;
+        loadingImage = false;
+        refresh();
+      }
+    }
+  }, true);
   scope.event(byId('Undo'), 'click', () => { if (enabled()) history.undo(); });
   scope.event(byId('Redo'), 'click', () => { if (enabled()) history.redo(); });
   scope.event(document, 'keydown', event => {
@@ -158,8 +206,8 @@ export function createWordResultEditor({ overlay, byId, tr, enabled, pageNumber,
     editedAssets() { return [...new Set(Object.values(edits).filter(edit => edit.type === 'image').map(edit => edit.assetId))].map(id => assets.get(id)); },
     markSaved() { saved = JSON.stringify(edits); },
     reset() { const pages = changedPages(edits, {}); edits = {}; derived = null; selected = null; revision++; history.commit(); changed({ pages }); },
-    setBaseline(value) { baseline = value; edits = {}; derived = null; selected = null; revision++; imageRequest = null; loadingImage = false; saved = '{}'; assets.clear(); targetCache.clear(); history.reset(); render(); },
-    clear() { modal.close({ restore: false }); baseline = derived = null; edits = {}; selected = null; revision++; imageRequest = null; loadingImage = false; saved = '{}'; assets.clear(); targetCache.clear(); history.clear(); render(); },
+    setBaseline(value) { baseline = value; edits = {}; derived = null; selected = null; revision++; clearImageWork(); saved = '{}'; assets.clear(); targetCache.clear(); history.reset(); render(); },
+    clear() { modal.close({ restore: false }); baseline = derived = null; edits = {}; selected = null; revision++; clearImageWork(); saved = '{}'; assets.clear(); targetCache.clear(); history.clear(); render(); },
     dispose() { modal.dispose(); scope.dispose(); assets.clear(); }
   };
 }

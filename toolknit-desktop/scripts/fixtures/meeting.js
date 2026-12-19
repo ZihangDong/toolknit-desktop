@@ -7,7 +7,7 @@ import { applyTheme } from '../../src/app/theme-palette.js';
 import { setLangWithoutFade } from '../../src/i18n.js';
 import { createIcons, icons } from 'lucide';
 const params = new URLSearchParams(location.search);
-applyTheme(document.documentElement, { mode: params.get('theme') }); setLangWithoutFade(params.get('lang') || 'zh');
+applyTheme(document.documentElement, { mode: params.get('theme') }); await setLangWithoutFade(params.get('lang') || 'zh');
 document.body.insertAdjacentHTML('beforeend', markup);
 const text = 'Alice will send the report on Friday. We agreed to ship the patch. Budget approval is still pending.';
 const valid = { summary: 'The patch was approved; budget approval is pending.', decisions: [{ text: 'Ship the patch', evidence: 'We agreed to ship the patch.' }], actions: [{ task: 'Send the report', owner: 'Alice', deadline: 'Friday', evidence: 'Alice will send the report on Friday.' }], openQuestions: ['Budget approval'] };
@@ -31,9 +31,9 @@ const controller = state.controller = initMeetingTool({ overlay: document.getEle
       const response = await fetch('/__meeting-write', { method: 'POST', body: args, headers: { 'x-toolknit-output': options.headers['x-toolknit-output'] } });
       if (!response.ok) throw Error('fixture write failed'); return (await response.json()).path;
     }
-    if (command === 'read_file_bytes_limited') {
+    if (command === 'read_file_binary_limited') {
       const content = args.path.endsWith('.srt') ? `1\n00:00:00,125 --> 00:00:06,000\n${text}\n` : text;
-      return Array.from(new TextEncoder().encode(content));
+      return new TextEncoder().encode(content);
     }
     if (command === 'start_meeting_recognition') {
       if (state.liveUnavailable) throw Error('synthetic model unavailable');
@@ -80,7 +80,8 @@ const controller = state.controller = initMeetingTool({ overlay: document.getEle
 state.lang = setLangWithoutFade; state.theme = mode => applyTheme(document.documentElement, { mode });
 if (params.has('registry')) {
   const { 'meeting-notes': meeting, 'disk-space': disk, 'word-to-pdf': word } = LAZY_TOOL_SPECS;
-  state.registry = createLazyToolRegistry({ specs: {
+  state.registryErrors = [];
+  state.registry = createLazyToolRegistry({ onError: (error, tool) => state.registryErrors.push({ tool, message: String(error) }), specs: {
     'meeting-notes': { ...meeting, load: async () => ({ initMeetingTool: () => controller }) },
     'disk-space': disk,
     'word-to-pdf': word

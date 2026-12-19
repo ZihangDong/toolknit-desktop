@@ -72,7 +72,7 @@ assert.match(formatLightStyles, /text-format-v2-actions/);
 assert.match(formatLightStyles, /text-format-v2-toolbar/);
 assert.match(formatLightStyles, /is-reading-file/);
 
-assert.match(reader, /read_file_bytes_limited/);
+assert.match(reader, /readLimitedBinaryFile/);
 assert.match(reader, /maxBytes:\s*TEXT_STATS_LIMITS\.maxDocumentBytes/);
 assert.match(reader, /import\('pdfjs-dist\/legacy\/build\/pdf\.mjs'\)/);
 assert.match(drop, /onDragDropEvent/);

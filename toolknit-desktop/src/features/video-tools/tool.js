@@ -19,6 +19,7 @@ export function initVideoConvertTool(context) {
   const controller = initialize(context, createVideoConvertController);
   return {
     open: (...args) => controller.open(...args),
+    openFiles: (...args) => controller.openFiles(...args),
     close: (...args) => {
       customSelects.forEach(select => select.close());
       return controller.close?.(...args);

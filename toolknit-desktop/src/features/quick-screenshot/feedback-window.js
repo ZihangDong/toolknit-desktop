@@ -5,7 +5,9 @@ export async function createController({runtime,tr,q},data){
   const scope=createLifecycleScope();let animation,revision=0;
   const show=async pending=>{
     if(scope.disposed||!pending||pending.revision<revision)return;
-    revision=pending.revision;setLangWithoutFade(pending.lang==='en'?'en':'zh');
+    revision=pending.revision;
+    await setLangWithoutFade(pending.lang==='en'?'en':'zh');
+    if(scope.disposed||pending.revision!==revision)return;
     q('DesktopToastText').textContent=tr({copied:'historyCopied',saved:'saved',phraseAdded:'phraseAdded',orderSaved:'historyOrderSaved'}[pending.kind]||'historyCopied');
     animation?.cancel();
     if(!matchMedia('(prefers-reduced-motion: reduce)').matches){

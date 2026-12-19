@@ -1,3 +1,4 @@
+import '../../styles/pages/ppt-workflow-primitives.css';
 import { applyTranslations } from '../../i18n.js';
 import { prepareToolPageChrome } from '../../shared/tool-page-chrome.js';
 import '../../styles/components/ppt-workbench.css';

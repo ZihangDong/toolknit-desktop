@@ -1,4 +1,6 @@
-import { createIcons, icons } from 'lucide';
+import { readLimitedBinaryFile } from '../../platform/binary-input.js';
+import { reportFeatureFailure } from '../../platform/feature-diagnostics.js';
+import { createIcons, icons } from '../../shared/icons.js';
 import { createLifecycleScope } from '../../app/tool-lifecycle.js';
 import { tauriCorePromise, tauriEventPromise, loadTauriDialog, loadTauriWebview } from '../../platform/tauri-runtime.js';
 import { escapeHtml } from '../../shared/html.js';
@@ -66,10 +68,20 @@ export function initTranscriptionTool({
   let transcriptionFile = null;
   let transcriptionLanguage = 'auto';
   let transcriptionProcessing = false;
+  let activeTranscription = null;
   let transcriptionPlasmaDispose = null;
   let transcriptionOutputDir = '';
   let transcriptionPreviewText = '';
   let nativeDragUnlisten = null;
+
+  lifecycle.event(window, 'toolknit:uninstall-local-work', event => {
+    const operation = activeTranscription;
+    if (!operation) return;
+    event.detail.push({
+      label: `${t('home.transcription.title')} · ${operation.name}`,
+      stop: () => { operation.stopRequested = true; }
+    });
+  });
 
   function setTranscriptionOutputDir(outputDir = '') {
     transcriptionOutputDir = String(outputDir || '');
@@ -286,7 +298,7 @@ export function initTranscriptionTool({
             }
           });
           lifecycle.use(() => { try { nativeDragUnlisten?.(); } catch {} nativeDragUnlisten = null; });
-        })().catch(error => console.error('Cannot register transcription drag and drop:', error));
+        })().catch(error => reportFeatureFailure('transcription', 'drag-register', error));
       }
 
       function transcriptionProgressLabel(phase) {
@@ -302,8 +314,8 @@ export function initTranscriptionTool({
 
       async function readTranscriptionText(path) {
         const { invoke } = await tauriCorePromise;
-        const bytes = await invoke('read_file_bytes_limited', { path, maxBytes: 10 * 1024 * 1024 });
-        return new TextDecoder('utf-8').decode(Uint8Array.from(bytes));
+        const bytes = await readLimitedBinaryFile(invoke, { path, maxBytes: 10 * 1024 * 1024 });
+        return new TextDecoder('utf-8').decode(bytes);
       }
 
       function renderTranscriptionPreview(segments, textValue = '') {
@@ -399,7 +411,7 @@ export function initTranscriptionTool({
           ]);
           renderTranscriptionPreview(parseTranscriptionSrt(srtValue), txtValue);
         } catch (error) {
-          console.error('Cannot preview transcription result:', error);
+          reportFeatureFailure('transcription', 'preview', error);
           renderTranscriptionPreview([], '');
         }
         setTranscriptionView('result', { focus: true });
@@ -413,7 +425,7 @@ export function initTranscriptionTool({
           notify?.(t('home.transcription.copyDone'));
           setTimeout(() => setTranscriptionCopyButtonState(false), 1200);
         } catch (error) {
-          console.error('Cannot copy transcription text:', error);
+          reportFeatureFailure('transcription', 'clipboard-copy', error);
         }
       });
 
@@ -423,7 +435,7 @@ export function initTranscriptionTool({
           const { invoke } = await tauriCorePromise;
           await invoke('open_path', { path: transcriptionOutputDir });
         } catch (error) {
-          console.error('Cannot open transcription output folder:', error);
+          reportFeatureFailure('transcription', 'output-open', error);
         }
       });
 
@@ -448,14 +460,16 @@ export function initTranscriptionTool({
           const { invoke } = await tauriCorePromise;
           await invoke('open_path', { path: transcriptionOutputDir });
         } catch (error) {
-          console.error('Cannot open transcription output folder:', error);
+          reportFeatureFailure('transcription', 'output-open', error);
         }
       });
 
       lifecycle.event(transcriptionProcessBtn, 'click', async () => {
-        if (!transcriptionFile || transcriptionProcessing || !isTauri) return;
+        if (!transcriptionFile || activeTranscription || !isTauri) return;
         if (!transcriptionFile.path) { notify?.(t('home.transcription.desktopOnly')); return; }
         const operationToken = lifecycle.invalidate();
+        const operation = { name: transcriptionFile.name, path: transcriptionFile.path, stopRequested: false };
+        activeTranscription = operation;
         transcriptionProcessing = true;
         updateTranscriptionProcessButton();
         transcriptionProcessMask?.classList.add('visible');
@@ -471,19 +485,21 @@ export function initTranscriptionTool({
             if (!progress) return;
             setTranscriptionProgress(progress.progress || 0, transcriptionProgressLabel(progress.phase));
           });
+          const outputDir = await getOutputDir('Transcripts');
+          if (operation.stopRequested || !lifecycle.isCurrent(operationToken)) return;
           const result = await invoke('transcribe_media', {
-            inputPath: transcriptionFile.path,
-            outputDir: await getOutputDir('Transcripts'),
+            inputPath: operation.path,
+            outputDir,
             language: transcriptionLanguage
           });
           if (!lifecycle.isCurrent(operationToken)) return;
           let refined = null;
           let refineFailed = false;
-          if (transcriptionRefine?.checked) {
+          if (transcriptionRefine?.checked && !operation.stopRequested) {
             try {
               refined = await writeRefinedTranscription(result);
             } catch (error) {
-              console.error('Transcription refinement failed:', error);
+              reportFeatureFailure('transcription', 'ai-refine', error);
               refineFailed = true;
             }
           }
@@ -493,7 +509,7 @@ export function initTranscriptionTool({
           completion = { result, refined, refineFailed };
           setTranscriptionProgress(100, transcriptionProgressLabel('complete'));
         } catch (error) {
-          console.error('Transcription failed:', error);
+          reportFeatureFailure('transcription', 'transcribe', error);
           const errorCode = String(error?.message || error);
           const errorMessage = {
             'transcription:no-audio-stream': t('home.transcription.noAudioStream'),
@@ -505,6 +521,7 @@ export function initTranscriptionTool({
           }[errorCode] || errorCode;
           notify?.(t('common.errorOccurred', { error: errorMessage }));
         } finally {
+          activeTranscription = null;
           unlisten?.();
           if (!lifecycle.isCurrent(operationToken)) return;
           transcriptionProcessing = false;

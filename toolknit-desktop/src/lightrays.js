@@ -1,5 +1,6 @@
 import { Renderer, Program, Triangle, Mesh } from 'ogl';
 import { createBackgroundFrameLimiter } from './shared/animation-policy.js';
+import { reportFeatureFailure } from './platform/feature-diagnostics.js';
 
 const DEFAULT_COLOR = '#ffffff';
 const BACKGROUND_DPR_MAX = 1.25;
@@ -33,7 +34,7 @@ const getAnchorAndDir = (origin, w, h) => {
 
 export function initLightRays(container, options = {}) {
   if (!container) {
-    console.warn('LightRays container is required');
+    reportFeatureFailure('background', 'light-rays-container');
     return null;
   }
 
@@ -98,7 +99,7 @@ export function initLightRays(container, options = {}) {
           canvas.parentNode.removeChild(canvas);
         }
       } catch (error) {
-        console.warn('Error during LightRays cleanup:', error);
+        reportFeatureFailure('background', 'light-rays-cleanup', error);
       }
       renderer = null;
     }
@@ -154,7 +155,7 @@ export function initLightRays(container, options = {}) {
       renderer.render({ scene: mesh });
       startAnimation();
     } catch (error) {
-      console.warn('WebGL rendering error:', error);
+      reportFeatureFailure('background', 'light-rays-render', error);
     }
   }
 
@@ -326,7 +327,7 @@ void main() {
       updatePlacement();
       startAnimation();
     } catch (error) {
-      console.warn('Failed to initialize LightRays:', error);
+      reportFeatureFailure('background', 'light-rays-initialize', error);
       cleanup();
     }
   }

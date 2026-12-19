@@ -43,11 +43,16 @@ try {
           if (command === 'request_private_ai_completion') { if (qa.blockAI) throw 'Translation must not call AI'; return { content: 'Synthetic AI extraction' }; }
           if (command === 'cancel_private_ai_completion') return;
           if (command === 'quick_screenshot') {
-            if (r.action === 'boot') return { session: 7, context, desktop: { bounds: { x: 0, y: 0, width: 1200, height: 800 }, windows: [], monitors: [] } };
+            if (r.action === 'boot') return { session: 7, operationId: 'op-0123456789abcdef0123456789abcdef', recordingRegion: qa.recordingRegion, context, desktop: { bounds: { x: 0, y: 0, width: 1200, height: 800 }, windows: [], monitors: [] } };
             if (r.action === 'metadata') return { context };
-            if (r.action === 'cancel') qa.emit('screenshot-ended');
+            if (r.action === 'confirm-recording-region' && qa.crossesDisplays) throw 'regionSingleDisplay';
+            if (['cancel', 'confirm-recording-region'].includes(r.action)) qa.emit('screenshot-ended');
             return null;
           }
+          if (command === 'capture_operation_report') return {
+            operationId: args.operationId, appVersion: '3.4.0', platform: 'windows', architecture: 'x86_64',
+            entries: [{ stage: 'ocr-recognize', outcome: 'failed', errorId: 'TK-SHOT-004', codes: ['ocr:model-load'] }]
+          };
           if (command === 'local_ocr') {
             if (r.session !== 7) throw 'screenshot:expired';
             if (r.action === 'status') {
@@ -91,6 +96,80 @@ try {
     };
     await page.waitForFunction(() => __qa.calls.some(c => c.action === 'ready'));
     await crop();
+    const canvas = page.locator('#shotCanvas');
+    const wheel = deltaY => canvas.dispatchEvent('wheel', { clientX: 300, clientY: 200, deltaY });
+    const draw = async (tool, x, y, endX, endY) => {
+      await button(tool).click();
+      await page.mouse.move(x, y); await page.mouse.down();
+      await page.mouse.move(endX, endY); await page.mouse.up();
+    };
+    const change = (id, value) => page.locator('#shot' + id).evaluate((el, v) => {
+      el.value = v;
+      el.dispatchEvent(new Event('change', { bubbles: true }));
+    }, value);
+    await button('arrow').click();
+    assert.equal(await page.locator('#shotStroke').inputValue(), '5');
+    await change('Stroke', '7');
+    await button('rectangle').click();
+    assert.equal(await page.locator('#shotStroke').inputValue(), '3');
+    await change('Stroke', '10');
+    await draw('rectangle', 200, 200, 340, 300);
+    await button('arrow').click();
+    assert.equal(await page.locator('#shotStroke').inputValue(), '7');
+    await button('brush').click();
+    await change('Stroke', '2');
+    await change('Color', '#0000ff');
+    await page.locator('#shotFill').check();
+    await button('select').click();
+    await page.mouse.click(240, 240);
+    assert.equal(await page.locator('#shotStroke').inputValue(), '10', 'selection shows the actual rectangle width');
+    assert.equal(await page.locator('#shotColor').inputValue(), '#ef4444');
+    assert.equal(await page.locator('#shotFill').isChecked(), false);
+    await change('Color', '#00ff00');
+    const exportPixel = async () => {
+      await button('confirm').click(); await idle();
+      return page.evaluate(async () => {
+        const img = new Image();
+        img.src = __qa.calls.findLast(c => c.action === 'confirm').image;
+        await img.decode();
+        const ctx = document.createElement('canvas').getContext('2d');
+        ctx.drawImage(img, 0, 0);
+        return [img.width, img.height, ...ctx.getImageData(150, 103, 1, 1).data];
+      });
+    };
+    const expected = [600, 350, 0, 255, 0, 255];
+    assert.deepEqual(await exportPixel(), expected, 'recoloring an older rectangle preserves its 10px stroke');
+    await wheel(-120);
+    assert.ok((await canvas.boundingBox()).width > 1200);
+    assert.deepEqual(await canvas.boundingBox(), await page.locator('#shotDesktop').boundingBox());
+    assert.deepEqual(await exportPixel(), expected, 'zoom does not change output pixels or crop');
+    await wheel(120); await wheel(120);
+    assert.ok((await canvas.boundingBox()).width < 1200);
+    await canvas.press('Control+0');
+    assert.equal((await canvas.boundingBox()).width, 1200);
+    await draw('arrow', 400, 210, 540, 290);
+    await button('brush').click();
+    assert.equal(await page.locator('#shotStroke').inputValue(), '2', 'selection leaves brush settings intact');
+    await button('select').click();
+    await page.mouse.click(470, 250);
+    assert.equal(await page.locator('#shotStroke').inputValue(), '7', 'arrow retains its own stroke');
+    await button('text').click();
+    await page.mouse.click(230, 340);
+    await page.locator('#shotDialog textarea').fill('缩放 Test');
+    await page.locator('#shotDialogOk').click();
+    await exportPixel();
+    const exported = () => page.evaluate(() => __qa.calls.findLast(c => c.action === 'confirm').image);
+    const annotated = await exported();
+    for (const [delta, steps, width] of [[-120, 9, 4800], [120, 17, 300]]) {
+      for (let i = 0; i < steps; i++) await wheel(delta);
+      assert.equal((await canvas.boundingBox()).width, width);
+      assert.deepEqual(await canvas.boundingBox(), await page.locator('#shotDesktop').boundingBox());
+      await exportPixel();
+      assert.ok((await exported()) === annotated, 'zoom preserves rectangle, arrow and text pixels');
+    }
+    await page.evaluate(() => __qa.emit('screenshot-ended'));
+    await page.waitForFunction(() => document.getElementById('shotDesktop').getAttribute('src') === null);
+    await reopen();
     await button('ocr').click();
     await page.locator('#shotDialog textarea').waitFor({ state: 'visible' });
     assert.equal(await page.locator('#shotDialog textarea').inputValue(), 'Hello world');
@@ -126,6 +205,14 @@ try {
     await button('ocr').click(); await idle();
     assert.equal(await page.locator('#shotDialog textarea').isVisible(), false, 'failed OCR must not show a stale result');
     assert(await button('ocr').isEnabled(), 'failure restores actions');
+    await page.locator('.app-toast .capture-diagnostic-actions button').click();
+    const report = page.locator('.capture-report');
+    await report.getByText('ocr:model-load', { exact: true }).waitFor();
+    assert.equal(await report.locator('code').textContent(), 'op-0123456789abcdef0123456789abcdef');
+    assert.match(await report.locator('ul').textContent(), /重新安装模型/);
+    await page.keyboard.press('Escape');
+    await report.waitFor({ state: 'hidden' });
+    assert(await button('ocr').isVisible(), 'closing diagnostics keeps the current screenshot open');
     await page.evaluate(() => { __qa.fail = ''; __qa.deferred = true; });
     await button('ocr').click(); await page.waitForFunction(() => typeof __qa.release === 'function');
     await page.locator('#shotAbort').click();
@@ -157,6 +244,19 @@ try {
     await page.waitForFunction(() => __qa.calls.some(c => c.command === 'local_ocr' && c.action === 'open-manager'));
     assert.equal(await page.locator('#shotToolbar').isVisible(), false, 'model manager handoff disposes capture');
     assert.equal(await page.locator('#shotDesktop').getAttribute('src'), null);
+    await page.evaluate(() => { __qa.recordingRegion = true; __qa.crossesDisplays = true; });
+    await reopen();
+    assert.equal(await button('ocr').isVisible(), false, 'region selection uses only its own toolbar');
+    await wheel(-120);
+    assert.equal((await canvas.boundingBox()).width, 1200, 'recording region stays in desktop coordinates');
+    await button('confirm-recording-region').click();
+    await idle();
+    assert.equal(await button('confirm-recording-region').isVisible(), true, 'a rejected region stays editable');
+    await page.evaluate(() => { __qa.crossesDisplays = false; });
+    await page.locator('#shotCanvas').press('Enter');
+    await page.waitForFunction(() => document.getElementById('shotDesktop').getAttribute('src') === null);
+    const selection = await page.evaluate(() => __qa.calls.findLast(c => c.action === 'confirm-recording-region'));
+    assert.deepEqual(selection.region, { x: 100, y: 100, width: 600, height: 350 });
     assert.deepEqual(errors, []);
     await page.close();
     console.log(`Screenshot OCR ${theme}: actual button path, IPC/session, offline translation, cache, AI compatibility, failure recovery, abort/late completion and model handoff passed.`);

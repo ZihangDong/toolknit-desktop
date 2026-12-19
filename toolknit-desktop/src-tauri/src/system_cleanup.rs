@@ -781,7 +781,7 @@ mod tests {
     use super::*;
 
     fn temp_rule_dir() -> PathBuf {
-        let dir = std::env::temp_dir().join(format!(
+        let dir = crate::test_temp_dir().join(format!(
             "toolknit-system-cleanup-test-{}",
             std::process::id()
         ));

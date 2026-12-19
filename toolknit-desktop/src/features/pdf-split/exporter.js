@@ -1,3 +1,4 @@
+import { reportFeatureFailure } from '../../platform/feature-diagnostics.js';
 import { writeUniqueBinaryFile } from '../../platform/binary-output.js';
 import { createLifecycleScope } from '../../app/tool-lifecycle.js';
 import { createPdfSplitExportJob } from './export-runtime.js';
@@ -28,13 +29,15 @@ export function createPdfSplitExporter({
   let session = null;
   let revision = 0;
   let activeId = 0;
+  let publishing = false;
+  const cancelButton = processMask?.querySelector('#pdfSplitProcessCancel');
   let saving = false;
   let lastSavedPath = '';
   let activeJob = null;
   const successModal = createModalSession({ root: successOverlay, background: workspace,
     initialFocus: successOk, onClose: () => successModal.close() });
   const processModal = createModalSession({ root: processMask, background: workspace,
-    initialFocus: processMask?.querySelector('#pdfSplitProcessCancel'), onClose: () => cancel() });
+    initialFocus: cancelButton, onClose: () => cancel(), canClose: () => !publishing });
 
   function revokeObjectUrl(url) {
     const timer = objectUrls.get(url);
@@ -64,6 +67,9 @@ export function createPdfSplitExporter({
     assertCurrent(owner, id);
     if (isTauri) {
       const { invoke } = await tauriCorePromise;
+      assertCurrent(owner, id);
+      publishing = true;
+      if (cancelButton) cancelButton.disabled = true;
       const outputPath = await writeUniqueBinaryFile(invoke, {
         directory,
         fileName,
@@ -100,7 +106,7 @@ export function createPdfSplitExporter({
 
   function report(error, owner, id) {
     if (!current(owner, id) || /cancelled/i.test(String(error?.message || error))) return;
-    console.error('[PDF Split] export error:', error);
+    reportFeatureFailure('pdf-split', 'export', error);
     showError(t('common.errorOccurred', { error: String(error?.message || error) }));
   }
 
@@ -140,6 +146,8 @@ export function createPdfSplitExporter({
     } finally {
       const ownsUi = current(owner, id);
       if (id === activeId) {
+        publishing = false;
+        if (cancelButton) cancelButton.disabled = false;
         saving = false;
         activeId = 0;
       }
@@ -161,11 +169,12 @@ export function createPdfSplitExporter({
       const { invoke } = await tauriCorePromise;
       await invoke('open_path', { path: lastSavedPath });
     } catch (error) {
-      console.error('[PDF Split] Open folder error:', error);
+      reportFeatureFailure('pdf-split', 'output-open', error);
     }
   });
 
   function cancel() {
+    if (publishing) return false;
     revision += 1;
     activeJob?.cancel();
     activeJob = null;
@@ -177,7 +186,7 @@ export function createPdfSplitExporter({
   }
 
   function close() {
-    cancel();
+    if (cancel() === false) return false;
     session?.dispose();
     session = null;
     successModal.close({ restore: false });
@@ -203,6 +212,7 @@ export function createPdfSplitExporter({
       lastSavedPath = '';
       if (!saving) preview.setSaving(false);
     },
+    get publishing() { return publishing; },
     get busy() { return saving; }
   };
 }

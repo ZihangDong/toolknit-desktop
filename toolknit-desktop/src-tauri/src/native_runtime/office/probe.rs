@@ -1,6 +1,11 @@
 use super::*;
 
 pub(crate) fn libreoffice_io_error(stage: &str, error: &std::io::Error) -> String {
+    // Missing candidates are normal while resolving a runtime; the IPC boundary
+    // reports runtime-missing if every candidate fails.
+    if stage != "executable" || error.kind() != std::io::ErrorKind::NotFound {
+        log::warn!(target: "toolknit::office", "error_id=TK-OFFICE-001 stage={stage} reason=io io_kind={:?} os_code={:?}", error.kind(), error.raw_os_error());
+    }
     format!(
         "libreoffice-runtime:{}:os={}",
         stage,
@@ -16,6 +21,7 @@ pub(crate) fn libreoffice_exit_error(code: Option<i32>) -> String {
         0xC000007B => "invalid-architecture",
         _ => "startup-exit",
     };
+    log::warn!(target: "toolknit::office", "error_id=TK-OFFICE-001 stage=runtime-exit reason={kind} exit_code=0x{value:08X}");
     format!("libreoffice-runtime:{}:0x{:08X}", kind, value)
 }
 
@@ -52,6 +58,7 @@ pub(crate) fn probe_libreoffice_detailed(
 ) -> Result<LibreOfficeRuntimeInfo, String> {
     let metadata = std::fs::metadata(path).map_err(|e| libreoffice_io_error("executable", &e))?;
     if !metadata.is_file() || metadata.len() == 0 {
+        log::warn!(target: "toolknit::office", "error_id=TK-OFFICE-001 stage=executable reason=empty-or-non-regular-file");
         return Err("libreoffice-runtime:executable".into());
     }
     // A distinct profile avoids locks from another Office process or CLI probe.
@@ -114,6 +121,7 @@ pub(crate) fn probe_libreoffice_detailed(
         let failure = if cancelled() {
             Some("dependency-download:cancelled".to_string())
         } else if started.elapsed().as_millis() >= timeout_ms {
+            log::warn!(target: "toolknit::office", "error_id=TK-OFFICE-001 stage=runtime-probe reason=timeout timeout_ms={timeout_ms}");
             Some(format!("libreoffice-runtime:timeout:{}ms", timeout_ms))
         } else {
             None
@@ -139,7 +147,11 @@ pub(crate) fn probe_libreoffice_detailed(
         .max(1) as u64;
     let output = receiver
         .recv_timeout(std::time::Duration::from_millis(remaining))
-        .map_err(|_| "libreoffice-runtime:stdout:timeout".to_string())?;
+        .map_err(|error| {
+            let cause = match error { std::sync::mpsc::RecvTimeoutError::Timeout => "timeout", std::sync::mpsc::RecvTimeoutError::Disconnected => "reader-disconnected" };
+            log::warn!(target: "toolknit::office", "error_id=TK-OFFICE-001 stage=runtime-stdout reason={cause}");
+            "libreoffice-runtime:stdout:timeout".to_string()
+        })?;
     let text = String::from_utf8_lossy(&output);
     // Do not expose arbitrary process output or local paths as diagnostics.
     let version = text
@@ -147,7 +159,10 @@ pub(crate) fn probe_libreoffice_detailed(
         .map(str::trim)
         .find(|line| line.starts_with("LibreOffice ") || line.starts_with("LibreOfficeDev "))
         .map(|line| line.chars().take(160).collect())
-        .ok_or_else(|| "libreoffice-runtime:version".to_string())?;
+        .ok_or_else(|| {
+            log::warn!(target: "toolknit::office", "error_id=TK-OFFICE-001 stage=runtime-version reason=unrecognized-version");
+            "libreoffice-runtime:version".to_string()
+        })?;
     Ok(LibreOfficeRuntimeInfo {
         available: true,
         command: Some(path.to_string_lossy().into_owned()),

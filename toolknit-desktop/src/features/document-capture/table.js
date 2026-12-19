@@ -1,6 +1,80 @@
 import { captureError, makeCanvas, pixelBox, releaseCanvas } from './media.js';
+import { extractOcrTextTable } from './ocr-table.js';
 
 const maxCells = 1200;
+const lowConfidenceThreshold = 0.88;
+const maxSharpenPixels = 4_000_000;
+const sharpenWeights = [1, 4, 6, 4, 1];
+const sharpenAmount = 3;
+
+function createSharpenedOcrImage(source) {
+  const scale = Math.min(1, Math.sqrt(maxSharpenPixels / (source.width * source.height)));
+  const width = Math.max(1, Math.round(source.width * scale));
+  const height = Math.max(1, Math.round(source.height * scale));
+  const workingImage = makeCanvas(width, height);
+  let sourcePixels;
+  try {
+    const context = workingImage.getContext('2d', { willReadFrequently: true });
+    context.drawImage(source, 0, 0, width, height);
+    sourcePixels = context.getImageData(0, 0, width, height).data;
+  } finally {
+    releaseCanvas(workingImage);
+  }
+  const horizontal = new Float32Array(width * height * 3);
+  const weightsTotal = sharpenWeights.reduce((sum, weight) => sum + weight, 0);
+  for (let y = 0; y < height; y++) {
+    for (let x = 0; x < width; x++) {
+      const pixel = (y * width + x) * 3;
+      for (let channel = 0; channel < 3; channel++) {
+        let value = 0;
+        for (let offset = -2; offset <= 2; offset++) {
+          const sampleX = Math.max(0, Math.min(width - 1, x + offset));
+          value += sourcePixels[(y * width + sampleX) * 4 + channel] * sharpenWeights[offset + 2];
+        }
+        horizontal[pixel + channel] = value / weightsTotal;
+      }
+    }
+  }
+  const image = makeCanvas(width, height);
+  const context = image.getContext('2d');
+  const pixels = context.createImageData(width, height);
+  for (let y = 0; y < height; y++) {
+    for (let x = 0; x < width; x++) {
+      const index = y * width + x;
+      const pixel = index * 4;
+      for (let channel = 0; channel < 3; channel++) {
+        let blurred = 0;
+        for (let offset = -2; offset <= 2; offset++) {
+          const sampleY = Math.max(0, Math.min(height - 1, y + offset));
+          blurred += horizontal[(sampleY * width + x) * 3 + channel] * sharpenWeights[offset + 2];
+        }
+        const original = sourcePixels[pixel + channel];
+        pixels.data[pixel + channel] = Math.max(0, Math.min(255, original + sharpenAmount * (original - blurred / weightsTotal)));
+      }
+      pixels.data[pixel + 3] = sourcePixels[pixel + 3];
+    }
+  }
+  context.putImageData(pixels, 0, 0);
+  return image;
+}
+
+function confidence(result) {
+  if (!Array.isArray(result?.lines) || result.lines.length === 0) return 0;
+  const lines = result.lines.filter(line => Number.isFinite(line.confidence));
+  return lines.length ? lines.reduce((sum, line) => sum + line.confidence, 0) / lines.length : 1;
+}
+
+async function recognizeTableImage(ocr, source, signal) {
+  const original = await ocr.recognize(source.toDataURL('image/png'), signal);
+  if (confidence(original) >= lowConfidenceThreshold) return original;
+  const sharpened = createSharpenedOcrImage(source);
+  try {
+    const retry = await ocr.recognize(sharpened.toDataURL('image/png'), signal);
+    return confidence(retry) > confidence(original) ? retry : original;
+  } finally {
+    releaseCanvas(sharpened);
+  }
+}
 
 function lineRuns(ink, width, height, vertical) {
   const length = vertical ? height : width;
@@ -109,7 +183,20 @@ export async function readTable(source, crop, ocr, operation, progress) {
   try {
     const ctx = canvas.getContext('2d', { willReadFrequently: true });
     ctx.drawImage(source, area.x, area.y, area.width, area.height, 0, 0, area.width, area.height);
-    const grid = detectTableGrid(ctx.getImageData(0, 0, area.width, area.height));
+    let grid;
+    try {
+      grid = detectTableGrid(ctx.getImageData(0, 0, area.width, area.height));
+    } catch (error) {
+      if (error?.message !== 'capture:grid') throw error;
+      await ocr.ensure(operation.abort.signal);
+      operation.check();
+      progress(15);
+      const result = await recognizeTableImage(ocr, canvas, operation.abort.signal);
+      operation.check();
+      const table = extractOcrTextTable(result);
+      if (table.values.some(row => row.some(Boolean))) return table;
+      throw error;
+    }
     const rows = intervals(grid.rows);
     const columns = intervals(grid.columns);
     const cells = rows.map(() => columns.map(() => []));
@@ -120,7 +207,7 @@ export async function readTable(source, crop, ocr, operation, progress) {
     await ocr.ensure(operation.abort.signal);
     operation.check();
     progress(15);
-    const result = await ocr.recognize(canvas.toDataURL('image/png'), operation.abort.signal);
+    const result = await recognizeTableImage(ocr, canvas, operation.abort.signal);
     operation.check();
     for (const line of readOcrLines(result, canvas)) {
       const ys = matchingIntervals(line.y, line.height, rows);
@@ -146,7 +233,7 @@ export async function readTable(source, crop, ocr, operation, progress) {
         cellCtx.fillStyle = '#fff';
         cellCtx.fillRect(0, 0, cell.width, cell.height);
         cellCtx.drawImage(canvas, x, y, w, h, 8, 8, w * zoom, h * zoom);
-        cells[row][column] = readOcrLines(await ocr.recognize(cell.toDataURL('image/png'), operation.abort.signal), cell);
+        cells[row][column] = readOcrLines(await recognizeTableImage(ocr, cell, operation.abort.signal), cell);
       } finally {
         releaseCanvas(cell);
       }

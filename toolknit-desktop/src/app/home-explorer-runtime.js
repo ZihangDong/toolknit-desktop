@@ -1,5 +1,8 @@
+import { getLocalStorage } from '../platform/safe-storage.js';
+import { reportFeatureFailure } from '../platform/feature-diagnostics.js';
 import { createLifecycleScope } from './tool-lifecycle.js';
 import { createSettingsController } from './settings-controller.js';
+import { releaseLabelKey } from './release-series.js';
 
 const FAVORITES_KEY = 'toolknit_favorites';
 const MAX_FAVORITES = 6;
@@ -7,6 +10,8 @@ const PAGE_SIZE = 12;
 // Keep the release attached to each card so new-feature discovery remains
 // browsable after the current release is no longer the newest one.
 const NEW_FEATURE_VERSIONS = new Map([
+  ['screen-recording', '3.5'],
+  ['logo-design', '3.5'],
   ['pdf-redact', '3.4'],
   ['table-scan', '3.4'],
   ['pdf-object-remove', '3.4'],
@@ -26,6 +31,7 @@ const NEW_FEATURE_VERSIONS = new Map([
   ['file-search', '3.3'],
   ['word-to-pdf', '3.3'],
   ['pdf-to-word', '3.2'],
+  ['pdf-to-excel', '3.5'],
   ['image-to-pdf', '3.2'],
   ['pdf-to-scan', '3.2'],
   ['quick-screenshot', '3.2'],
@@ -61,13 +67,13 @@ const categoryLabel = (category, translate) => {
 /** Owns searchable home-tool projection, card interactions, and favorites. */
 export function createHomeExplorerRuntime({
   root = globalThis.document,
-  storage = globalThis.localStorage,
+  storage = getLocalStorage(),
   translate = key => key,
   escapeHtml = value => String(value),
   createIcons = () => {},
   onLaunchTool = () => {},
   onOpenSupport = () => {},
-  onError = error => console.warn('Home explorer runtime:', error)
+  onError = error => reportFeatureFailure('home-explorer', 'preferences', error)
 } = {}) {
   const scope = createLifecycleScope({ onError });
   const bindEvent = (target, type, listener, options) => target?.addEventListener
@@ -228,8 +234,7 @@ export function createHomeExplorerRuntime({
       const versions = [...new Set(shown.map(item => NEW_FEATURE_VERSIONS.get(item.toolId)))];
       homeToolGrid.innerHTML = versions.map(version => {
         const group = shown.filter(item => NEW_FEATURE_VERSIONS.get(item.toolId) === version);
-        const newest = version === versions[0];
-        const subtitle = translate(newest ? 'home.newFeatureCurrentRelease' : 'home.newFeaturePreviousRelease');
+        const subtitle = translate(`home.${releaseLabelKey(version)}`);
         const count = translate(group.length === 1 ? 'home.newFeatureToolsCountOne' : 'home.newFeatureToolsCount', { count: group.length });
         return `<section class="tool-result-release-group" data-release-version="${escapeHtml(version)}" aria-labelledby="homeRelease${escapeHtml(version.replaceAll('.', ''))}"><header class="tool-result-release-heading"><h3 id="homeRelease${escapeHtml(version.replaceAll('.', ''))}">V${escapeHtml(version)}</h3><span class="tool-result-release-subtitle">${escapeHtml(subtitle)}</span><span class="tool-result-release-rule" aria-hidden="true"></span><span class="tool-result-release-count">${escapeHtml(count)}</span></header><div class="tool-result-release-grid">${group.map(cardMarkup).join('')}</div></section>`;
       }).join('');

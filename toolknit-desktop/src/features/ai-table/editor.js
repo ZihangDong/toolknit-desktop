@@ -1,3 +1,4 @@
+import { reportFeatureFailure } from '../../platform/feature-diagnostics.js';
 import { createLifecycleScope } from '../../app/tool-lifecycle.js';
 import {
   AI_TABLE_LIMITS,
@@ -386,7 +387,7 @@ export function createAiTableEditor({
         try {
           finish({ ok: await charts.render(canvas, chartDefinition, data, ownerRevision) });
         } catch (error) {
-          console.error('[AI Table] Chart render failed:', error);
+          reportFeatureFailure('ai-table', 'chart-render', error);
           finish({ ok: false, error });
         }
       });

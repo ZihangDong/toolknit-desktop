@@ -1,0 +1,21 @@
+﻿ToolKnit 图形界面启动指南 · WebView2
+
+ToolKnit 已安装。图形界面需要 Microsoft Edge WebView2 Runtime。
+
+1. 用一台能联网的电脑打开微软官方 WebView2 下载页。
+   https://developer.microsoft.com/microsoft-edge/webview2/#download-section
+2. 找到 Evergreen Standalone Installer（Evergreen 独立安装程序），按目标电脑的 Windows 系统类型下载 x64、ARM64 或 x86 版本。可在目标电脑的「设置 → 系统 → 关于 → 系统类型」查看。普通 Intel 或 AMD 64 位 Windows 选 x64。
+3. 如果目标电脑离线，把下载的独立安装程序复制过去，再手动运行。按提示完成安装，如有重启提示请重启。受管理的电脑可请管理员协助安装。
+4. 从开始菜单重新打开 ToolKnit。
+
+---
+
+Starting the ToolKnit desktop app · WebView2
+
+ToolKnit is installed. Its desktop interface requires Microsoft Edge WebView2 Runtime.
+
+1. Open Microsoft's official WebView2 download page on a computer with internet access.
+   https://developer.microsoft.com/microsoft-edge/webview2/#download-section
+2. Under Evergreen Standalone Installer, choose x64, ARM64 or x86 to match the target computer's Windows system type. Check Settings → System → About → System type on the target computer. Choose x64 for 64-bit Windows on an Intel or AMD PC.
+3. If the target computer is offline, copy the downloaded standalone installer to it and run the file there. Follow its prompts and restart if requested. On a managed computer, ask your IT administrator for help.
+4. Open ToolKnit again from the Start menu.

@@ -93,7 +93,7 @@ export function createPdfMergePreview({
     pageStrip: workspace.querySelector('#pdfMergePageStrip'),
     back: workspaceClose,
     actions,
-    tag: 'PDF MERGER · TOOL PAGE 3.4',
+    tag: 'PDF MERGER · TOOL PAGE 3.5',
     labels: {
       back: 'home.pdfMerge.backToHome',
       sourcePage: 'home.pdfMerge.sourcePage',
@@ -167,7 +167,7 @@ export function createPdfMergePreview({
         }
       }
     } catch (error) {
-      releaseResources();
+      if (isCurrent()) releaseResources();
       throw error;
     }
 

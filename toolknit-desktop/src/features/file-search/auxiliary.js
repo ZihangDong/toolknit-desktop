@@ -19,7 +19,7 @@ const tr = (key, vars) => t(`fileSearch.${key}`, vars);
 const icons = () => createIcons({ icons: { Search, ChevronDown, ChevronsLeft, X, ListFilter, ArrowDownUp, AppWindow, EyeOff, Power } });
 let disposed = false, generation = -1, expanded = false, composing = false, drag = null, suppressClick = false, morph;
 let barActive = false, draftDirty = false;
-let renderedLanguage = '';
+let renderedLanguage = '', updateRevision = 0;
 let motionTimer = null;
 const attribute = (node, name, value) => { if (node.getAttribute(name) !== value) node.setAttribute(name, value); };
 const styleValue = (node, name, value) => { if (node.style.getPropertyValue(name) !== value) node.style.setProperty(name, value); };
@@ -63,7 +63,7 @@ function error() {
   if (capsule) capsule.setAttribute('aria-label', tr('retry'));
 }
 async function call(action, payload) {
-  try { const next = await runtime.call(action, payload); if (!disposed && next) update(next); return next; }
+  try { const next = await runtime.call(action, payload); if (!disposed && next) await update(next); return next; }
   catch { if (!disposed) error(); return null; }
 }
 function settleMotion() {
@@ -79,15 +79,17 @@ function recoverMotion(owner, attempt = 0) {
     try {
       const state = await runtime.call('boot');
       if (disposed || generation !== owner || !morph) return;
-      update(state);
+      await update(state);
       if (morph && attempt < 2) recoverMotion(owner, attempt + 1);
     } catch { if (!disposed && generation === owner && attempt < 2) recoverMotion(owner, attempt + 1); }
   }, 450);
 }
-function update(state) {
+async function update(state) {
   if (disposed || !state || Number(state.generation) < generation) return;
+  const revision = ++updateRevision;
+  if (state.context?.lang && state.context.lang !== getLang()) await setLangWithoutFade(state.context.lang);
+  if (disposed || revision !== updateRevision) return;
   applyTheme(document.documentElement, state.context?.appearance || { mode: state.context?.theme });
-  if (state.context?.lang) setLangWithoutFade(state.context.lang);
   const reduced = state.context?.reducedMotion || matchMedia('(prefers-reduced-motion: reduce)').matches;
   if (document.documentElement.dataset.reducedMotion !== String(reduced)) document.documentElement.dataset.reducedMotion = String(reduced);
   const languageChanged = translate();
@@ -194,7 +196,7 @@ scope.event(window, 'keydown', e => {
 scope.event(window, 'pagehide', () => { disposed = true; publisher?.dispose(); settleMotion(); results?.dispose(); menu?.dispose(); scope.dispose(); });
 translate();
 void (async () => {
-  const unlisten = await runtime.listen(update);
+  const unlisten = await runtime.listen(state => void update(state).catch(error));
   if (disposed) { unlisten(); return; }
   scope.use(unlisten);
   const unlistenSettled = await runtime.onSettled(value => {
@@ -218,6 +220,6 @@ void (async () => {
   }
   const initial = await runtime.call('boot');
   if (disposed) return;
-  update(initial);
+  await update(initial);
   await call('ready');
 })().catch(error);

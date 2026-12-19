@@ -1,3 +1,4 @@
+import { createPdfFilePicker } from '../../shared/pdf-file-picker.js';
 import { matchesShortcut } from '../../app/shortcuts.js';
 import { tauriCorePromise, tauriEventPromise } from '../../platform/tauri-runtime.js';
 import {
@@ -657,6 +658,8 @@ export function initPdfEditorTool({
   }
 
   async function resetDocument() {
+    fileSession?.resetPickers();
+    imagePicker.reset();
     stopTileObserver(true);
     cancelMainRender();
     preview?.clearCache();
@@ -869,6 +872,7 @@ export function initPdfEditorTool({
     windowRef: window,
     fileInput,
     appendInput,
+    imagePickerPending: () => imagePicker.pending,
     pageStrip,
     t,
     isDisposed: () => disposed,
@@ -1114,7 +1118,8 @@ export function initPdfEditorTool({
 
   function selectComponent(component) {
     if (!component) return;
-    restoreFocus(canvasScroll);
+    // Enter may follow the selection click before the next animation frame.
+    restoreFocus(canvasScroll, { immediate: true });
     const alreadySelected = sameComponent(selectedComponent, component);
     selectedComponent = cloneState(component);
     if (!componentMode) {
@@ -1230,6 +1235,7 @@ export function initPdfEditorTool({
   }
 
   function chooseInsertImage() {
+    if (imagePicker.pending || fileSession?.choosingFile) return;
     return contentEditing?.chooseInsertImage();
   }
 
@@ -1400,11 +1406,21 @@ export function initPdfEditorTool({
     listenerOptions
   });
 
+  const imagePicker = createPdfFilePicker({
+    input: imageInput,
+    onFiles: ([file]) => { void prepareInsertImage(file); },
+    onCancel: cancelInsertMode,
+    onError: cancelInsertMode
+  });
+
   contentEditing = createPdfEditorContentEditing({
     documentRef: document,
     windowRef: window,
     getCanvasWrap: () => canvasWrap,
-    imageInput,
+    pickImage: () => {
+      const owner = sources;
+      return imagePicker.choose(() => !disposed && sources === owner && overlay.classList.contains('visible'));
+    },
     editTextBtn,
     selectComponentBtn,
     editModal,
@@ -1552,10 +1568,6 @@ export function initPdfEditorTool({
     return fileSession?.loadMainFile(file);
   }
 
-  function appendFile(file) {
-    return fileSession?.appendFile(file);
-  }
-
   function chooseMainFile() {
     return fileSession?.chooseMainFile();
   }
@@ -1695,9 +1707,6 @@ export function initPdfEditorTool({
     isTauri,
     overlay,
     dropZone,
-    fileInput,
-    appendInput,
-    imageInput,
     back,
     cta,
     appendBtn,
@@ -1791,9 +1800,6 @@ export function initPdfEditorTool({
     closeOverlay,
     closeSuccess,
     loadMainFile,
-    appendFile,
-    prepareInsertImage,
-    cancelInsertMode,
     showDropZone,
     hideDropZone,
     openOverlay,
@@ -1850,8 +1856,6 @@ export function initPdfEditorTool({
       pdfEditorEvents?.dispose();
       pdfEditorView?.dispose();
       processMask?.classList.remove('visible');
-      if (fileInput) fileInput.value = '';
-      if (appendInput) appendInput.value = '';
       stopFitPreviewObserver();
       zoom.dispose();
       panViewport.dispose();
@@ -1864,6 +1868,8 @@ export function initPdfEditorTool({
       preview?.dispose();
       stopTileObserver(true);
       void resetDocument().finally(() => documents.dispose());
+      fileSession?.dispose();
+      imagePicker.dispose();
     }
   };
 }

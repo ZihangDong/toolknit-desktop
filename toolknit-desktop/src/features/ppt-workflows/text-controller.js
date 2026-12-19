@@ -1,3 +1,4 @@
+import { reportFeatureFailure } from '../../platform/feature-diagnostics.js';
 import { createLifecycleScope } from '../../app/tool-lifecycle.js';
 import { applyTranslations, getLang } from '../../i18n.js';
 import { tauriCorePromise } from '../../platform/tauri-runtime.js';
@@ -14,7 +15,7 @@ import {
   planPptTextExport,
   sanitizePptTextBaseName
 } from '../../ppt-text-extract-core.js';
-import { createOperationGuard, bindPptChrome, choosePptxFile, dragHasExternalFiles, isPptxFile, joinPath, readPptxFile, registerNativePptxDrop, retainBrowserObjectUrl, setInteractiveLayer, uniqueOutputDirectory, waitForScope, writeUniqueFile } from './shared.js';
+import { createOperationGuard, bindPptChrome, createPptxFilePicker, dragHasExternalFiles, isPptxFile, joinPath, readPptxFile, registerNativePptxDrop, retainBrowserObjectUrl, setInteractiveLayer, uniqueOutputDirectory, waitForScope, writeUniqueFile } from './shared.js';
 
 function escapeHtml(value) {
   return String(value ?? '').replace(/[&<>"']/g, character => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[character]));
@@ -75,7 +76,7 @@ export function createPptTextController({
   const successPath = byId('pptTextSuccessPath');
   const successOpenFolder = byId('pptTextSuccessOpenFolder');
   const successOk = byId('pptTextSuccessOk');
-  const lifecycle = createLifecycleScope({ onError: error => console.error('[PPT Text] dispose error:', error) });
+  const lifecycle = createLifecycleScope({ onError: error => reportFeatureFailure('ppt-text-extract', 'dispose', error) });
   const guard = createOperationGuard(() => session);
   let session = null;
   let plasma = null;
@@ -224,7 +225,7 @@ export function createPptTextController({
   function open() {
     if (!overlay) return;
     session?.dispose();
-    session = createLifecycleScope({ onError: error => console.error('[PPT Text] session cleanup:', error) });
+    session = createLifecycleScope({ onError: error => reportFeatureFailure('ppt-text-extract', 'session-dispose', error) });
     resetState();
     overlay.classList.add('visible');
     overlay.setAttribute('aria-hidden', 'false');
@@ -236,7 +237,7 @@ export function createPptTextController({
       onVisibility: visible => { if (!busy) dropZone?.classList.toggle('visible', visible); },
       onUnsupported: () => notify(text('unsupportedFormat')),
       onDrop: handleFile
-    }).catch(error => console.error('[PPT Text] drag registration failed:', error));
+    }).catch(error => reportFeatureFailure('ppt-text-extract', 'drag-register', error));
   }
 
   function close() {
@@ -280,7 +281,7 @@ export function createPptTextController({
       notify(text('scanDone', { slides: manifest.slide_count, chars: manifest.text_characters }));
     } catch (error) {
       if (!guard.isCurrent(operation)) return;
-      console.error('[PPT Text] scan failed:', error);
+      reportFeatureFailure('ppt-text-extract', 'scan', error);
       setProgress(0, text('processing'), false);
       const message = String(error?.userMessage || error?.message || error);
       notify(message.includes('invalid_extension') ? text('unsupportedFormat') : message, { kind: 'error' });
@@ -376,7 +377,7 @@ export function createPptTextController({
       notify(text('exportDone', { count: result.outputs.length }));
     } catch (error) {
       if (!guard.isCurrent(operation)) return;
-      console.error('[PPT Text] export failed:', error);
+      reportFeatureFailure('ppt-text-extract', 'export', error);
       notify(String(error?.userMessage || error?.message || error), { kind: 'error' });
     } finally {
       if (!guard.isCurrent(operation)) return;
@@ -391,7 +392,16 @@ export function createPptTextController({
   lifecycle.event(overlay, 'dragleave', event => { if (event.target === overlay) dropZone?.classList.remove('visible'); });
   lifecycle.event(overlay, 'drop', event => { if (!dragHasExternalFiles(event)) return; event.preventDefault(); dropZone?.classList.remove('visible'); const dropped = Array.from(event.dataTransfer?.files || []).find(isPptxFile); if (dropped) void handleFile(dropped); else notify(text('unsupportedFormat')); });
   lifecycle.event(back, 'click', close);
-  lifecycle.event(cta, 'click', () => { if (!busy) void choosePptxFile({ isTauri, input, onSelected: handleFile, onError: error => notify(String(error?.message || error)) }); });
+  const selectFile = createPptxFilePicker({
+    isTauri,
+    input,
+    getSession: () => session,
+    isCurrent: isOpen,
+    canPick: () => !busy,
+    onSelected: handleFile,
+    onError: error => notify(String(error?.message || error))
+  });
+  lifecycle.event(cta, 'click', selectFile);
   lifecycle.event(input, 'change', event => { const selected = event.target.files?.[0]; if (selected) void handleFile(selected); });
   lifecycle.event(pageFilter, 'input', updateControls);
   lifecycle.event(pageFilter, 'blur', () => { if (manifest && !pageFilterValid()) notify(text('invalidPageFilter', { count: manifest.slide_count })); });

@@ -28,9 +28,6 @@ function element() {
 
 const overlay = element();
 const toolItem = element();
-const fileInput = element();
-const appendInput = element();
-const imageInput = element();
 const editModalInput = element();
 const cta = element();
 const newDocumentBtn = element();
@@ -52,9 +49,6 @@ const events = createPdfEditorEvents({
   documentRef: { querySelectorAll: () => [toolItem] },
   listenerOptions: {},
   overlay,
-  fileInput,
-  appendInput,
-  imageInput,
   editModalInput,
   cta,
   newDocumentBtn,
@@ -93,8 +87,6 @@ const events = createPdfEditorEvents({
   insertBlankPage: async () => calls.push('create-blank'),
   chooseAppendFile: () => calls.push('choose-append'),
   loadMainFile: file => calls.push(`load:${file?.name || 'none'}`),
-  appendFile: file => calls.push(`append:${file.name}`),
-  prepareInsertImage: file => calls.push(`image:${file?.name || 'none'}`),
   targetIds: () => ['page-1'],
   openOverlay: () => calls.push('open'),
   showDropZone: () => calls.push('drag-show'),
@@ -129,18 +121,9 @@ assert.equal(componentMode, true, 'Clicking selection again must keep it active'
 newDocumentBtn.trigger('click');
 assert.equal(calls.at(-1), 'create-blank');
 
-fileInput.files = [{ name: 'input.pdf' }];
-fileInput.trigger('change');
-appendInput.files = [{ name: 'append.pdf', size: 10, async arrayBuffer() { return new Uint8Array([1]).buffer; } }];
-appendInput.trigger('change');
-imageInput.files = [{ name: 'image.png' }];
-imageInput.trigger('change');
 overlay.classList.add('visible');
 overlay.trigger('dragover', { preventDefault() {} });
 overlay.trigger('dragleave', { relatedTarget: null });
-assert.ok(calls.includes('load:input.pdf'));
-assert.ok(calls.includes('append:append.pdf'));
-assert.ok(calls.includes('image:image.png'));
 assert.ok(calls.includes('drag-show'));
 assert.ok(calls.includes('drag-hide'));
 assert.equal(canvasScroll.listenerCount('wheel'), 1);

@@ -3,7 +3,7 @@ import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
 import { mkdtemp, readFile, readdir, rm, stat } from 'node:fs/promises';
 import path from 'node:path';
-import os from 'node:os';
+import { testTempDir } from './lib/test-workspace.mjs';
 import { createHash } from 'node:crypto';
 import { pathToFileURL } from 'node:url';
 
@@ -16,7 +16,7 @@ const models = await listTranscriptionModels();
 if (process.platform !== 'win32' || !models.some(model => model.installed && model.current)) {
   console.log('Native transcription skipped: requires Windows speech synthesis and an already selected local model. No models downloaded.');
 } else {
-  const root = await mkdtemp(path.join(os.tmpdir(), 'toolknit-speech-'));
+  const root = await mkdtemp(path.join(testTempDir(), 'toolknit-speech-'));
   const source = path.join(root, 'voice.wav'), output = path.join(root, '中文输出');
   try {
     const script = "Add-Type -AssemblyName System.Speech; $voice = New-Object System.Speech.Synthesis.SpeechSynthesizer; try { $voice.SetOutputToWaveFile($env:TOOLKNIT_QA_SPEECH_FILE); $voice.Speak('This is a local speech recognition test. The document has three pages. All files stay on this computer.'); } finally { $voice.Dispose() }";

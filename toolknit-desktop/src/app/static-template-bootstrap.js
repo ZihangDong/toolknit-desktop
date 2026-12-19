@@ -1,23 +1,13 @@
-import donationTemplate from './templates/donation.html?raw';
 import updateDialogTemplate from './templates/update-dialog.html?raw';
 import settingsTemplate from './templates/settings.html?raw';
-import helpTemplate from './templates/help.html?raw';
-import legalTemplate from './templates/legal.html?raw';
 import feedbackTemplate from './templates/feedback.html?raw';
 import aiKeyTemplate from './templates/ai-key.html?raw';
 import dependencyManagersTemplate from './templates/dependency-managers.html?raw';
 import globalDialogsTemplate from './templates/global-dialogs.html?raw';
-import customToolsTemplate from './templates/custom-tools.html?raw';
 import { mountTrustedTemplate } from './trusted-template-runtime.js';
 import { toolTopbarMarkup } from '../shared/tool-page-shell.js';
 
 const STATIC_TEMPLATE_SPECS = Object.freeze([
-  Object.freeze({ name: 'custom-tools', markup: customToolsTemplate, rootSelector: '#customToolsOverlay' }),
-  Object.freeze({
-    name: 'donation',
-    markup: donationTemplate,
-    rootSelector: '#donationOverlay'
-  }),
   Object.freeze({
     name: 'update-dialog',
     markup: updateDialogTemplate,
@@ -29,20 +19,6 @@ const STATIC_TEMPLATE_SPECS = Object.freeze([
     rootSelector: '#settingsOverlay'
   }),
   Object.freeze({
-    name: 'help',
-    markup: helpTemplate,
-    rootSelector: '#helpOverlay'
-  }),
-  Object.freeze({
-    name: 'legal',
-    markup: legalTemplate.replace('<!-- legal-topbar -->', toolTopbarMarkup({
-      tag: '<span id="legalTopTag">ToolKnit Program Declaration</span>',
-      title: '',
-      closeAttr: 'id="legalBackBtn" data-i18n-title="legal.back"'
-    })),
-    rootSelector: '#legalOverlay'
-  }),
-  Object.freeze({
     name: 'feedback',
     markup: feedbackTemplate,
     rootSelector: '#feedbackOverlay'
@@ -50,7 +26,7 @@ const STATIC_TEMPLATE_SPECS = Object.freeze([
   Object.freeze({
     name: 'ai-key',
     markup: aiKeyTemplate.replace('<!-- ai-key-topbar -->', toolTopbarMarkup({
-      tag: 'AI KEY SETTINGS · TOOL PAGE 3.4',
+      tag: 'AI KEY SETTINGS · TOOL PAGE 3.5',
       title: 'AI Platform Keys',
       closeAttr: 'id="apiKeyBack" data-i18n-title="apiKey.backToSettings"'
     })),

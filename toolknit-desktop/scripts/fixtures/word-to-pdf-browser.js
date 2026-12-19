@@ -148,7 +148,7 @@ document.getElementById('qa-run').onclick = async () => {
     assert(calls.at(-1).command === 'open_path' && calls.at(-1).args.path === paths[1] + '.pdf', 'show in folder passes selected file, not parent');
     assert(q('Success').classList.contains('visible'), 'show in folder keeps results available');
     for (const lang of ['en', 'zh']) {
-      setLangWithoutFade(lang); applyTranslations(); await delay(30);
+      await setLangWithoutFade(lang); applyTranslations(); await delay(30);
       assert(q('SuccessEditor').textContent.includes(lang === 'en' ? 'PDF Editor' : 'PDF 编辑器'), `result actions translated (${lang})`);
       assert(q('SuccessFonts').hidden, 'switching to a clean result clears font notices');
       q('ResultSelect').value = paths[0]; q('ResultSelect').dispatchEvent(new Event('change'));
@@ -203,7 +203,7 @@ document.getElementById('qa-run').onclick = async () => {
     assert(!q('Retry').hidden && q('Files').querySelectorAll('[data-word-result]').length === 0, 'changed archives fail without publishing stale inputs');
     q('Clear').click(); mode = 'success';
     for (const lang of ['en', 'zh']) {
-      setLangWithoutFade(lang); applyTranslations(); assert(q('Pick').textContent.includes('ZIP'), `ZIP picker translated (${lang})`);
+      await setLangWithoutFade(lang); applyTranslations(); assert(q('Pick').textContent.includes('ZIP'), `ZIP picker translated (${lang})`);
       assert(q('RefreshFields').closest('label').textContent.includes(t('home.wordPdf.refreshFields')), `field refresh label translated (${lang})`);
     }
     await pick([paths[0]]); q('RefreshFields').checked = true; q('Convert').click();
@@ -325,7 +325,7 @@ document.getElementById('qa-run').onclick = async () => {
     assert(q('History').hidden === false && document.getElementById('productivityOverlay').inert, 'Task Center recovery navigates to the real Word queue and releases modal ownership');
     restarted.clearFinished(); assert(historyStore.get('toolknit.tasks.v1') === '[]', 'clearing task history removes metadata without a filesystem delete call');
     productivity.dispose(); document.getElementById('productivityOverlay').remove(); q('Clear').click();
-    setLangWithoutFade(originalLanguage);
+    await setLangWithoutFade(originalLanguage);
     output.textContent = `PASS ${assertions.length}\n` + assertions.join('\n');
   } catch (error) { output.textContent = `FAIL ${error.stack}\n` + assertions.join('\n'); }
 };

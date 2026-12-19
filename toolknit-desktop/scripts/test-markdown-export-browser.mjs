@@ -1,15 +1,27 @@
 import assert from 'node:assert/strict';
 import { createRequire } from 'node:module';
 import path from 'node:path';
+import { mkdir, readFile } from 'node:fs/promises';
+const output = path.resolve(process.env.TOOLKNIT_TEST_OUTPUT || 'tmp/test-runs/markdown-export');
+await mkdir(output, {recursive:true});
 import { createServer } from 'vite';
 
 const require = createRequire(process.env.TOOLKNIT_TEST_MODULES
   ? path.join(process.env.TOOLKNIT_TEST_MODULES, 'package.json') : import.meta.url);
 const { chromium } = require('playwright');
 const server = await createServer({ configFile:false, logLevel:'error',
-  cacheDir:'tmp/markdown-export/vite-cache', server:{host:'127.0.0.1',port:0,hmr:false,watch:null},
+  cacheDir:path.join(output, 'vite-cache'), server:{host:'127.0.0.1',port:0,hmr:false,watch:null},
   optimizeDeps:{entries:['src/features/markdown-editor/tool.js']},
   plugins:[{name:'markdown-test-shell',configureServer(server) {
+    // Native JSON import attributes need raw JSON in this dev-only shell.
+    // Production Vite builds already bundle these locale modules correctly.
+    server.middlewares.use('/src/locales/', async (req,res,next)=> {
+      const name = (req.url || '').split('?')[0];
+      if (!['en.json','zh.json','/en.json','/zh.json'].includes(name)) return next();
+      res.setHeader('Content-Type','application/json');
+      res.end(await readFile(path.join('src/locales', name.replace(/^\//,'')), 'utf8'));
+    });
+
     server.middlewares.use('/md-test', (_req,res)=> {
       res.setHeader('Content-Type','text/html');
       res.end('<!doctype html><html data-theme="light"><head><link rel="stylesheet" href="/src/styles/index.css"><link rel="stylesheet" href="/src/tool-page-v2-final.css"><link rel="stylesheet" href="/src/tool-nav-unified.css"></head><body><div class="feature-tool-overlay markdown-editor-overlay" id="markdownEditorOverlay" aria-hidden="true"></div></body></html>');
@@ -18,7 +30,7 @@ const server = await createServer({ configFile:false, logLevel:'error',
 let browser;
 try {
   await server.listen();
-  browser = await chromium.launch({headless:true,channel:process.env.TOOLKNIT_TEST_CHANNEL||'msedge'});
+  browser = await chromium.launch({headless:true,...(process.env.TOOLKNIT_TEST_BROWSER ? {executablePath:process.env.TOOLKNIT_TEST_BROWSER} : {channel:process.platform === 'win32' ? 'msedge' : undefined})});
   const page = await browser.newPage({viewport:{width:1401,height:920}});
   const errors=[];
   page.on('pageerror',error=>errors.push(error.message));

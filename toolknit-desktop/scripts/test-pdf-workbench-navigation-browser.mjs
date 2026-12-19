@@ -1,21 +1,24 @@
 import assert from 'node:assert/strict';
 import { createRequire } from 'node:module';
-import { mkdir, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { preview } from 'vite';
 import { PDFDocument, StandardFonts } from 'pdf-lib';
 import { LAZY_TOOL_SPECS } from '../src/features/lazy-tools.js';
+import { APPEARANCE_STORAGE_KEY, createThemePalette, DEFAULT_THEME_CONFIG } from '../src/app/theme-palette.js';
 
 const baseline = process.argv.includes('--baseline');
 const require = createRequire(process.env.TOOLKNIT_TEST_MODULES
   ? path.join(process.env.TOOLKNIT_TEST_MODULES, 'package.json') : import.meta.url);
 const { chromium } = require('playwright');
-const output = path.resolve('tmp/pdf-workbench-navigation');
-await mkdir(output, { recursive: true });
+const runs = path.resolve('tmp/test-runs');
+await mkdir(runs, { recursive: true });
+const output = await mkdtemp(path.join(runs, 'pdf-workbench-navigation-'));
 const pdf = await PDFDocument.create(), font = await pdf.embedFont(StandardFonts.Helvetica);
 for (let index = 0; index < 3; index++) pdf.addPage([420, 595]).drawText(`Navigation / page ${index + 1}`, { x: 30, y: 520, font, size: 18 });
 const fixture = { name: 'navigation.pdf', mimeType: 'application/pdf', buffer: Buffer.from(await pdf.save()) };
-const server = await preview({ configFile: false, preview: { host: '127.0.0.1', port: 0, open: false } });
+const server = await preview({ configFile: false, build: { outDir: process.env.TOOLKNIT_TEST_DIST || 'dist' },
+  preview: { host: '127.0.0.1', port: 0, open: false } });
 const browser = await chromium.launch({ headless: true,
   ...(process.env.TOOLKNIT_TEST_BROWSER ? { executablePath: process.env.TOOLKNIT_TEST_BROWSER } : {}) });
 const report = { baseline, checks: [], failures: [], errors: [], warnings: [] };
@@ -25,10 +28,10 @@ try {
   const url = server.resolvedUrls.local[0];
   await context.route('**/*', route => new URL(route.request().url()).origin === new URL(url).origin
     ? route.continue() : route.fulfill({ body: '{}', contentType: 'application/json' }));
-  await context.addInitScript(() => {
-    localStorage.setItem('toolknit.theme.v3', 'light');
+  await context.addInitScript(({ key, appearance }) => {
+    localStorage.setItem(key, JSON.stringify(appearance));
     localStorage.setItem('toolknit-lang', 'zh');
-  });
+  }, { key: APPEARANCE_STORAGE_KEY, appearance: DEFAULT_THEME_CONFIG });
   page = await context.newPage();
   page.on('pageerror', error => report.errors.push(error.message));
   page.on('console', message => { if (['warning', 'error'].includes(message.type())) report.warnings.push(message.text()); });
@@ -36,9 +39,22 @@ try {
     const veil = document.querySelector('[data-tk-page-transition-veil]');
     return !veil || getComputedStyle(veil).visibility === 'hidden';
   });
+  const waitForAppearance = (mode, preset) => page.waitForFunction(({ mode, preset }) => {
+    const root = document.documentElement;
+    return root.dataset.theme === mode && root.dataset.palette === preset && !root.classList.contains('tk-theme-switching');
+  }, { mode, preset });
+  const backgroundFor = appearance => {
+    const hex = createThemePalette(appearance)['--tk-page-bg'];
+    return `rgb(${[1, 3, 5].map(index => Number.parseInt(hex.slice(index, index + 2), 16)).join(', ')})`;
+  };
   async function inspect(root, label, full = false) {
     for (const theme of ['light', 'dark']) {
-      await page.evaluate(value => { document.documentElement.dataset.theme = value; }, theme);
+      const preset = theme === 'dark' ? 'blue' : 'neutral';
+      // Keep the workspace visible while exercising the same settings handlers as the UI.
+      await page.locator(`[data-theme-choice="${theme}"]`).evaluate(button => button.click());
+      await page.locator(`[data-palette-choice="${preset}"]`).evaluate(button => button.click());
+      await waitForAppearance(theme, preset);
+      const expectedBackground = backgroundFor({ mode: theme, preset });
       for (const [width, height] of full ? [[1400, 887], [1100, 700], [900, 520], [720, 480]] : [[1400, 887]]) {
         await page.setViewportSize({ width, height });
         await page.mouse.move(2, height - 2);
@@ -64,7 +80,7 @@ try {
         const problems = [];
         if (!state.prepared) problems.push('shared chrome not initialized');
         if (state.help !== 1 || state.feedback !== 1 || state.windows !== 3) problems.push('missing or duplicate navigation actions');
-        if (state.background !== (theme === 'light' ? 'rgb(255, 255, 255)' : 'rgb(8, 8, 9)')) problems.push('wrong navigation surface');
+        if (state.background !== expectedBackground) problems.push(`wrong navigation surface (expected ${expectedBackground})`);
         if (!state.back || state.back.x < 20 || state.back.width !== 36 || state.back.height !== 36) problems.push('back button geometry');
         for (const button of state.buttons) {
           if (!button.prepared || !button.label || !button.icon?.width || button.region !== 'no-drag') problems.push(`unprepared action: ${button.name || button.label}`);
@@ -90,7 +106,8 @@ try {
     'pdf-split': { workspace: 'pdfSplitWorkspace', cta: 'pdfSplitCta', process: 'pdfSplitProcessBtn' },
     'pdf-merge': { workspace: 'pdfMergeWorkspace', cta: 'pdfMergeCta', process: 'pdfMergeProcessBtn', multiple: true },
     'pdf-rotate': { workspace: 'pdfRotateWorkspace', input: 'pdfRotateInput', process: 'pdfRotateProcessBtn' },
-    'pdf-to-image': { workspace: 'pdfToImageWorkspace', input: 'pdfToImageFileInput' }
+    'pdf-to-image': { workspace: 'pdfToImageWorkspace', input: 'pdfToImageFileInput' },
+    'pdf-to-word': { workspace: 'pdfWordSelector', input: 'pdfWordFileInput', process: 'pdfWordSelectPages' }
   };
   async function upload(spec) {
     if (spec.input) await page.locator(`#${spec.input}`).setInputFiles(fixture);
@@ -124,6 +141,14 @@ try {
             await workspace.locator('[data-tool-settings]').click();
             await page.locator('#settingsOverlay.visible').waitFor(); await settle();
             if (tool === 'pdf-split') {
+              await page.evaluate(() => {
+                document.querySelector('[data-theme-choice="light"]').click();
+                document.querySelector('[data-palette-choice="teal"]').click();
+              });
+              await waitForAppearance('light', 'teal');
+              assert.equal(await workspace.locator('header').evaluate(node => getComputedStyle(node).backgroundColor),
+                backgroundFor({ mode: 'light', preset: 'teal' }), 'rapid mode and palette changes both reach the suspended workspace');
+              report.checks.push('pdf-split: concurrent mode and palette while workspace is suspended');
               await page.locator('#localTranslationManage').click();
               await page.locator('#localTranslationOverlay.visible').waitFor();
               await page.keyboard.press('Escape');
@@ -162,8 +187,9 @@ try {
     await page.waitForFunction(id => !document.getElementById(id).classList.contains('visible'), LAZY_TOOL_SPECS[tool].overlayId);
   }
   assert.deepEqual(report.errors, []);
-  assert.ok(!report.warnings.some(text => /aria-hidden/.test(text)), report.warnings.join('\n'));
-  console.log(JSON.stringify({ checks: report.checks, failures: report.failures.map(({ label, theme, width, problems }) => ({ label, theme, width, problems })), errors: report.errors }, null, 2));
+  const navigationWarnings = report.warnings.filter(text => /blocked aria-hidden|icon name was not found/i.test(text));
+  assert.deepEqual([...new Set(navigationWarnings)], [], 'navigation must render registered icons and release focus before hiding a page');
+  console.log(JSON.stringify({ output, checks: report.checks, failures: report.failures.map(({ label, theme, width, problems }) => ({ label, theme, width, problems })), errors: report.errors }, null, 2));
   if (!baseline) assert.deepEqual(report.failures, [], 'PDF navigation must be prepared, aligned, complete and unclipped');
 } catch (failure) {
   if (page) await page.screenshot({ path: path.join(output, 'failure.png') }).catch(() => {});

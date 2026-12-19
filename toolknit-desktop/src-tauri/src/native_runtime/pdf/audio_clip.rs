@@ -8,7 +8,7 @@ mod audio_conversion_tests {
             .expect("clock must be after epoch")
             .as_nanos();
         let directory =
-            std::env::temp_dir().join(format!("toolknit-audio-convert-{}-{}", label, suffix));
+            crate::test_temp_dir().join(format!("toolknit-audio-convert-{}-{}", label, suffix));
         std::fs::create_dir_all(&directory).expect("create test directory");
         directory
     }
@@ -118,8 +118,9 @@ pub(crate) async fn trim_audio(
     output_dir: String,
     start_time: f64,
     end_time: f64,
+    task_id: Option<String>,
 ) -> Result<TrimResult, String> {
-    let _conversion_guard = begin_conversion()?;
+    let _conversion_guard = begin_task_conversion(task_id.as_deref())?;
     if !start_time.is_finite()
         || !end_time.is_finite()
         || start_time < 0.0
@@ -183,20 +184,17 @@ pub(crate) async fn trim_audio(
         cmd.creation_flags(0x08000000);
     }
 
-    let child = cmd.spawn().map_err(|_| "audio-clip:failed".to_string())?;
-    if let Some(id) = child.id() {
-        CURRENT_CHILD_ID.store(id, Ordering::SeqCst);
-    }
+    let child = cmd.kill_on_drop(true).spawn().map_err(|_| "audio-clip:failed".to_string())?;
+    let process = track_conversion_child(child.id());
     let output = match child.wait_with_output().await {
         Ok(output) => output,
         Err(_) => {
-            CURRENT_CHILD_ID.store(0, Ordering::SeqCst);
             let _ = std::fs::remove_file(&temporary_path);
             return Err("audio-clip:failed".to_string());
         }
     };
-    CURRENT_CHILD_ID.store(0, Ordering::SeqCst);
 
+    drop(process);
     if CANCEL_FLAG.load(Ordering::SeqCst) {
         let _ = std::fs::remove_file(&temporary_path);
         return Err("audio-clip:cancelled".to_string());
@@ -252,20 +250,17 @@ pub(crate) async fn trim_audio(
             cmd2.creation_flags(0x08000000);
         }
 
-        let child2 = cmd2.spawn().map_err(|_| "audio-clip:failed".to_string())?;
-        if let Some(id) = child2.id() {
-            CURRENT_CHILD_ID.store(id, Ordering::SeqCst);
-        }
+        let child2 = cmd2.kill_on_drop(true).spawn().map_err(|_| "audio-clip:failed".to_string())?;
+        let process = track_conversion_child(child2.id());
         let output2 = match child2.wait_with_output().await {
             Ok(output) => output,
             Err(_) => {
-                CURRENT_CHILD_ID.store(0, Ordering::SeqCst);
                 let _ = std::fs::remove_file(&mp3_temporary_path);
                 return Err("audio-clip:failed".to_string());
             }
         };
-        CURRENT_CHILD_ID.store(0, Ordering::SeqCst);
 
+        drop(process);
         if CANCEL_FLAG.load(Ordering::SeqCst) {
             let _ = std::fs::remove_file(&mp3_temporary_path);
             return Err("audio-clip:cancelled".to_string());

@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { mkdtemp, rm, stat } from 'node:fs/promises';
-import os from 'node:os';
+import { testTempDir } from './lib/test-workspace.mjs';
 import path from 'node:path';
 import { extractAudio } from '../cli/lib/audio-extract-runtime.mjs';
 import { ToolKnitError } from '../cli/lib/errors.mjs';
@@ -24,7 +24,7 @@ async function createFixture(command, filePath, withAudio) {
   assert.equal(result.code, 0, result.stderr);
 }
 
-const directory = await mkdtemp(path.join(os.tmpdir(), 'toolknit-audio-extract-'));
+const directory = await mkdtemp(path.join(testTempDir(), 'toolknit-audio-extract-'));
 try {
   const command = await resolveFfmpeg();
   const source = path.join(directory, 'two-tracks.mp4');

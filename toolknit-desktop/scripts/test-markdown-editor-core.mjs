@@ -4,6 +4,7 @@ import {
   applyMarkdownAction,
   buildStandaloneMarkdownHtml,
   createMarkdownRenderer,
+  markdownNeedsMath,
   extractMarkdownHeadings,
   rewriteMarkdownImages,
   sanitizeExportBaseName,
@@ -28,6 +29,14 @@ const renderedMath = createMarkdownRenderer().render('first $a+b$ and second $c+
 assert.match(renderedMath, /a\+b/);
 assert.match(renderedMath, /c\+d/);
 assert.match(renderedMath, /x\+y/);
+const optionalMath = createMarkdownRenderer('mathml');
+assert.equal(markdownNeedsMath(optionalMath.parse('`$code$` and \\$5\n\n```mermaid\nA[Text]\n```', {})), false);
+assert.equal(markdownNeedsMath(optionalMath.parse('$a+b$', {})), true);
+assert.equal(markdownNeedsMath(optionalMath.parse('$$a+b$$', {})), true);
+optionalMath.setMathRenderer((await import('katex')).default);
+assert.match(optionalMath.render('$a+b$'), /<math/);
+assert.doesNotMatch(optionalMath.render('$a+b$'), /katex-html/);
+
 assert.deepEqual(applyMarkdownAction('hello', 0, 5, 'bold'), { text: '**hello**', start: 2, end: 7 });
 assert.equal(rewriteMarkdownImages('![](blob:a)', [{ source: 'blob:a', fileName: 'image.png' }]), '![](assets/image.png)');
 assert.equal(sanitizeExportBaseName(' a<>b. '), 'a--b');

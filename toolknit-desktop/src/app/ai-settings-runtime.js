@@ -1,3 +1,5 @@
+import { getLocalStorage } from '../platform/safe-storage.js';
+import { reportFeatureFailure } from '../platform/feature-diagnostics.js';
 import { AiProviderError, listAiProviderModels, normalizeAiProviderUrl } from '../ai-provider-core.js';
 import { createLifecycleScope } from './tool-lifecycle.js';
 import { moveFocusOutOfHiddenRegion } from '../shared/tool-page-shell.js';
@@ -25,7 +27,7 @@ function validModelName(value) {
 /** Owns the AI provider form, protected key gate and provider configuration. */
 export function createAiSettingsRuntime({
   root = globalThis.document,
-  storage = globalThis.localStorage,
+  storage = getLocalStorage(),
   windowRef = globalThis.window,
   aiKeyStore,
   aiApiKeyReady = Promise.resolve(),
@@ -35,7 +37,7 @@ export function createAiSettingsRuntime({
   onCloseSettings = () => {},
   settingsOverlay = null,
   pageTransition = null,
-  onError = error => console.error('AI settings error:', error)
+  onError = error => reportFeatureFailure('ai-settings', 'preferences', error)
 } = {}) {
   const scope = createLifecycleScope({ onError });
   const bindEvent = (target, type, listener, options) => target?.addEventListener
@@ -69,6 +71,7 @@ export function createAiSettingsRuntime({
   const aiKeyRequiredGoSettings = byId('aiKeyRequiredGoSettings');
   let apiKeyPlatformValue = 'deepseek';
   let openRevision = 0;
+  let draftRevision = 0;
   let modelRequest = null;
   let modelContext = null;
   let modelIds = [];
@@ -183,6 +186,12 @@ export function createAiSettingsRuntime({
 
   const clearStatus = () => apiKeyStatus?.classList.remove('show', 'success', 'error', 'pending');
 
+  const beginFormWrite = () => {
+    const opening = openRevision;
+    const draft = ++draftRevision;
+    return () => !scope.disposed && opening === openRevision && draft === draftRevision;
+  };
+
   const resetModelDiscovery = () => {
     stopModelRequest();
     modelContext = null;
@@ -194,7 +203,6 @@ export function createAiSettingsRuntime({
     event?.stopPropagation?.();
     if (!apiKeyOverlay) return;
     const revision = ++openRevision;
-    const savedPlatform = read(AI_PLATFORM_KEY, 'deepseek');
     const activate = savedKey => {
       if (revision !== openRevision || scope.disposed) return false;
       // Keep both page layers behind the shared veil. The previous sequence
@@ -202,7 +210,7 @@ export function createAiSettingsRuntime({
       // that exposed the old page between two independent opacity changes.
       if (!settingsOverlay?.classList.contains('visible')) onOpenSettings();
       onCloseSettings();
-      setApiKeyPlatform(savedPlatform);
+      setApiKeyPlatform(read(AI_PLATFORM_KEY, 'deepseek'));
       if (apiKeyInput) apiKeyInput.value = savedKey;
       if (apiKeyCustomUrl) apiKeyCustomUrl.value = read(AI_CUSTOM_URL_KEY);
       setPrivateHttpPermission(read(AI_PRIVATE_HTTP_KEY) === 'true');
@@ -297,7 +305,10 @@ export function createAiSettingsRuntime({
   };
 
   bindEvent(apiKeyAddModel, 'click', () => {
-    if (addManualModel()) apiKeyManualToggle?.focus();
+    if (addManualModel()) {
+      draftRevision++;
+      apiKeyManualToggle?.focus();
+    }
   });
   bindEvent(apiKeyCustomModel, 'keydown', event => {
     if (event.key !== 'Enter' || event.isComposing) return;
@@ -305,11 +316,15 @@ export function createAiSettingsRuntime({
     apiKeyAddModel?.click();
   });
   bindEvent(apiKeyModelList, 'change', event => {
-    if (event.target.name === 'ai-default-model') selectedModel = event.target.value;
+    if (event.target.name !== 'ai-default-model') return;
+    draftRevision++;
+    selectedModel = event.target.value;
+    clearStatus();
   });
   bindEvent(apiKeyModelList, 'click', event => {
     const button = event.target.closest('button[data-remove-model]');
     if (!button) return;
+    draftRevision++;
     const removedIndex = modelIds.indexOf(button.dataset.removeModel);
     setModels(modelIds.filter(id => id !== button.dataset.removeModel), selectedModel);
     const nextButton = apiKeyModelList.children[Math.min(removedIndex, modelIds.length - 1)]
@@ -318,13 +333,23 @@ export function createAiSettingsRuntime({
     clearStatus();
   });
 
-  bindEvent(apiKeyInput, 'input', resetModelDiscovery);
-  bindEvent(apiKeyCustomUrl, 'input', resetModelDiscovery);
+  for (const field of [apiKeyInput, apiKeyCustomUrl]) {
+    bindEvent(field, 'input', () => {
+      draftRevision++;
+      resetModelDiscovery();
+    });
+  }
+  bindEvent(apiKeyCustomModel, 'input', () => {
+    draftRevision++;
+    clearStatus();
+  });
   bindEvent(apiKeyPrivateHttpSwitch, 'click', () => {
+    draftRevision++;
     setPrivateHttpPermission(apiKeyPrivateHttpSwitch.getAttribute('aria-checked') !== 'true');
     resetModelDiscovery();
   });
   bindEvent(apiKeyManualToggle, 'click', () => {
+    draftRevision++;
     stopModelRequest();
     setManualMode(!manualMode);
     clearStatus();
@@ -335,6 +360,7 @@ export function createAiSettingsRuntime({
     const draft = getProviderDraft();
     const url = validateDraft(draft);
     if (!url) return;
+    draftRevision++;
     const controller = new AbortController();
     modelRequest = controller;
     apiKeyFetchModels.disabled = true;
@@ -375,7 +401,8 @@ export function createAiSettingsRuntime({
     if (apiKeyDropdown && !apiKeyDropdown.contains(event.target)) apiKeyDropdown.classList.remove('open');
   });
   apiKeyDropdownMenu?.querySelectorAll('.api-key-dropdown-item').forEach(item => {
-      bindEvent(item, 'click', () => {
+    bindEvent(item, 'click', () => {
+      if (apiKeyPlatformValue !== item.dataset.value) draftRevision++;
       setApiKeyPlatform(item.dataset.value);
       apiKeyDropdown?.classList.remove('open');
     });
@@ -384,7 +411,6 @@ export function createAiSettingsRuntime({
   bindEvent(apiKeyBack, 'click', closeApiKeySettings);
   bindEvent(apiKeySave, 'click', async () => {
     if (writing || modelRequest) return;
-    const revision = openRevision;
     const draft = getProviderDraft();
     const url = validateDraft(draft);
     if (!url) return;
@@ -396,6 +422,7 @@ export function createAiSettingsRuntime({
     }
     const model = selectedModel;
     const savedModels = JSON.stringify(modelIds);
+    const isCurrentForm = beginFormWrite();
     writing = true;
     apiKeySave.disabled = true;
     try {
@@ -410,13 +437,13 @@ export function createAiSettingsRuntime({
       }
       write(AI_MODELS_KEY, savedModels);
       root?.dispatchEvent?.(new Event('toolknit:ai-key-change'));
-      if (revision === openRevision && !scope.disposed) {
+      if (isCurrentForm()) {
         setStatus(translate('apiKey.saved'), 'success');
-        scope.timeout(() => { if (revision === openRevision) closeApiKeySettings(); }, 800);
+        scope.timeout(() => { if (isCurrentForm()) closeApiKeySettings(); }, 800);
       }
     } catch (error) {
       onError(error);
-      setStatus(translate('apiKey.errStorage'), 'error');
+      if (isCurrentForm()) setStatus(translate('apiKey.errStorage'), 'error');
     } finally {
       writing = false;
       apiKeySave.disabled = false;
@@ -424,22 +451,24 @@ export function createAiSettingsRuntime({
   });
   bindEvent(apiKeyClear, 'click', async () => {
     if (writing) return;
-    const revision = openRevision;
+    const isCurrentForm = beginFormWrite();
     writing = true;
     resetModelDiscovery();
     apiKeyClear.disabled = true;
     try {
       await aiKeyStore?.remove?.();
-      if (apiKeyInput) apiKeyInput.value = '';
-      if (apiKeyCustomModel) apiKeyCustomModel.value = '';
       [AI_PLATFORM_KEY, AI_PLATFORM_MODEL_KEY, AI_MODELS_KEY, AI_CUSTOM_URL_KEY, AI_CUSTOM_MODEL_KEY, AI_PRIVATE_HTTP_KEY].forEach(remove);
-      setPrivateHttpPermission(false);
-      setStatus(translate('apiKey.cleared'), 'success');
       root?.dispatchEvent?.(new Event('toolknit:ai-key-change'));
-      scope.timeout(() => { if (revision === openRevision) closeApiKeySettings(); }, 800);
+      if (isCurrentForm()) {
+        if (apiKeyInput) apiKeyInput.value = '';
+        if (apiKeyCustomModel) apiKeyCustomModel.value = '';
+        setPrivateHttpPermission(false);
+        setStatus(translate('apiKey.cleared'), 'success');
+        scope.timeout(() => { if (isCurrentForm()) closeApiKeySettings(); }, 800);
+      }
     } catch (error) {
       onError(error);
-      setStatus(translate('apiKey.errStorage'), 'error');
+      if (isCurrentForm()) setStatus(translate('apiKey.errStorage'), 'error');
     } finally {
       writing = false;
       apiKeyClear.disabled = false;

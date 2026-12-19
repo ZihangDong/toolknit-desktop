@@ -3,7 +3,7 @@ const tr = (key) => `data-i18n="home.wordPdf.${key}"`;
 const button = (id, icon, key, extra = '') =>
   `<button id="wordPdf${id}" class="word-pdf-button" type="button" ${extra}><i data-lucide="${icon}"></i><span ${tr(key)}></span></button>`;
 export default `<div id="wordToPdfOverlay" class="word-pdf pdf-merge-overlay pdf-merge-v2 tool-page-v2-overlay" role="dialog" aria-modal="true" aria-labelledby="wordPdfTitle" aria-hidden="true" inert>
-${toolTopbarMarkup({ tag: 'WORD TO PDF · TOOL PAGE 3.4', closeAttr: 'data-word-pdf-close' })}
+${toolTopbarMarkup({ tag: 'WORD TO PDF · TOOL PAGE 3.5', closeAttr: 'data-word-pdf-close' })}
 <div class="pdf-merge-v2-body">
 <aside class="pdf-merge-v2-poster"><div class="pdf-merge-v2-poster-kicker">WORD TO PDF</div><h2 id="wordPdfTitle" class="pdf-merge-v2-title" ${tr('title')}></h2><p class="pdf-merge-v2-subtitle" ${tr('subtitle')}></p><div class="pdf-merge-v2-poster-note"><span>LOCAL ONLY</span><strong ${tr('privacy')}></strong></div><div class="pdf-merge-v2-steps">${['upload', 'convert', 'edit'].map((key, i) => `<div class="pdf-merge-v2-step${i === 0 ? ' is-active' : ''}"><span>0${i + 1}</span><div><strong ${tr(`steps.${key}`)}></strong><p ${tr(`steps.${key}Hint`)}></p></div></div>`).join('')}</div></aside>
 <main class="pdf-merge-v2-workspace"><section class="pdf-merge-v2-upload"><div class="pdf-merge-v2-upload-copy"><span class="pdf-merge-v2-upload-eyebrow">DROP OR SELECT</span><h1 class="word-pdf-work-title" ${tr('emptyTitle')}></h1><p ${tr('limits')}></p></div>${button('Pick', 'upload', 'add', 'data-primary')}</section>

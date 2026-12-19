@@ -1,3 +1,4 @@
+import { reportFeatureFailure } from '../../platform/feature-diagnostics.js';
 import { createLifecycleScope } from '../../app/tool-lifecycle.js';
 import {
   makeAiTableCsv,
@@ -383,7 +384,7 @@ export function createAiTableExporter({
       return await task(source, chartEntries, owner, id);
     } catch (error) {
       if (current(owner, id)) {
-        console.error(`[AI Table] ${format.toUpperCase()} export error:`, error);
+        reportFeatureFailure('ai-table', 'export', error);
         reportError(t(errorKeys[format]));
       }
       return false;
@@ -402,7 +403,7 @@ export function createAiTableExporter({
       const { invoke } = await tauriCorePromise;
       await invoke('open_path', { path: lastExportPath });
     } catch (error) {
-      console.error('[AI Table] Open folder error:', error);
+      reportFeatureFailure('ai-table', 'output-open', error);
     }
   });
   exportButtons.forEach(button => bind(button, 'click', () => {

@@ -1,0 +1,189 @@
+{
+ "version": 1,
+ "kind": "app",
+ "at": "2026-11-20T12:35:47.087Z",
+ "seed": 1816697611,
+ "input": {
+  "kind": "analytics",
+  "brief": "ToolKnit read-only disk usage explorer with one-level proportional treemap, folder breadcrumbs and descending logical size table",
+  "theme": null,
+  "screens": [
+   "analytics",
+   "list",
+   "detail"
+  ],
+  "keep": [
+   "palette",
+   "type"
+  ],
+  "style": null
+ },
+ "style": {
+  "id": "accent-ladder",
+  "name": "Accent ladder",
+  "theme": "light",
+  "basis": "3 screens: a newsletter home, a network analytics overview, a cap-table company home",
+  "suits": [
+   "creator",
+   "smb-admin",
+   "community",
+   "analytics"
+  ],
+  "idea": "One brand hue at full strength only on small marks, and its pale tints doing all the area work: the active nav row, a plan card, badges and progress tracks.",
+  "colourBudget": "3-10%, nearly all of it as pale tints of the one hue",
+  "tokens": {
+   "ground": "#f9fafb",
+   "surface": "#ffffff",
+   "raised": "#f3f4f6",
+   "border": "#e5e7eb",
+   "rule": "#f2f2f2",
+   "control": "#d1d5db",
+   "text": "#111827",
+   "muted": "#5f6672",
+   "accent": "#b8336a",
+   "accentSoft": "#fdf2f7",
+   "accentTrack": "#f8dbe8",
+   "accentInk": "#6b1d3e",
+   "positive": "#247b50",
+   "negative": "#c4242a",
+   "warning": "#92400e",
+   "chart": [
+    "#b8336a",
+    "#6b7280",
+    "#d4618f"
+   ],
+   "pills": {
+    "positive": [
+     "#dcfce7",
+     "#14532d"
+    ],
+    "negative": [
+     "#ffedea",
+     "#831c1e"
+    ],
+    "warning": [
+     "#fffbeb",
+     "#92400e"
+    ],
+    "neutral": [
+     "#f3f4f6",
+     "#374151"
+    ],
+    "accent": [
+     "#fdf2f7",
+     "#6b1d3e"
+    ]
+   },
+   "radius": {
+    "card": 8,
+    "control": 6
+   },
+   "font": {
+    "family": "DM Sans",
+    "second": null,
+    "fallback": "Inter, system-ui, sans-serif",
+    "sizes": {
+     "title": 32,
+     "section": 18,
+     "kpi": 24,
+     "body": 14,
+     "small": 12
+    },
+    "weights": [
+     400,
+     500,
+     600,
+     700
+    ],
+    "note": "700 for the page title only."
+   },
+   "density": "sparse",
+   "rowHeight": 45,
+   "sidebarWidth": 230,
+   "gap": 24,
+   "pad": 24,
+   "controlHeight": 32
+  },
+  "shell": "open-plane",
+  "shellAlternatives": [
+   "ruled-t-frame"
+  ],
+  "signature": "The full hue goes only on small marks: the one filled-button style, the data series and the active nav icon. Its 50-200 tints carry every area: the active nav row (tint fill with the dark ink of the hue), the plan or trial card, badges and progress tracks. The primary action may instead be near-black, as on the study's newsletter home.",
+  "identity": [
+   "The ladder built from the brand's own hue (its logo, the brief's object) in place of the dealt raspberry: the full hue on small marks, its pale tints on areas, never violet or indigo.",
+   "The product's objects in the lead block: the newsletter's latest issue as its cover, the shop's products as 40px thumbnails, the course's lessons with their own art.",
+   "A ground one level toward the hue's palest tint (#fbf7f8 for the raspberry) in place of #f9fafb, so the page and the tints read as one family."
+  ],
+  "avoid": [
+   "the full hue on large areas",
+   "a second accent family (four families on one screen was flagged in the study)",
+   "a gradient on the trial chip or upgrade button",
+   "a left accent bar on the active nav row on top of the tint (seen once in 23 screens)",
+   "violet or indigo"
+  ],
+  "notes": "All three studied screens of this kind used violet, purple or pink as the one hue. The move does not depend on the hue, so the house's violet and indigo ban holds and the library deals a raspberry instead."
+ },
+ "shell": {
+  "id": "open-plane",
+  "name": "Open plane",
+  "basis": "5 of 23 screens",
+  "suits": [
+   "finance",
+   "wallet",
+   "workspace",
+   "creator",
+   "analytics"
+  ],
+  "numbers": {
+   "sidebarWidth": "230-256 (230, 240, 256 in the study; 280 and 292 with a built-in icon rail)",
+   "separation": "none, or one 1px hairline; the sidebar sits on the page ground or within 1-2% of it",
+   "navPitch": 34,
+   "navRowHeight": 32,
+   "navIcon": "16px outline, about 1.5px stroke",
+   "navLabel": "14px, 400, grey or ink",
+   "activeItem": "neutral grey pill, radius 6-12, inset 8-12px from the sidebar edges (#e9e9e9-#ededed)",
+   "topBar": "none",
+   "canvas": "fluid with a 24-64px gutter, or a centred 1100px column"
+  },
+  "blueprint": "The labelled sidebar sits on the page ground with nothing or one hairline between it and the canvas; there is no top bar, and the page header and cards sit straight on the ground about 32-36px from the top. Workspace or account switcher at the top of the sidebar, primary nav on a 34px pitch, groups under 12-13px sentence-case grey labels with 22-56px of air above, utilities and the user row pushed to the bottom. Cards are white on the off-white ground (or the sidebar is white with a 1px border on a #f9fafb canvas). The canvas is fluid with one gutter value, or a centred column for personal homes.",
+  "phone": "The sidebar folds into a 48px top bar holding the screen's name, a menu button that opens a full-screen sheet with the nav and the switcher, and at most one action. Content takes the full width with 16px margins."
+ },
+ "screens": [
+  {
+   "name": "analytics",
+   "pattern": {
+    "id": "chart-pairs",
+    "name": "Per-period and running-total pairs",
+    "screen": "analytics",
+    "kinds": [
+     "community",
+     "smb-admin",
+     "analytics"
+    ],
+    "basis": "a network analytics overview",
+    "blueprint": "Title at 24-32px with one sentence under it saying what the filters do, then one filter row of 36-38px controls (one filled or near-black, the rest borderless or text, a reset link last) and 16-24px to the KPIs. KPI row: 3 equal cards in the content column (3 x 372 + 2 x 17 = 1152 in the study) or one divided container; a 16px label over the value with the change written as a phrase on the value's baseline ('+8 in the last 90 days'), grey when it is zero. Then one row per metric: the per-period column chart on the left and its cumulative line on the right, at equal width (2 x 568 + 16 = 1152) and with the same x ticks; square bars, a 2px straight line, integer ticks from zero, no legend because each chart has one series. One gap value horizontally and vertically.",
+    "phone": "Pairs stack, the cumulative chart directly under its per-period chart; KPI cards become a single column of label-value rows."
+   }
+  },
+  {
+   "name": "list",
+   "pattern": null
+  },
+  {
+   "name": "detail",
+   "pattern": {
+    "id": "object-detail-header-grid",
+    "name": "Object header and a six-column grid",
+    "screen": "detail",
+    "kinds": [
+     "community",
+     "commerce",
+     "analytics"
+    ],
+    "basis": "an event's analytics tab",
+    "blueprint": "The page header is the object itself: one card (88px, 14px padding) holding a 50x62 cover, the 18/600 name with 28px icon buttons beside it (open, copy, share), a 13px grey meta line (date, time, place) and outlined 36px actions on the right. Under it, underline tabs on a full-width 1px rule, then a 36px row with a segmented time range on the left and a refresh button on the right. The body is one 6-column grid with one gutter (14px) in both directions whose spans change by row while every edge lands on the same lines: 3 KPI tiles of 2 columns, the main chart in 4 columns beside a side chart in 2, two progress cards of 3, a full-width trend of 6. Give the widest card to the screen's question, and do not give 824px to one ring and one legend row (flagged).",
+    "phone": "The header card keeps cover, name and meta, with actions in a kebab; every grid item takes the full width in the same order."
+   }
+  }
+ ]
+}

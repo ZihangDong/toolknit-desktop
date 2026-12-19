@@ -232,11 +232,18 @@ pub(super) fn search_after(
     let pivot = if let Some(id) = after {
         let mut found = None;
         for chunk in entries.chunks(128) {
-            if cancelled() { return Err("file-search:cancelled".into()); }
-            if let Some(entry) = chunk.iter().find(|entry| entry.id == id) { found = Some(entry); break; }
+            if cancelled() {
+                return Err("file-search:cancelled".into());
+            }
+            if let Some(entry) = chunk.iter().find(|entry| entry.id == id) {
+                found = Some(entry);
+                break;
+            }
         }
         Some(found.ok_or("file-search:stale-query")?)
-    } else { None };
+    } else {
+        None
+    };
     search_with_metadata(entries, query, limit, pivot, None, cancelled)
 }
 
@@ -254,10 +261,18 @@ pub(super) fn search_with_metadata(
         return Err("file-search:query".into());
     }
     let query = query.clone().normalized()?;
-    if cancelled() { return Err("file-search:cancelled".into()); }
+    if cancelled() {
+        return Err("file-search:cancelled".into());
+    }
     if query.empty() && after.is_none() {
         if let Some(extensions) = known_extensions {
-            return Ok(Results { rows: Vec::new(), total: 0, extensions: extensions.keys().cloned().collect(), more: false, fingerprint: "0:0".into() });
+            return Ok(Results {
+                rows: Vec::new(),
+                total: 0,
+                extensions: extensions.keys().cloned().collect(),
+                more: false,
+                fingerprint: "0:0".into(),
+            });
         }
     }
     let mut extensions = BTreeSet::new();
@@ -284,7 +299,12 @@ pub(super) fn search_with_metadata(
     };
     let pivot = after
         .map(|entry| {
-            rank_of(entry).map(|rank| Hit { entry, rank, sort: query.sort })
+            rank_of(entry)
+                .map(|rank| Hit {
+                    entry,
+                    rank,
+                    sort: query.sort,
+                })
                 .ok_or("file-search:stale-query")
         })
         .transpose()?;
@@ -296,7 +316,9 @@ pub(super) fn search_with_metadata(
         if index % 128 == 0 && cancelled() {
             return Err("file-search:cancelled".into());
         }
-        if known_extensions.is_none() { extensions.insert(entry.extension.as_str()); }
+        if known_extensions.is_none() {
+            extensions.insert(entry.extension.as_str());
+        }
         if query.empty() || (matchers.is_empty() && query.extension.is_empty()) {
             continue;
         }
@@ -313,8 +335,19 @@ pub(super) fn search_with_metadata(
         // Order independent: unrelated catalog swap-removes must not invalidate
         // this result set. Include metadata and identity, not only its count.
         let mut hash = std::collections::hash_map::DefaultHasher::new();
-        (entry.id, &entry.name, &entry.parent, &entry.extension, entry.size, entry.modified, entry.verified).hash(&mut hash);
-        let value = hash.finish(); fingerprint_sum = fingerprint_sum.wrapping_add(value); fingerprint_xor ^= value.rotate_left(23);
+        (
+            entry.id,
+            &entry.name,
+            &entry.parent,
+            &entry.extension,
+            entry.size,
+            entry.modified,
+            entry.verified,
+        )
+            .hash(&mut hash);
+        let value = hash.finish();
+        fingerprint_sum = fingerprint_sum.wrapping_add(value);
+        fingerprint_xor ^= value.rotate_left(23);
         let hit = Hit {
             entry,
             rank,
@@ -344,7 +377,8 @@ pub(super) fn search_with_metadata(
         rows,
         total,
         fingerprint: format!("{fingerprint_sum:x}:{fingerprint_xor:x}"),
-        extensions: known_extensions.map(|values| values.keys().cloned().collect())
+        extensions: known_extensions
+            .map(|values| values.keys().cloned().collect())
             .unwrap_or_else(|| extensions.into_iter().map(str::to_owned).collect()),
     })
 }
@@ -354,14 +388,29 @@ mod tests {
     use super::*;
     #[test]
     fn fingerprints_ignore_unrelated_changes_but_detect_equal_count_replacements() {
-        let q=Query{text:"合同".into(),..Default::default()};
-        let mut entries=vec![entry(1,"合同1.pdf",Some(5)),entry(2,"合同2.pdf",Some(7)),entry(3,"other.txt",Some(1))];
-        let signature=|rows:&[Entry]|search(rows,&q,1,||false).unwrap().fingerprint;
-        let original=signature(&entries);entries.reverse();assert_eq!(signature(&entries),original);
-        entries[0].modified=Some(999);assert_eq!(signature(&entries),original);
-        entries[1].name="合同改名.pdf".into();assert_ne!(signature(&entries),original);
-        let renamed=signature(&entries);entries[1].verified=false;assert_ne!(signature(&entries),renamed);
-        let stale=signature(&entries);entries[1].id=9;assert_ne!(signature(&entries),stale);
+        let q = Query {
+            text: "合同".into(),
+            ..Default::default()
+        };
+        let mut entries = vec![
+            entry(1, "合同1.pdf", Some(5)),
+            entry(2, "合同2.pdf", Some(7)),
+            entry(3, "other.txt", Some(1)),
+        ];
+        let signature = |rows: &[Entry]| search(rows, &q, 1, || false).unwrap().fingerprint;
+        let original = signature(&entries);
+        entries.reverse();
+        assert_eq!(signature(&entries), original);
+        entries[0].modified = Some(999);
+        assert_eq!(signature(&entries), original);
+        entries[1].name = "合同改名.pdf".into();
+        assert_ne!(signature(&entries), original);
+        let renamed = signature(&entries);
+        entries[1].verified = false;
+        assert_ne!(signature(&entries), renamed);
+        let stale = signature(&entries);
+        entries[1].id = 9;
+        assert_ne!(signature(&entries), stale);
     }
     fn entry(id: u64, name: &str, size: Option<u64>) -> Entry {
         Entry {
@@ -524,24 +573,82 @@ mod tests {
         let mut catalog = super::super::index::Catalog::default();
         for id in 1..=173 {
             let extension = ["pdf", "docx", "", "PNG"][id as usize % 4];
-            let name = format!("{}{}{}", ["合同", "invoice", "notes"][id as usize % 3], id,
-                if extension.is_empty() { String::new() } else { format!(".{extension}") });
-            catalog.insert(entry(id, &name, if id % 5 == 0 { None } else { Some(id * 31) }));
+            let name = format!(
+                "{}{}{}",
+                ["合同", "invoice", "notes"][id as usize % 3],
+                id,
+                if extension.is_empty() {
+                    String::new()
+                } else {
+                    format!(".{extension}")
+                }
+            );
+            catalog.insert(entry(
+                id,
+                &name,
+                if id % 5 == 0 { None } else { Some(id * 31) },
+            ));
         }
-        for sort in [Sort::Relevance, Sort::NameAsc, Sort::NameDesc, Sort::Newest, Sort::Oldest, Sort::Largest, Sort::Smallest] {
-            for (text, extension) in [("",""),("合同",""),("hetong",""),("invoice",""),("","pdf"),("","__none__"),("none-matches","")] {
-                let query = Query { text:text.into(), extension:extension.into(), sort };
+        for sort in [
+            Sort::Relevance,
+            Sort::NameAsc,
+            Sort::NameDesc,
+            Sort::Newest,
+            Sort::Oldest,
+            Sort::Largest,
+            Sort::Smallest,
+        ] {
+            for (text, extension) in [
+                ("", ""),
+                ("合同", ""),
+                ("hetong", ""),
+                ("invoice", ""),
+                ("", "pdf"),
+                ("", "__none__"),
+                ("none-matches", ""),
+            ] {
+                let query = Query {
+                    text: text.into(),
+                    extension: extension.into(),
+                    sort,
+                };
                 let mut after = None;
                 loop {
-                    let expected = search_after(&catalog.entries, &query, 11, after, || false).unwrap();
-                    let pivot = after.and_then(|id| catalog.ids.get(&id).map(|at| &catalog.entries[*at]));
-                    let actual = search_with_metadata(&catalog.entries, &query, 11, pivot, Some(&catalog.extensions), || false).unwrap();
-                    assert_eq!(serde_json::to_value(&actual).unwrap(), serde_json::to_value(&expected).unwrap());
-                    if !actual.more { break; }
+                    let expected =
+                        search_after(&catalog.entries, &query, 11, after, || false).unwrap();
+                    let pivot =
+                        after.and_then(|id| catalog.ids.get(&id).map(|at| &catalog.entries[*at]));
+                    let actual = search_with_metadata(
+                        &catalog.entries,
+                        &query,
+                        11,
+                        pivot,
+                        Some(&catalog.extensions),
+                        || false,
+                    )
+                    .unwrap();
+                    assert_eq!(
+                        serde_json::to_value(&actual).unwrap(),
+                        serde_json::to_value(&expected).unwrap()
+                    );
+                    if !actual.more {
+                        break;
+                    }
                     after = actual.rows.last().unwrap().id.parse().ok();
                 }
             }
         }
-        assert_eq!(search_with_metadata(&catalog.entries, &Query::default(), 50, None, Some(&catalog.extensions), || true).unwrap_err(), "file-search:cancelled");
+        assert_eq!(
+            search_with_metadata(
+                &catalog.entries,
+                &Query::default(),
+                50,
+                None,
+                Some(&catalog.extensions),
+                || true
+            )
+            .unwrap_err(),
+            "file-search:cancelled"
+        );
     }
 }

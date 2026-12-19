@@ -527,7 +527,7 @@ mod tests {
     #[cfg(windows)]
     #[test]
     fn protected_backup_recovers_missing_and_corrupt_key_without_losing_records() {
-        let directory = std::env::temp_dir().join(format!(
+        let directory = crate::test_temp_dir().join(format!(
             "toolknit-key-recovery-{}-{}",
             std::process::id(),
             now_ms()
@@ -567,7 +567,7 @@ mod tests {
     #[cfg(windows)]
     #[test]
     fn legacy_missing_key_is_distinguished_and_database_is_preserved() {
-        let directory = std::env::temp_dir().join(format!(
+        let directory = crate::test_temp_dir().join(format!(
             "toolknit-key-legacy-{}-{}",
             std::process::id(),
             now_ms()
@@ -597,7 +597,7 @@ mod tests {
     #[cfg(windows)]
     #[test]
     fn foreign_valid_key_never_replaces_the_database_key() {
-        let directory = std::env::temp_dir().join(format!(
+        let directory = crate::test_temp_dir().join(format!(
             "toolknit-key-mismatch-{}-{}",
             std::process::id(),
             now_ms()
@@ -617,7 +617,7 @@ mod tests {
     #[cfg(windows)]
     #[test]
     fn restarting_unreadable_history_preserves_the_entire_database() {
-        let parent = std::env::temp_dir().join(format!(
+        let parent = crate::test_temp_dir().join(format!(
             "toolknit-key-preserve-{}-{}",
             std::process::id(),
             now_ms()
@@ -658,7 +658,7 @@ mod tests {
     #[cfg(target_os = "windows")]
     #[test]
     fn encrypted_history_reopens_with_current_user_key() {
-        let directory = std::env::temp_dir().join(format!(
+        let directory = crate::test_temp_dir().join(format!(
             "toolknit-clipboard-{}-{}",
             std::process::id(),
             now_ms()
@@ -694,7 +694,7 @@ mod tests {
     #[cfg(target_os = "windows")]
     #[test]
     fn monitoring_switch_persists_resume_across_reopens() {
-        let directory = std::env::temp_dir().join(format!(
+        let directory = crate::test_temp_dir().join(format!(
             "toolknit-clipboard-resume-{}-{}",
             std::process::id(),
             now_ms()

@@ -464,5 +464,7 @@ export function createWordPdfController({
     if (returnFocus?.isConnected && !returnFocus.closest('[inert], [aria-hidden="true"]')) returnFocus.focus({ preventScroll: true });
     returnFocus = null;
   }
-  return { open, close, restoreHistory, dispose() { close(); disposed = true; lifetime.dispose(); }, get busy() { return Boolean(operation || transferring || importing); } };
+  return { open, close, restoreHistory,
+    async openFiles(values) { if (disposed || !isTauri || operation || transferring || importing) return false; await add(values.map(file => file.path)); },
+    dispose() { close(); disposed = true; lifetime.dispose(); }, get busy() { return Boolean(operation || transferring || importing); } };
 }

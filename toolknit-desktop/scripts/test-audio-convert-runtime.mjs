@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
 import { mkdtemp, readdir, rm, stat, writeFile } from 'node:fs/promises';
-import os from 'node:os';
+import { testTempDir } from './lib/test-workspace.mjs';
 import path from 'node:path';
 import process from 'node:process';
 import { checkFfmpegAvailability, convertAudioBatch } from '../cli/lib/audio-runtime.mjs';
@@ -99,7 +99,7 @@ function createMcpClient() {
   };
 }
 
-const directory = await mkdtemp(path.join(os.tmpdir(), 'toolknit-audio-runtime-'));
+const directory = await mkdtemp(path.join(testTempDir(), 'toolknit-audio-runtime-'));
 let client;
 try {
   const ffmpeg = await checkFfmpegAvailability();

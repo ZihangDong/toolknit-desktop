@@ -9,7 +9,10 @@ use tauri::Manager;
 
 pub(crate) use folders::FolderState;
 pub(crate) use launcher::LauncherState;
-pub(crate) use launcher::{bootstrap as register_launcher_shortcut, unregister as unregister_launcher_shortcut};
+pub(crate) use launcher::{apply_scope as apply_launcher_shortcut_scope, open as open_launcher};
+pub(crate) use launcher::{
+    bootstrap as register_launcher_shortcut, unregister as unregister_launcher_shortcut,
+};
 pub(crate) fn bootstrap(app: &tauri::AppHandle) {
     launcher::bootstrap(app);
     folders::bootstrap(app);
@@ -30,17 +33,29 @@ fn string<'a>(value: &'a Value, key: &str) -> Result<&'a str, String> {
         .filter(|s| !s.is_empty() && !s.contains('\0'))
         .ok_or_else(|| format!("Invalid {key}"))
 }
+fn database_error(stage: &'static str, error: rusqlite::Error) -> String {
+    match &error {
+        rusqlite::Error::SqliteFailure(code, _) => {
+            log::warn!(target: "toolknit::workbench", "error_id=TK-FILE-001 stage={stage} reason=sqlite sqlite={:?} extended={}", code.code, code.extended_code)
+        }
+        _ => {
+            log::warn!(target: "toolknit::workbench", "error_id=TK-FILE-001 stage={stage} reason=database-protocol")
+        }
+    }
+    error.to_string()
+}
+
 fn db(folder: &Path) -> Result<rusqlite::Connection, String> {
-    let connection =
-        rusqlite::Connection::open(folder.join("workbench.sqlite")).map_err(|e| e.to_string())?;
+    let connection = rusqlite::Connection::open(folder.join("workbench.sqlite"))
+        .map_err(|error| database_error("workbench-open", error))?;
     connection
         .busy_timeout(std::time::Duration::from_secs(5))
-        .map_err(|e| e.to_string())?;
+        .map_err(|error| database_error("workbench-timeout-policy", error))?;
     connection.execute_batch("PRAGMA journal_mode=WAL;
       CREATE TABLE IF NOT EXISTS documents(path TEXT PRIMARY KEY, root TEXT NOT NULL, name TEXT NOT NULL, bytes INTEGER NOT NULL, modified INTEGER NOT NULL, text TEXT NOT NULL, truncated INTEGER NOT NULL);
       CREATE TABLE IF NOT EXISTS folder_seen(rule TEXT NOT NULL,path TEXT NOT NULL,stamp TEXT NOT NULL,state TEXT NOT NULL,PRIMARY KEY(rule,path));
       CREATE TABLE IF NOT EXISTS folder_history(id INTEGER PRIMARY KEY AUTOINCREMENT,rule TEXT NOT NULL,path TEXT NOT NULL,state TEXT NOT NULL,message TEXT NOT NULL,output TEXT NOT NULL,created INTEGER NOT NULL);")
-      .map_err(|e| e.to_string())?;
+      .map_err(|error| database_error("workbench-schema", error))?;
     Ok(connection)
 }
 

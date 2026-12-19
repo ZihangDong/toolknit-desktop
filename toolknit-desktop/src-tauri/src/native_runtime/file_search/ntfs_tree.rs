@@ -89,7 +89,12 @@ impl Tree {
             super::storage::cloud_directory(&PathBuf::from(OsString::from_wide(path)))
         })
     }
-    fn parent_path_with(&mut self, drive: u8, record: u32, mut cloud: impl FnMut(&[u16]) -> bool) -> Option<Vec<u16>> {
+    fn parent_path_with(
+        &mut self,
+        drive: u8,
+        record: u32,
+        mut cloud: impl FnMut(&[u16]) -> bool,
+    ) -> Option<Vec<u16>> {
         if !drive.is_ascii_uppercase() {
             return None;
         }
@@ -103,7 +108,10 @@ impl Tree {
         let mut visited = HashSet::new();
         let mut current = record;
         let prefix = loop {
-            if self.blocked.contains(&current) { self.blocked.insert(record); return None; }
+            if self.blocked.contains(&current) {
+                self.blocked.insert(record);
+                return None;
+            }
             if current == 5 {
                 break vec![drive as u16, 58, 92];
             }
@@ -152,17 +160,38 @@ mod tests {
     #[test]
     fn cloud_metadata_is_allowed_but_junctions_and_unknown_tags_stay_blocked() {
         let mut tree = Tree::default();
-        tree.folders.insert(20, Folder { reparse: true, ..folder(5, "cloud") });
+        tree.folders.insert(
+            20,
+            Folder {
+                reparse: true,
+                ..folder(5, "cloud")
+            },
+        );
         tree.folders.insert(21, folder(20, "documents"));
         let mut calls = 0;
-        let path = tree.parent_path_with(b'C', 21, |_| { calls += 1; true }).unwrap();
+        let path = tree
+            .parent_path_with(b'C', 21, |_| {
+                calls += 1;
+                true
+            })
+            .unwrap();
         assert_eq!(String::from_utf16(&path).unwrap(), r"C:\cloud\documents");
         assert_eq!(calls, 1);
-        assert!(tree.parent_path_with(b'C', 21, |_| panic!("cached metadata")).is_some());
-        tree.folders.insert(30, Folder { reparse: true, ..folder(5, "junction") });
+        assert!(tree
+            .parent_path_with(b'C', 21, |_| panic!("cached metadata"))
+            .is_some());
+        tree.folders.insert(
+            30,
+            Folder {
+                reparse: true,
+                ..folder(5, "junction")
+            },
+        );
         tree.folders.insert(31, folder(30, "child"));
         assert!(tree.parent_path_with(b'C', 31, |_| false).is_none());
-        assert!(tree.parent_path_with(b'C', 31, |_| panic!("cached rejection")).is_none());
+        assert!(tree
+            .parent_path_with(b'C', 31, |_| panic!("cached rejection"))
+            .is_none());
         assert!(super::super::storage::cloud_tag(0x410, 0x9000f01a));
         assert!(!super::super::storage::cloud_tag(0x410, 0xa0000003));
         assert!(!super::super::storage::cloud_tag(0x400, 0x9000001a));

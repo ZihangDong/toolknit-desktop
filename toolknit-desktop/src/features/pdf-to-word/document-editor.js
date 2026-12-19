@@ -93,8 +93,10 @@ export function createWordDocumentEditor({ isTauri = false, getOutputDir, displa
   scope.event(byId('Structure'), 'click', () => { const button = byId('Structure'); button.setAttribute('aria-pressed', String(button.getAttribute('aria-pressed') !== 'true')); editor.render(); });
   scope.event(byId('Reset'), 'click', async () => { const epoch = revision; if (await confirm('resetConfirm') && epoch === revision && session && !active) editor.reset(); });
   scope.event(byId('ConfirmCancel'), 'click', () => resolveConfirm(false)); scope.event(byId('ConfirmOk'), 'click', () => resolveConfirm(true));
-  scope.event(back, 'click', async () => { if (await close() !== false) await openLazyTool?.('pdf-to-word'); });
-    scope.event(document, 'keydown', event => { if (event.key === 'Escape' && session && !root.inert && !event.defaultPrevented) { event.preventDefault(); void close(); } });
+  scope.event(back, 'click', async () => {
+    if (session && !root.inert && await close() !== false) await openLazyTool?.('pdf-to-word');
+  });
+  scope.event(document, 'keydown', event => { if (event.key === 'Escape' && session && !root.inert && !event.defaultPrevented) { event.preventDefault(); void close(); } });
   function translate() { applyTranslations(root); applyTranslations(portals); root.setAttribute('aria-label', tr('documentEditor')); if (status) byId('Status').textContent = tr(status); renderResult(); }
   scope.use(onLangChange(translate)); scope.event(window, 'pagehide', () => { void close(true); });
   function release() {
@@ -102,6 +104,8 @@ export function createWordDocumentEditor({ isTauri = false, getOutputDir, displa
     if (active) { active.cancelled = true; active.nativeCancel?.(); active = null; }
     resolveConfirm(false); resultModal.close({ restore: false }); processModal.close({ restore: false });
     workbench.clear(); editor.clear(); old?.release(); savedResult = null; status = null;
+    byId('Export').disabled = false;
+    byId('Status').textContent = '';
     moveFocusOutOfHiddenRegion(root); root.classList.remove('visible'); setModalInteractivity(root, false);
   }
   async function close(force = false) {

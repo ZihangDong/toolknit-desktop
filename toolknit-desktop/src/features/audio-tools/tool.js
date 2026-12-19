@@ -1,4 +1,4 @@
-import { createIcons, icons } from 'lucide';
+import { createIcons, icons } from '../../shared/icons.js';
 import { applyTranslations } from '../../i18n.js';
 import { createBpmDetectController } from './bpm-controller.js';
 import { createAudioClipController } from './clip-controller.js';

@@ -31,8 +31,14 @@ export async function markdown_html(args, options) {
   const prepared = await prepareOutputFile(args.output_path, { extensions: ['.html'], inputPaths: [args.input_path], overwrite: args.overwrite, signal: options.signal });
   const text = await readTextInput({ input_path: args.input_path }, { ...options, maxBytes: 2 * 1024 * 1024 });
   const core = await loadCore('features/markdown-editor/core.js'), renderer = core.createMarkdownRenderer('mathml');
+  const env = {}, tokens = renderer.parse(text, env);
+  if (core.markdownNeedsMath(tokens)) {
+    throwIfAborted(options.signal);
+    renderer.setMathRenderer((await import('katex')).default);
+    throwIfAborted(options.signal);
+  }
   renderer.renderer.rules.image = (tokens, index) => `[Image: ${renderer.utils.escapeHtml(tokens[index].content)}]`;
-  const html = core.buildStandaloneMarkdownHtml({ title: args.title || path.basename(args.input_path), renderedHtml: renderer.render(text) });
+  const html = core.buildStandaloneMarkdownHtml({ title: args.title || path.basename(args.input_path), renderedHtml: renderer.renderer.render(tokens, renderer.options, env) });
   const output = await writeOutputFile(args.output_path, Buffer.from(html), { prepared, signal: options.signal });
   return { tool: 'markdown.html', output_path: output, outputs: [{ path: output, bytes: Buffer.byteLength(html) }], headings: core.extractMarkdownHeadings(text),
     warnings: ['External images are not embedded; Mermaid diagrams remain source code. Formulas use browser-native MathML.'] };

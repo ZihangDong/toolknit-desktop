@@ -28,12 +28,17 @@ use windows::{
 struct Service(SC_HANDLE);
 #[derive(serde::Serialize, serde::Deserialize)]
 #[serde(deny_unknown_fields)]
-struct HostRecord { revision: String, protocol: u32, hash: String }
+struct HostRecord {
+    revision: String,
+    protocol: u32,
+    hash: String,
+}
 impl HostRecord {
     fn compatible(&self) -> bool {
         self.revision == env!("TOOLKNIT_SEARCH_HOST_REVISION")
             && self.protocol == super::super::protocol::VERSION
-            && self.hash.len() == 64 && self.hash.bytes().all(|c| c.is_ascii_hexdigit())
+            && self.hash.len() == 64
+            && self.hash.bytes().all(|c| c.is_ascii_hexdigit())
     }
 }
 impl Drop for Service {
@@ -114,15 +119,36 @@ pub(super) fn current_for_source(sid: &str, source: &[u8]) -> bool {
         return false;
     }
     let installed = root.join(&name);
-    if installed.ancestors().any(|p| std::fs::symlink_metadata(p).is_ok_and(|m| super::super::storage::reparse(&m) || !m.is_dir())) { return false; }
+    if installed.ancestors().any(|p| {
+        std::fs::symlink_metadata(p)
+            .is_ok_and(|m| super::super::storage::reparse(&m) || !m.is_dir())
+    }) {
+        return false;
+    }
     let manifest = installed.join("host.json");
-    if !std::fs::symlink_metadata(&manifest).is_ok_and(|m| m.is_file() && m.len() < 16384 && !super::super::storage::reparse(&m)) { return false; }
-    let Ok(record) = std::fs::read(&manifest).ok().and_then(|bytes| serde_json::from_slice::<HostRecord>(&bytes).ok()).ok_or(()) else { return false; };
-    if !record.compatible() { return false; }
+    if !std::fs::symlink_metadata(&manifest)
+        .is_ok_and(|m| m.is_file() && m.len() < 16384 && !super::super::storage::reparse(&m))
+    {
+        return false;
+    }
+    let Ok(record) = std::fs::read(&manifest)
+        .ok()
+        .and_then(|bytes| serde_json::from_slice::<HostRecord>(&bytes).ok())
+        .ok_or(())
+    else {
+        return false;
+    };
+    if !record.compatible() {
+        return false;
+    }
     let hash = record.hash.to_ascii_lowercase();
     let host = installed.join(format!("search-host-{}.exe", &hash[..20]));
-    if !std::fs::symlink_metadata(&host).is_ok_and(|m| m.is_file() && !super::super::storage::reparse(&m))
-        || !digest(&host).is_ok_and(|actual| actual == hash) { return false; }
+    if !std::fs::symlink_metadata(&host)
+        .is_ok_and(|m| m.is_file() && !super::super::storage::reparse(&m))
+        || !digest(&host).is_ok_and(|actual| actual == hash)
+    {
+        return false;
+    }
     let expected = format!(
         "\"{}\" --file-search-service {sid}",
         root.join(name)
@@ -334,17 +360,31 @@ pub(super) fn install(sid: &str) -> Result<(), String> {
     std::fs::write(root.join("owner.sid"), sid).map_err(|_| "file-search:service-install")?;
     std::fs::write(root.join("owner.source"), source_identity()?)
         .map_err(|_| "file-search:service-install")?;
-    let record = HostRecord { revision: env!("TOOLKNIT_SEARCH_HOST_REVISION").into(), protocol: super::super::protocol::VERSION, hash };
-    let mut nonce = [0u8; 16]; getrandom::getrandom(&mut nonce).map_err(|_| "file-search:service-install")?;
+    let record = HostRecord {
+        revision: env!("TOOLKNIT_SEARCH_HOST_REVISION").into(),
+        protocol: super::super::protocol::VERSION,
+        hash,
+    };
+    let mut nonce = [0u8; 16];
+    getrandom::getrandom(&mut nonce).map_err(|_| "file-search:service-install")?;
     let temporary = root.join(format!("search-host-manifest-{}.tmp", hex::encode(nonce)));
     let written = (|| -> Result<(), String> {
         use std::io::Write;
-        let mut file = std::fs::OpenOptions::new().create_new(true).write(true).open(&temporary).map_err(|_| "file-search:service-install")?;
-        file.write_all(&serde_json::to_vec(&record).map_err(|_| "file-search:service-install")?).and_then(|_| file.sync_all()).map_err(|_| "file-search:service-install")?;
+        let mut file = std::fs::OpenOptions::new()
+            .create_new(true)
+            .write(true)
+            .open(&temporary)
+            .map_err(|_| "file-search:service-install")?;
+        file.write_all(&serde_json::to_vec(&record).map_err(|_| "file-search:service-install")?)
+            .and_then(|_| file.sync_all())
+            .map_err(|_| "file-search:service-install")?;
         drop(file);
-        std::fs::rename(&temporary, root.join("host.json")).map_err(|_| "file-search:service-install".to_owned())
+        std::fs::rename(&temporary, root.join("host.json"))
+            .map_err(|_| "file-search:service-install".to_owned())
     })();
-    if written.is_err() { let _ = std::fs::remove_file(&temporary); }
+    if written.is_err() {
+        let _ = std::fs::remove_file(&temporary);
+    }
     written?;
     Ok(())
 }
@@ -498,15 +538,24 @@ mod tests {
     use super::*;
     #[test]
     fn host_compatibility_requires_service_revision_protocol_and_integrity_shape() {
-        let mut record = HostRecord { revision: env!("TOOLKNIT_SEARCH_HOST_REVISION").into(), protocol: super::super::super::protocol::VERSION, hash: "a".repeat(64) };
+        let mut record = HostRecord {
+            revision: env!("TOOLKNIT_SEARCH_HOST_REVISION").into(),
+            protocol: super::super::super::protocol::VERSION,
+            hash: "a".repeat(64),
+        };
         assert!(record.compatible());
-        record.hash.push('a'); assert!(!record.compatible()); record.hash.pop();
-        record.protocol += 1; assert!(!record.compatible()); record.protocol -= 1;
-        record.revision = "another-service-build".into(); assert!(!record.compatible());
+        record.hash.push('a');
+        assert!(!record.compatible());
+        record.hash.pop();
+        record.protocol += 1;
+        assert!(!record.compatible());
+        record.protocol -= 1;
+        record.revision = "another-service-build".into();
+        assert!(!record.compatible());
     }
     #[test]
     fn cleanup_only_claims_the_exact_owning_installation() {
-        let root = std::env::temp_dir().join(format!(
+        let root = crate::test_temp_dir().join(format!(
             "toolknit-service-owner-test-{}",
             std::process::id()
         ));

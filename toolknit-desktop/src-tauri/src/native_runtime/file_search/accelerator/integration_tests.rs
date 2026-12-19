@@ -37,10 +37,21 @@ fn installed_service_scans_catches_up_and_stops() {
     let sid = identity::current_sid().unwrap();
     if let Some(exe) = std::env::var_os("TOOLKNIT_FILE_SEARCH_IO_TEST_EXE") {
         use std::os::windows::ffi::OsStrExt;
-        let source = std::path::PathBuf::from(exe).canonicalize().unwrap().as_os_str()
-            .encode_wide().flat_map(u16::to_le_bytes).collect::<Vec<_>>();
-        assert!(install::current_for_source(&sid, &source), "compatible protected service must be reusable");
-        assert!(!install::current_for_source(&sid, b"different installation"));
+        let source = std::path::PathBuf::from(exe)
+            .canonicalize()
+            .unwrap()
+            .as_os_str()
+            .encode_wide()
+            .flat_map(u16::to_le_bytes)
+            .collect::<Vec<_>>();
+        assert!(
+            install::current_for_source(&sid, &source),
+            "compatible protected service must be reusable"
+        );
+        assert!(!install::current_for_source(
+            &sid,
+            b"different installation"
+        ));
     }
     assert!(
         install::installed(&sid),

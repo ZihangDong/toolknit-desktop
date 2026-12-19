@@ -1,11 +1,11 @@
 import assert from 'node:assert/strict';
 import { access, mkdir, readdir, readFile, rm, stat, writeFile } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
+import { testTempDir } from './lib/test-workspace.mjs';
 import path from 'node:path';
 import { createCanvas, loadImage } from '@napi-rs/canvas';
 
 const DEBUG_ENDPOINT = process.env.TOOLKNIT_CDP_ENDPOINT || 'http://127.0.0.1:9223';
-const QA_ROOT = path.join(tmpdir(), 'toolknit-pdf-to-image-native-qa');
+const QA_ROOT = path.join(testTempDir(), 'toolknit-pdf-to-image-native-qa');
 const OUTPUT_ROOT = path.join(QA_ROOT, 'output-root');
 const OUTPUT_DIR = path.join(OUTPUT_ROOT, 'PDF_To_Image');
 const CANCEL_OUTPUT_DIR = path.join(QA_ROOT, 'cancel-output');

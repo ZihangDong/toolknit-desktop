@@ -220,8 +220,12 @@ impl Engine {
             .stdout(Stdio::null())
             .stderr(Stdio::null())
             .spawn()
-            .map_err(|_| "start")?;
-        let job = bind_job(&child).map_err(|_| {
+            .map_err(|error| {
+                log::warn!(target: "toolknit::taskbar", "error_id=TK-SYS-001 stage=taskbar-component-spawn reason=io io_kind={:?} os_code={:?}", error.kind(), error.raw_os_error());
+                "start"
+            })?;
+        let job = bind_job(&child).map_err(|error| {
+            log::warn!(target: "toolknit::taskbar", "error_id=TK-SYS-001 stage=taskbar-component-job reason=windows-api hresult=0x{:08X}", error.code().0 as u32);
             let _ = child.kill();
             let _ = child.wait();
             "start"
@@ -242,10 +246,18 @@ impl Engine {
                 return Err("conflict");
             }
             if engine.exited()? {
+                let exit = engine
+                    .child
+                    .try_wait()
+                    .ok()
+                    .flatten()
+                    .and_then(|status| status.code());
+                log::warn!(target: "toolknit::taskbar", "error_id=TK-SYS-001 stage=taskbar-component-window reason=process-exited-before-ready exit_code={exit:?}");
                 return Err("start");
             }
             sleep(Duration::from_millis(50));
         }
+        log::warn!(target: "toolknit::taskbar", "error_id=TK-SYS-001 stage=taskbar-component-window reason=timeout timeout_ms=5000");
         Err("start")
     }
 

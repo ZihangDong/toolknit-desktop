@@ -1,0 +1,1 @@
+export const MAX_TABLE_CELL_LENGTH = 32767;

@@ -1,0 +1,58 @@
+{
+  "TK-OFFICE-001": {
+    "advice": "office",
+    "codes": ["runtime-missing"]
+  },
+  "TK-OFFICE-002": {
+    "advice": "wordPython",
+    "codes": ["python-missing", "python-launch", "uno-unavailable"]
+  },
+  "TK-OFFICE-003": {
+    "advice": "wordRuntime",
+    "codes": ["runtime-start-failed", "runtime-response-invalid", "timeout"]
+  },
+  "TK-OFFICE-004": {
+    "advice": "wordOutput",
+    "codes": ["output-path", "output-dir-invalid", "output-dir-rejected", "output-dir-create", "output-dir-resolve", "output-write", "output-publish", "output-cleanup"]
+  },
+  "TK-OFFICE-005": {
+    "advice": "wordSource",
+    "codes": ["invalid-input", "invalid-extension", "input-read", "source-changed"]
+  },
+  "TK-OFFICE-006": {
+    "advice": "wordDocument",
+    "codes": ["invalid-document", "password-or-invalid-document"]
+  },
+  "TK-OFFICE-007": {
+    "advice": "wordContent",
+    "codes": ["active-content", "external-content"]
+  },
+  "TK-OFFICE-008": {
+    "advice": "wordTemporary",
+    "codes": ["temp-dir-create", "temp-input-write", "temp-script-write", "temp-manifest-write", "temp-watermark-write", "temp-pdf-read", "temp-pdf-write", "temp-status-write", "temp-profile-write"]
+  },
+  "TK-OFFICE-009": {
+    "advice": "wordPdf",
+    "codes": ["empty-output", "output-invalid", "render-failed"]
+  },
+  "TK-OFFICE-010": {
+    "advice": "wordFields",
+    "codes": ["field-update-failed", "field-update-limit", "field-update-unstable"]
+  },
+  "TK-OFFICE-011": {
+    "advice": "wordPdfOptions",
+    "codes": ["watermark-options", "watermark-pages", "watermark-image", "watermark-font", "watermark-engine", "watermark-failed", "encryption-options", "encryption-password", "encryption-password-too-short", "encryption-password-too-long", "encryption-password-unsupported", "encryption-password-mismatch", "encryption-permissions", "encryption-pages", "encryption-engine", "encryption-failed"]
+  },
+  "TK-OFFICE-012": {
+    "advice": "wordRequest",
+    "codes": ["invalid-options", "busy"]
+  },
+  "TK-OFFICE-013": {
+    "advice": "wordLimits",
+    "codes": ["invalid-file-count", "input-too-large", "output-too-large"]
+  },
+  "TK-OFFICE-014": {
+    "advice": "wordArchive",
+    "codes": ["invalid-archive", "archive-limit", "archive-empty", "archive-changed"]
+  }
+}

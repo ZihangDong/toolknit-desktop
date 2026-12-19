@@ -1,0 +1,1 @@
+export const PDF_TO_EXCEL_MAX_INPUT_BYTES = 50 * 1024 * 1024;

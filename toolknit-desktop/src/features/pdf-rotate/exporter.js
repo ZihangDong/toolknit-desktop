@@ -1,3 +1,4 @@
+import { reportFeatureFailure } from '../../platform/feature-diagnostics.js';
 import { writeUniqueBinaryFile } from '../../platform/binary-output.js';
 import { createLifecycleScope } from '../../app/tool-lifecycle.js';
 import { createPdfRotateExportJob } from './export-runtime.js';
@@ -27,13 +28,15 @@ export function createPdfRotateExporter({
   let session = null;
   let revision = 0;
   let activeId = 0;
+  let publishing = false;
+  const cancelButton = processMask?.querySelector('[data-rotate-cancel]');
   let saving = false;
   let lastSavedPath = '';
   let activeJob = null;
   const successModal = createModalSession({ root: successOverlay, background: workspace,
     initialFocus: successOk, onClose: () => successModal.close() });
   const processModal = createModalSession({ root: processMask, background: workspace,
-    initialFocus: processMask?.querySelector('[data-rotate-cancel]'), onClose: () => cancel() });
+    initialFocus: cancelButton, onClose: () => cancel(), canClose: () => !publishing });
 
   function revokeObjectUrl(url) {
     const timer = objectUrls.get(url);
@@ -65,6 +68,8 @@ export function createPdfRotateExporter({
       const { invoke } = await tauriCorePromise;
       const directory = await getOutputDir('PDF_Rotate');
       assertCurrent(owner, id);
+      publishing = true;
+      if (cancelButton) cancelButton.disabled = true;
       return writeUniqueBinaryFile(invoke, {
         directory,
         fileName,
@@ -100,7 +105,7 @@ export function createPdfRotateExporter({
 
   function report(error, owner, id) {
     if (!current(owner, id) || /cancelled/i.test(String(error?.message || error))) return;
-    console.error('[PDF Rotate] export error:', error);
+    reportFeatureFailure('pdf-rotate', 'export', error);
     showError(t('common.errorOccurred', { error: formatError(error) }));
   }
 
@@ -118,6 +123,8 @@ export function createPdfRotateExporter({
     } finally {
       const ownsUi = current(owner, id);
       if (id === activeId) {
+        publishing = false;
+        if (cancelButton) cancelButton.disabled = false;
         saving = false;
         activeId = 0;
       }
@@ -157,11 +164,12 @@ export function createPdfRotateExporter({
       const { invoke } = await tauriCorePromise;
       await invoke('open_path', { path: lastSavedPath });
     } catch (error) {
-      console.error('[PDF Rotate] Open folder error:', error);
+      reportFeatureFailure('pdf-rotate', 'output-open', error);
     }
   });
 
   function cancel() {
+    if (publishing) return false;
     revision += 1;
     activeJob?.cancel(); activeJob = null;
     activeId = 0; saving = false;
@@ -171,7 +179,7 @@ export function createPdfRotateExporter({
   }
 
   function close() {
-    cancel();
+    if (cancel() === false) return false;
     session?.dispose();
     session = null;
     successModal.close({ restore: false });
@@ -197,6 +205,7 @@ export function createPdfRotateExporter({
       lastSavedPath = '';
       if (!saving) preview.setSaving(false);
     },
+    get publishing() { return publishing; },
     get busy() { return saving; }
   };
 }

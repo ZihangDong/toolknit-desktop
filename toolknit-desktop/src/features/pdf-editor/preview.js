@@ -1,3 +1,4 @@
+import { reportFeatureFailure } from '../../platform/feature-diagnostics.js';
 import {
   isPdfEditorRenderCancellation,
   releasePdfEditorCanvas
@@ -236,7 +237,7 @@ export function createPdfEditorPreview({
           renderTextLayer(lines, cssViewport, scale, page.id);
         } catch (error) {
           if (!isCurrent()) return;
-          console.error('[PDF Editor] text layer failed:', error);
+          reportFeatureFailure('pdf-editor', 'preview-text-layer', error);
           textLinesCache.delete(page.id);
           setTextLinesCache(textLinesCache);
           renderTextLayer([], cssViewport, scale, page.id);
@@ -251,7 +252,7 @@ export function createPdfEditorPreview({
       if (getMainRenderTask() === renderTask) setMainRenderTask(null);
       if (!isPdfEditorRenderCancellation(error)
         && isCurrent()) {
-        console.error('[PDF Editor] preview render failed:', error);
+        reportFeatureFailure('pdf-editor', 'preview-render', error);
       }
     } finally {
       zoom.clearPreviewHint(zoomToken);

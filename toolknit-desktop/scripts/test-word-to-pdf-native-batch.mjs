@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
 import { mkdtemp, readFile, rm } from 'node:fs/promises';
-import os from 'node:os';
+import { testTempDir } from './lib/test-workspace.mjs';
 import path from 'node:path';
 import { getDocument } from 'pdfjs-dist/legacy/build/pdf.mjs';
 
@@ -12,7 +12,7 @@ assert.ok(
   Array.isArray(inputs) && inputs.length > 0 && inputs.length <= 20,
   'Set TOOLKNIT_WORD_QA_FILES to a JSON array of local DOC/DOCX paths.',
 );
-const output = await mkdtemp(path.join(os.tmpdir(), 'toolknit-word-batch-qa-'));
+const output = await mkdtemp(path.join(testTempDir(), 'toolknit-word-batch-qa-'));
 try {
   await run(
     'cargo',

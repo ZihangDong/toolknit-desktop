@@ -148,7 +148,7 @@ check(true, 'Predicted images in nested shared Forms remove only the selected in
 
 let pixelChecks = 0;
 if (process.platform === 'win32' && !process.env.TOOLKNIT_REMOVE_SKIP_NATIVE) {
-  const poppler = process.env.TOOLKNIT_PDFTOPPM || 'C:/Program Files/WindowsApps/OpenAI.CodexPrimaryRuntime.v26-1119-907-0_26.1119.907.0_x64__3k8sg7r9htsxt/dependencies/native/poppler/Library/bin/pdftoppm.exe';
+  const poppler = process.env.TOOLKNIT_PDFTOPPM || 'pdftoppm';
   const qpdf = path.resolve('src-tauri/resources/qpdf/qpdf.exe');
   const rendered = new Set();
   async function render(file) {

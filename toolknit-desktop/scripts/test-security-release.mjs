@@ -20,7 +20,7 @@ function check(condition, message) {
 const tauriConfig = JSON.parse(read('toolknit-desktop/src-tauri/tauri.conf.json'));
 const releaseWindows = tauriConfig.app?.windows || [];
 check(releaseWindows.length > 0, 'Tauri must define at least one release window');
-check(releaseWindows.every(window => window.devtools === false), 'DevTools must be disabled on every release window');
+check(releaseWindows.every(window => window.devtools === false), 'DevTools must start disabled on every release window');
 check(
   releaseWindows.every(window => !/remote-debugging|auto-open-devtools-for-tabs/i.test(window.additionalBrowserArgs || '')),
   'Release browser arguments must not enable remote debugging or DevTools'
@@ -57,16 +57,62 @@ check(
   'The frontend must not receive generic shell, filesystem, process, HTTP, or opener permissions'
 );
 
-for (const workflowPath of ['.github/workflows/ci.yml', '.github/workflows/release.yml', '.github/workflows/test-signing.yml']) {
+const nativeRuntime = 'toolknit-desktop/src-tauri/src/native_runtime';
+for (const [file, command] of [
+  ['app_update.rs', 'app_update_set_silent'],
+  ['runner.rs', 'app_set_close_to_tray']
+]) {
+  const mainWindowGuard = new RegExp(
+    String.raw`fn ${command}\(\s*window:\s*(?:tauri::)?WebviewWindow\b[^)]*\)[^{]*\{\s*if window\.label\(\) != "main" \{\s*return Err\(`
+  );
+  check(mainWindowGuard.test(read(`${nativeRuntime}/${file}`)), `${command} must reject auxiliary webviews before changing global settings`);
+}
+
+// A same-repository reusable workflow is loaded from the caller's commit.
+// Allow only this reviewed, fixed path; remote actions still require a SHA.
+const localWorkflowReferences = new Set(['./.github/workflows/browser-smoke.yml']);
+const isPinnedWorkflowReference = reference => localWorkflowReferences.has(reference)
+  || /^[A-Za-z0-9_.-]+\/[A-Za-z0-9_./-]+@[0-9a-f]{40}$/i.test(reference);
+for (const invalid of ['./.github/workflows/../browser-smoke.yml', './.github/workflows/browser-smoke.yml@main',
+  './.github/actions/custom', 'actions/checkout@v5', 'other/repo/.github/workflows/browser-smoke.yml@main']) {
+  check(!isPinnedWorkflowReference(invalid), `Unpinned or unreviewed workflow references must be rejected: ${invalid}`);
+}
+for (const workflowPath of ['.github/workflows/ci.yml', '.github/workflows/release.yml', '.github/workflows/test-signing.yml', '.github/workflows/browser-smoke.yml']) {
   const workflow = read(workflowPath);
   const actionLines = workflow.match(/^\s*-?\s*uses:\s*[^\s#]+/gm) || [];
   check(actionLines.length > 0, `${workflowPath} must use at least one action`);
   for (const line of actionLines) {
-    const reference = line.match(/@([^\s#]+)/)?.[1] || '';
-    check(/^[0-9a-f]{40}$/i.test(reference), `${workflowPath} action is not pinned to a full commit SHA: ${line.trim()}`);
+    const reference = line.match(/uses:\s*([^\s#]+)/)?.[1] || '';
+    check(isPinnedWorkflowReference(reference), `${workflowPath} action is not pinned to a full commit SHA or an approved local workflow: ${line.trim()}`);
+    if (localWorkflowReferences.has(reference)) {
+      check(/^  workflow_call:/m.test(read(reference.slice(2))), `${reference} must expose the reusable workflow entry point`);
+    }
   }
 }
-const releaseWorkflow = read('.github/workflows/release.yml');
+const ciWorkflow = read('.github/workflows/ci.yml').replaceAll('\r\n', '\n');
+const releaseWorkflow = read('.github/workflows/release.yml').replaceAll('\r\n', '\n');
+const browserWorkflow = read('.github/workflows/browser-smoke.yml');
+for (const [name, workflow] of [['CI', ciWorkflow], ['Release', releaseWorkflow]]) {
+  check(/\n  browser-smoke:\n(?:[^\n]*\n)*?    uses: \.\/\.github\/workflows\/browser-smoke\.yml/.test(workflow), `${name} must execute the browser workflow`);
+  check(workflow.includes('npm run qa:binary-input-budget'), `${name} must enforce real WebView binary memory budgets`);
+  check(workflow.includes('if: always()') && workflow.includes('native-memory-budget-*/**/*.log'), `${name} must upload native reports and failure logs even when validation fails`);
+}
+check(/build-windows:\s*\n\s+needs: browser-smoke/.test(releaseWorkflow), 'Release packaging and publication must depend on browser success');
+check(releaseWorkflow.indexOf('npm run qa:binary-input-budget') < releaseWorkflow.indexOf('name: Build Tauri'), 'Native memory validation must succeed before release packaging');
+check(browserWorkflow.includes('npm ci') && browserWorkflow.includes('npx --no-install playwright install chromium'), 'Browser gates must install locked dependencies and their matching browser');
+check(browserWorkflow.includes('run: npm run test:browser-smoke'), 'Browser workflow must run the complete smoke runner');
+check(browserWorkflow.includes('if: always()') && browserWorkflow.includes('toolknit-desktop/tmp/test-runs/ci-browser-smoke/**/*.json'), 'Browser reports must be uploaded even on failure');
+for (const excluded of ['/dist/**', '/fixtures/**', '/**/vite-cache/**']) {
+  check(browserWorkflow.includes(`!toolknit-desktop/tmp/test-runs/ci-browser-smoke${excluded}`), `Browser evidence must exclude generated dependencies: ${excluded}`);
+}
+check(releaseWorkflow.indexOf('name: Accept this release installer') > releaseWorkflow.indexOf('name: Build Tauri') && releaseWorkflow.indexOf('name: Accept this release installer') < releaseWorkflow.indexOf('name: Upload to Release'), 'The exact release package must pass native installer acceptance before upload');
+check(releaseWorkflow.includes("if: success() && steps.installer.outcome == 'success'") && releaseWorkflow.includes('${{ steps.installer.outputs.installer }}'), 'Publication must upload only the successfully accepted installer path');
+const smokeRunner = read('toolknit-desktop/scripts/run-browser-smoke.mjs');
+for (const script of ['test-startup-browser.mjs', 'test-enhancements-browser.mjs', 'test-productivity-browser.mjs', 'test-theme-browser.mjs', 'test-update-dialog-browser.mjs']) {
+  check(smokeRunner.includes(`scripts/${script}`), `The smoke runner must execute the critical browser path: ${script}`);
+}
+check(smokeRunner.includes('TOOLKNIT_TEST_DIST:dist') && smokeRunner.includes("'build','--outDir',dist"), 'Browser gates must test their fresh production build');
+check(smokeRunner.includes('if(report.failures.length)process.exitCode=1'), 'Any failed browser stage must fail the smoke runner');
 const testSigningWorkflow = read('.github/workflows/test-signing.yml');
 check(testSigningWorkflow.includes('signing-policy-slug: test-signing'), 'Test signing must use the test policy');
 check(!/release-signing|action-gh-release|contents:\s*write|pull_request_target/.test(testSigningWorkflow), 'Test signing must not publish releases, elevate repository access or sign untrusted PRs');
@@ -86,9 +132,8 @@ const installerTemplate = read('toolknit-desktop/src-tauri/windows/installer.nsi
 check(installerTemplate.includes('!include WinVer.nsh'), 'NSIS installer must load Windows version checks');
 check(installerTemplate.includes('${IfNot} ${AtLeastWin10}'), 'NSIS installer must reject unsupported pre-Windows 10 systems');
 check(installerTemplate.includes('${VersionCompare} "17134" "$0" $1'), 'NSIS installer must reject Windows 10 builds older than 1803');
-check(installerTemplate.includes("ExecWait '\"$6\" ${WEBVIEW2INSTALLERARGS} /install' $1"), 'WebView2 bootstrapper path must be quoted for profiles containing spaces');
-check(installerTemplate.includes('${OrIf} $1 = 3010'), 'WebView2 reboot-required success must not be reported as an installation failure');
-check(installerTemplate.includes('code $WebView2ExitCode') && installerTemplate.includes('$(webview2Recovery)'), 'WebView2 failures must expose the bootstrapper exit code and recovery options to users');
+check(!/WebView2(?!-Setup-Guide\.txt)|EdgeUpdate|NSISdl::|inetc::/i.test(installerTemplate), 'NSIS must install offline without detecting or installing WebView2');
+check(installerTemplate.includes('!define MUI_FINISHPAGE_RUN_NOTCHECKED'), 'Opening the app from installer completion must be opt-in');
 
 const trackedFiles = execFileSync('git', ['ls-files', '-z'], { cwd: repositoryRoot })
   .toString('utf8')
@@ -101,6 +146,11 @@ check(!trackedFiles.some(file => sensitiveFilePattern.test(file)), 'Sensitive co
 check(!sourceFiles.some(file => sensitiveFilePattern.test(file)), 'Sensitive configuration or key material must not enter the source inventory');
 
 const desktopPackage = JSON.parse(read('toolknit-desktop/package.json'));
+const desktopLock = JSON.parse(read('toolknit-desktop/package-lock.json'));
+check(/^\d+\.\d+\.\d+$/.test(desktopPackage.devDependencies?.playwright || ''), 'Browser gates must pin Playwright to an exact version');
+check(desktopLock.packages?.['']?.devDependencies?.playwright === desktopPackage.devDependencies.playwright
+  && desktopLock.packages?.['node_modules/playwright']?.version === desktopPackage.devDependencies.playwright,
+'The lockfile must install the pinned Playwright version');
 check(
   desktopPackage.scripts?.['test:security-release']?.startsWith('npm run stage:cli-resources &&'),
   'Security release tests must stage generated CLI runtime resources for clean checkouts'
@@ -254,7 +304,7 @@ check(!imageBatchControllerSource.includes('.innerHTML ='), 'Image batch runtime
 check(imageBatchControllerSource.includes('name.textContent ='), 'Image batch filenames must use safe text nodes');
 check(imageBatchControllerSource.includes('owner.use(unlisten)'), 'Image batch native drag listeners must be lifecycle-owned');
 check(imageBatchControllerSource.includes('isCurrentOperation(operation)'), 'Image batch results must reject stale operations');
-check(imageBatchControllerSource.includes("invoke('cancel_convert', { toolknitTaskTool:"), 'Image batch cancellation must retain the native command boundary and task ownership');
+check(imageBatchControllerSource.includes("invoke('cancel_convert', { taskId: operation.taskId }"), 'Image batch cancellation must retain the native command boundary and task ownership');
 check(!imageBatchControllerSource.includes("from '@tauri-apps/api/core'"), 'Image batch tools must use the platform Tauri core boundary');
 check(!imageBatchControllerSource.includes("from '@tauri-apps/api/event'"), 'Image batch tools must use the platform Tauri event boundary');
 check(imageBatchToolSource.includes('imageBatchPageTemplate(mode)'), 'Image batch tools must materialize only their trusted static templates');

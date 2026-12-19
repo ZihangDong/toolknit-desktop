@@ -27,16 +27,11 @@ their original licenses; MIT does not replace those terms. Contributors
 retain copyright in their own work.
 
 The official npm package bundles ExcelJS 4.4.0 and its locked dependency
-tree under their original licenses. For the UUID security correction,
-the bundled ExcelJS dependency metadata is patched from uuid ^8.3.0 to
-11.1.1; its source code and MIT license remain unchanged.
-For GHSA-g3hv-75wg-m249, glob 7.2.3 and readdir-glob 1.1.3 resolve
-minimatch 11.0.3; their bundled dependency metadata reflects that version.
-glob 7 also receives a compatibility correction to read minimatch 11
-Matcher.pattern metadata and call Matcher.test in its sync/callback paths.
-This patch
-does not change minimatch matching or its security limits. These upstream
-packages retain their original ISC/MIT license notices.
+tree under their original licenses. ExcelJS uses Archiver 8.0.0, unzipper
+0.12.5 and UUID 11.1.1, and readdir-glob 3.0.0 uses minimatch 11.0.10.
+The ExcelJS streaming writer uses Archiver's ZipArchive export and a
+PassThrough stream for worksheet data. The bundled metadata records
+the installed versions. The original license notices remain in place.
 
 File search includes selected WinShun matching components (Copyright 2026
 LingCore, MIT) and generated pinyin data (Copyright 2016 mozillazg, MIT),
@@ -64,6 +59,10 @@ ToolKnit's MIT license does not replace them.
 The new imageproc geometry dependency and its newly linked dependencies retain
 their original MIT, Apache-2.0, BSD and Zlib notices in
 LICENSES/Local-OCR-Dependencies.txt, included with the desktop application.
+
+Screen recording uses windows-capture 2.0.1 by NiiightmareXD under the MIT
+License. Notices for it and newly linked dependencies are distributed in
+LICENSES/Screen-Recording-Dependencies.txt.
 
 ToolKnit offers a patched LibreOffice runtime for Windows as an on-demand ZIP
 from 7Caiyun. LibreOffice and its third-party components retain

@@ -1,3 +1,4 @@
+import { reportFeatureFailure } from '../../platform/feature-diagnostics.js';
 import { createLifecycleScope } from '../../app/tool-lifecycle.js';
 import { readColorExtractorImageDimensions } from '../../color-extractor-core.js';
 import { tauriCorePromise } from '../../platform/tauri-runtime.js';
@@ -366,7 +367,7 @@ export function createIconGeneratorController({
     } catch (error) {
       if (!isCurrentSourceRequest(request)) return;
       activeSourceRequest = null;
-      console.error('Icon source validation failed:', error);
+      reportFeatureFailure('icon-generator', 'source-validate', error);
       const message = error instanceof IconGenerationError ? error.message : t('home.iconGen.invalidFormat');
       showError(t('home.iconGen.inputError', { error: message }));
     } finally {
@@ -392,7 +393,7 @@ export function createIconGeneratorController({
       if (!isOpenSession(owner) || typeof selected !== 'string') return;
       void selectSource({ name: fileNameFromPath(selected), path: selected, size: 0, type: mimeTypeFromName(selected) });
     } catch (error) {
-      if (isOpenSession(owner)) console.error('Icon gen file selection error:', error);
+      if (isOpenSession(owner)) reportFeatureFailure('icon-generator', 'file-open', error);
     }
   }
 
@@ -413,7 +414,7 @@ export function createIconGeneratorController({
       });
       owner.use(unlisten);
     } catch (error) {
-      if (isOpenSession(owner)) console.error('Cannot register icon generator drag and drop:', error);
+      if (isOpenSession(owner)) reportFeatureFailure('icon-generator', 'drag-register', error);
     }
   }
 
@@ -527,7 +528,7 @@ export function createIconGeneratorController({
       showSuccess(result.count);
     } catch (error) {
       if (!isCurrentOperation(operation) || error instanceof IconGenerationError && error.code === 'cancelled') return;
-      console.error('Icon generation error:', error);
+      reportFeatureFailure('icon-generator', 'generate', error);
       setProcessing(false);
       showError(t('home.iconGen.error'));
     } finally {

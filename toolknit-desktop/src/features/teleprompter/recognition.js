@@ -1,4 +1,5 @@
 import { tauriCorePromise } from '../../platform/tauri-runtime.js';
+import { reportFeatureFailure } from '../../platform/feature-diagnostics.js';
 import { createSystemSpeechTranscriptState, simplifyChineseText } from '../../teleprompter-core.js';
 import { createLiveAudioWindow, LIVE_AUDIO_TIMING } from './audio-window.js';
 import { createTeleprompterDiagnostics } from './diagnostics.js';
@@ -46,7 +47,7 @@ export function createTeleprompterRecognitionController({
   setStatus = () => {},
   applyTranscript = () => {},
   getPrompt = () => '',
-  logError = (...args) => console.error(...args),
+  logError = (stage, error) => reportFeatureFailure('teleprompter', stage, error),
   diagnostics = createTeleprompterDiagnostics({ windowRef })
 } = {}) {
   let systemRecognition = null;
@@ -256,7 +257,7 @@ export function createTeleprompterRecognitionController({
       diagnostics.event('recognition-error', { session: owner.generation, requestId, error: error?.name || 'Error' });
       const message = String(error?.message || error || '');
       if (isCurrent(owner) && !/stopped|cancelled|session-not-found/i.test(message)) {
-        logError('[Teleprompter] offline recognition failed:', error);
+        logError('offline-recognition', error);
         useScrollFallback();
         void stopOfflineRecognition(owner);
       }
@@ -350,7 +351,7 @@ export function createTeleprompterRecognitionController({
       await stopOfflineRecognition(owner);
       if (!current || activeGeneration !== generation) return false;
       diagnostics.event('start-error', { session: activeGeneration, error: error?.name || 'Error' });
-      logError('[Teleprompter] recognition start failed:', error);
+      logError('recognition-start', error);
       const message = String(error?.message || error || '');
       if (/model-not-installed/i.test(message)) {
         setRuntime('fallback');

@@ -1,0 +1,73 @@
+.logo-design-overlay {
+  position: fixed;
+  inset: 0;
+  z-index: 200;
+  display: none;
+  flex-direction: column;
+  color: var(--tk-ink);
+  background: var(--tk-page-bg);
+}
+.logo-design-overlay.visible { display: flex; }
+.logo-design-main {
+  width: 100%;
+  max-width: 1120px;
+  margin: 0 auto;
+  padding: 32px;
+  overflow: auto;
+}
+.logo-design-intro h1 { margin: 0 0 8px; font-size: 28px; font-weight: 650; letter-spacing: -.04em; }
+.logo-design-intro > span { color: var(--tk-muted); font-size: 14px; }
+.logo-design-workbench { display: grid; grid-template-columns: 280px minmax(0, 1fr); gap: 48px; margin-top: 30px; }
+.logo-design-controls { display: flex; flex-direction: column; gap: 20px; }
+.logo-design-controls label { display: grid; min-width: 0; gap: 8px; font-size: 13px; font-weight: 600; }
+.logo-design-controls input, .logo-design-controls select, .logo-design-export button {
+  min-width: 0;
+  height: 42px;
+  padding: 0 12px;
+  border: 1px solid var(--tk-border);
+  border-radius: 5px;
+  background: var(--tk-page-bg);
+  color: var(--tk-ink);
+  font: inherit;
+  font-weight: 400;
+}
+.logo-design-controls fieldset { margin: 0; padding: 0; border: 0; }
+.logo-design-controls legend { margin-bottom: 10px; font-size: 13px; font-weight: 600; }
+.logo-design-swatches { display: flex; align-items: center; gap: 10px; }
+.logo-design-swatches button {
+  width: 28px;
+  height: 28px;
+  border: 2px solid var(--tk-page-bg);
+  border-radius: 50%;
+  box-shadow: 0 0 0 1px var(--tk-border);
+  cursor: pointer;
+}
+.logo-design-swatches button[aria-pressed=true] { box-shadow: 0 0 0 2px var(--tk-ink); }
+.logo-design-swatches input { width: 34px; height: 34px; padding: 2px; cursor: pointer; }
+.logo-design-preview-area { min-width: 0; }
+.logo-design-preview-head { display: flex; justify-content: space-between; margin-bottom: 12px; color: var(--tk-muted); font-size: 12px; }
+.logo-design-paper {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  align-items: center;
+  min-height: 300px;
+  padding: 30px;
+  border: 1px solid var(--tk-border);
+  background-color: #fff;
+  background-image: repeating-conic-gradient(#f6f7f5 0 25%, transparent 0 50%);
+  background-size: 24px 24px;
+}
+.logo-design-paper svg { display: block; width: 100%; height: auto; box-shadow: 0 14px 42px #24352c15; }
+.logo-design-preview-area > p { color: var(--tk-muted); font-size: 13px; overflow-wrap: anywhere; margin-top: 12px; }
+.logo-design-export { display: flex; justify-content: flex-end; gap: 8px; margin-top: 22px; }
+.logo-design-export button { cursor: pointer; font-size: 14px; }
+.logo-design-export button:first-child { border-color: var(--tk-ink); background: var(--tk-ink); color: var(--tk-page-bg); }
+.logo-design-export button:disabled { opacity: .55; cursor: wait; }
+.logo-design-main :focus-visible { outline: 2px solid var(--tk-accent); outline-offset: 2px; }
+@media (max-width: 760px) {
+  .logo-design-main { padding: 24px 20px; }
+  .logo-design-workbench { grid-template-columns: minmax(0, 1fr); gap: 28px; }
+  .logo-design-controls { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; }
+  .logo-design-controls fieldset { grid-column: 1/-1; }
+  .logo-design-paper { min-height: 240px; padding: 18px; }
+}

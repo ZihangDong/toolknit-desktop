@@ -1,4 +1,4 @@
-import { createIcons, icons } from 'lucide';
+import { createIcons, icons } from '../../shared/icons.js';
 import { t } from '../../i18n.js';
 import { enhanceToolSelects } from '../../tool-custom-select.js';
 import { createImageCropController } from './controller.js';

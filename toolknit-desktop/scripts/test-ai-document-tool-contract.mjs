@@ -49,7 +49,8 @@ assert.match(requestRuntime, /new AiProviderError\(error\.code, error\.status,/)
 assert.match(requestRuntime, /error\.diagnostics/);
 assert.match(requestRuntime, /diagnostics: options\.diagnostics === true && \(isTauri \|\| Boolean\(import\.meta\.env\?\.DEV\)\)/);
 assert.match(tool, /diagnostics: true/);
-assert.match(tool, /\[AI Doc\] API diagnostics:/);
+assert.match(tool, /reportFeatureFailure\('ai-document', 'ai-request',/);
+assert.doesNotMatch(tool, /JSON\.stringify\(error\.diagnostics/);
 assert.doesNotMatch(tool, /console\.(?:log|error)\([^\n]*(?:apiKey|messages|content)/);
 assert.deepEqual(Array.from(tool.matchAll(/^\s*import\s+['"]([^'"]+\.css)['"]/gm), match => match[1]), [
   '../ai-workbench/ai-workbench-shared.css',

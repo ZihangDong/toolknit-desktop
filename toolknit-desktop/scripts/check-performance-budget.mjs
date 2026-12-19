@@ -1,0 +1,11 @@
+import { readFile, mkdir, writeFile } from 'node:fs/promises';
+import path from 'node:path';
+import { measureDist, checkDist, checkNative } from './lib/performance-budget.mjs';
+const budget=JSON.parse(await readFile(new URL('./fixtures/performance-budget.json',import.meta.url),'utf8'));
+const output=path.resolve(process.env.TOOLKNIT_TEST_OUTPUT||'tmp/test-runs/performance-budget');
+await mkdir(output,{recursive:true});
+const nativeAt=process.argv.indexOf('--native-report');
+const report=nativeAt>=0?JSON.parse(await readFile(process.argv[nativeAt+1],'utf8')):await measureDist(process.env.TOOLKNIT_TEST_DIST||'dist');
+const failures=nativeAt>=0?checkNative(report,budget):checkDist(report,budget);
+await writeFile(path.join(output,nativeAt>=0?'native-budget.json':'dist-budget.json'),JSON.stringify({budget,measured:report,failures},null,2));
+if(failures.length){console.error(failures.join('\n'));process.exitCode=1;}else console.log(`Performance budget passed (${nativeAt>=0?'native memory':'production static startup closure'}).`);

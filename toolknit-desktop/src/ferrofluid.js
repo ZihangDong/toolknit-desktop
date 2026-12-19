@@ -1,5 +1,6 @@
 import { Renderer, Program, Mesh, Triangle } from 'ogl';
 import { createBackgroundFrameLimiter } from './shared/animation-policy.js';
+import { reportFeatureFailure } from './platform/feature-diagnostics.js';
 
 const MAX_COLORS = 8;
 const BACKGROUND_DPR_MAX = 1.25;
@@ -328,7 +329,7 @@ export function initFerrofluid(containerEl, options = {}) {
     try {
       renderer.render({ scene: mesh });
     } catch (e) {
-      console.error(e);
+      reportFeatureFailure('background', 'ferrofluid-render', e);
     }
     startLoop();
   };

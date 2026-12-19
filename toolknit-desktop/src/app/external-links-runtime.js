@@ -1,3 +1,6 @@
+import projectStats from './project-stats.json' with { type: 'json' };
+import { getLocalStorage } from '../platform/safe-storage.js';
+import { reportFeatureFailure } from '../platform/feature-diagnostics.js';
 import { createLifecycleScope } from './tool-lifecycle.js';
 
 const HOME_LINKS = Object.freeze({
@@ -5,30 +8,30 @@ const HOME_LINKS = Object.freeze({
   github: 'https://github.com/ZihangDong/toolknit-desktop',
   ffmpegSource: 'https://github.com/ZihangDong/toolknit-ffmpeg-sources',
   feedback: 'https://github.com/ZihangDong/toolknit-desktop/issues',
-  niuniu: 'https://s2acf.fucksb.com/register?aff=28G79Z33FT63',
+  niuniu: 'https://cf.cowxapi.com/register?aff=28G79Z33FT63',
   malian: 'https://www.mlai.online/register?aff=5Q2VVMD7YJVB',
   doufu: 'https://doufuapi.com/register?aff=TWKCBH9RGLN3'
 });
 const GITHUB_REPOSITORY = 'ZihangDong/toolknit-desktop';
-const GITHUB_STATS_CACHE_KEY = 'toolknit_github_home_stats';
-const GITHUB_CONTRIBUTORS_URL = `https://raw.githubusercontent.com/${GITHUB_REPOSITORY}/main/toolknit-desktop/public/contributors.json`;
-const GITHUB_FIXED_ACTIVITY_POINTS = '0,62 248,62 280,8';
-const DEFAULT_GITHUB_STAR_COUNT = 435;
-const DEFAULT_DONATION_TOTAL = 83.88;
+const STARS_KEY = 'toolknit_github_stars_v2';
+const VIEWS_KEY = 'toolknit_content_views_minimum';
+const PROJECT_STATS_URL = `https://raw.githubusercontent.com/${GITHUB_REPOSITORY}/main/toolknit-desktop/src/app/project-stats.json`;
+const REFRESH_MS = 5 * 60_000;
 const GITHUB_REQUEST_TIMEOUT_MS = 8_000;
 const GITHUB_RESPONSE_MAX_BYTES = 512 * 1024;
 
 /** Owns validated external navigation and non-blocking homepage GitHub metrics. */
 export function createExternalLinksRuntime({
   root = globalThis.document,
-  storage = globalThis.localStorage,
+  storage = getLocalStorage(),
   windowRef = globalThis.window,
   isTauri = false,
+  getLang = () => 'zh',
   tauriCorePromise,
   readResponseTextLimited,
   translate = key => key,
   onOpenHelp = () => {},
-  onError = error => console.warn('External links runtime:', error)
+  onError = error => reportFeatureFailure('external-links', 'open', error)
 } = {}) {
   const scope = createLifecycleScope({ onError });
   const bindEvent = (target, type, listener, options) => target?.addEventListener
@@ -72,95 +75,93 @@ export function createExternalLinksRuntime({
 
   const fetchGithubJson = async (url, options = {}) => {
     const controller = new AbortController();
+    const release = scope.use(() => controller.abort());
     const timeoutId = windowRef?.setTimeout?.(() => controller.abort(), GITHUB_REQUEST_TIMEOUT_MS);
     try {
-      const response = await (windowRef?.fetch || fetch)(url, { ...options, signal: controller.signal });
+      const response = await windowRef.fetch(url, { ...options, cache: 'no-store', signal: controller.signal });
       if (!response.ok) throw new Error(`GitHub request failed: ${response.status}`);
       return JSON.parse(await readResponseTextLimited(response, GITHUB_RESPONSE_MAX_BYTES));
     } finally {
+      release();
       if (timeoutId !== undefined) windowRef?.clearTimeout?.(timeoutId);
     }
   };
-  const normalizeGithubStarCount = value => {
-    const count = Number(value);
-    return Number.isFinite(count) && count >= 0 ? Math.floor(count) : null;
-  };
-  const normalizeDonationTotal = data => {
-    const contributors = Array.isArray(data?.contributors) ? data.contributors : [];
-    const total = contributors.reduce((sum, contributor) => {
-      const amount = Number(contributor?.amount_cny);
-      return Number.isFinite(amount) && amount >= 0 && amount <= 100_000_000 ? sum + amount : sum;
-    }, 0);
-    return Math.round(total * 100) / 100;
-  };
-  const formatDonationTotal = value => {
-    const total = Number.isFinite(value) && value >= 0 ? value : DEFAULT_DONATION_TOTAL;
-    return total.toLocaleString('zh-CN', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
-  };
-  const getCachedGithubStats = () => {
+  const validCount = value => Number.isSafeInteger(value) && value >= 0;
+  function cached(key) {
     try {
-      const cached = JSON.parse(storage?.getItem(GITHUB_STATS_CACHE_KEY) || 'null');
-      if (!cached || typeof cached !== 'object' || !cached.data) return null;
-      return {
-        stars: normalizeGithubStarCount(cached.data.stars) ?? DEFAULT_GITHUB_STAR_COUNT,
-        donationTotal: Number.isFinite(Number(cached.data.donationTotal)) ? Math.max(0, Number(cached.data.donationTotal)) : DEFAULT_DONATION_TOTAL
-      };
+      const count = JSON.parse(storage?.getItem(key) ?? 'null');
+      return validCount(count) ? count : null;
     } catch { return null; }
-  };
-  const saveGithubStats = data => {
-    try { storage?.setItem(GITHUB_STATS_CACHE_KEY, JSON.stringify({ timestamp: Date.now(), data })); } catch { /* optional storage */ }
-  };
-  const renderGithubActivity = (data, { repoSynced = false, donationsSynced = false } = {}) => {
-    const starValue = data?.stars === null || data?.stars === undefined ? '--' : String(data.stars);
-    const starCount = root?.getElementById?.('githubStarCount');
-    const stars = root?.getElementById?.('githubStars');
-    const donationStars = root?.getElementById?.('donationGithubStars');
-    const starStat = stars?.closest?.('.github-stat');
-    const donationTotal = root?.getElementById?.('githubDonationTotal');
-    const chartLine = root?.getElementById?.('githubActivityLine');
-    if (starCount) starCount.textContent = starValue;
-    if (stars) stars.textContent = starValue;
-    if (donationStars) donationStars.textContent = starValue === '--' ? '400+' : `${starValue}+`;
-    starStat?.classList.toggle('is-synced', Boolean(repoSynced && Number.isFinite(Number(data?.stars))));
-    if (donationTotal) donationTotal.textContent = formatDonationTotal(Number(data?.donationTotal));
-    chartLine?.setAttribute('points', GITHUB_FIXED_ACTIVITY_POINTS);
-    const status = root?.getElementById?.('githubActivityStatus');
-    if (status) status.textContent = repoSynced && donationsSynced ? 'Star 与贡献名单已同步' : repoSynced ? 'Star 已同步，贡献名单使用本地数据' : '离线显示最近可用数据';
-  };
-  const loadDonationTotal = async () => {
-    const sources = [{ url: GITHUB_CONTRIBUTORS_URL, isLive: true }];
-    try {
-      const localBase = root?.baseURI || windowRef?.location?.href || 'http://localhost/';
-      sources.unshift({ url: new URL('contributors.json', localBase).href, isLive: false });
-    } catch (error) {
-      onError(error);
+  }
+  function save(key, count) {
+    try { storage?.setItem(key, String(count)); } catch { /* Optional cache. */ }
+  }
+
+  let stars = cached(STARS_KEY);
+  let synced = false;
+  let views = Math.max(projectStats.contentViewsMinimum, cached(VIEWS_KEY) ?? 0);
+  function render() {
+    for (const id of ['githubStars', 'donationGithubStars']) {
+      const node = root?.getElementById?.(id);
+      if (!node) continue;
+      node.textContent = stars === null ? '--' : String(stars);
+      node.title = !synced && stars !== null ? translate('home.supportPage.cachedStars') : '';
+      node.closest?.('.github-stat')?.classList.toggle('is-synced', synced);
     }
-    let lastError = null;
-    for (const source of sources) {
-      try { return { total: normalizeDonationTotal(await fetchGithubJson(source.url, { cache: 'no-store', headers: { Accept: 'application/json' } })), isLive: source.isLive }; }
-      catch (error) { lastError = error; }
+    const node = root?.getElementById?.('donationViews');
+    if (node) {
+      const format = new Intl.NumberFormat(getLang(), { notation: 'compact', maximumFractionDigits: 1, roundingMode: 'floor' });
+      node.textContent = format.format(views) + '+';
     }
-    throw lastError || new Error('Contributor list request failed');
-  };
-  const loadGithubActivity = async () => {
-    const cached = getCachedGithubStats();
-    renderGithubActivity(cached || { stars: DEFAULT_GITHUB_STAR_COUNT, donationTotal: DEFAULT_DONATION_TOTAL });
-    const [repoResult, donationResult] = await Promise.allSettled([
-      fetchGithubJson(`https://api.github.com/repos/${GITHUB_REPOSITORY}`, { headers: { Accept: 'application/vnd.github+json' } }),
-      loadDonationTotal()
-    ]);
-    const repoSynced = repoResult.status === 'fulfilled';
-    const donationsAvailable = donationResult.status === 'fulfilled';
-    const data = {
-      stars: repoSynced ? normalizeGithubStarCount(repoResult.value?.stargazers_count) : cached?.stars ?? DEFAULT_GITHUB_STAR_COUNT,
-      donationTotal: donationsAvailable ? donationResult.value.total : cached?.donationTotal ?? DEFAULT_DONATION_TOTAL
+  }
+
+  function refreshable(load) {
+    let pending;
+    let next = 0;
+    return (force) => {
+      if (pending || (!force && Date.now() < next)) return pending;
+      next = Date.now() + REFRESH_MS;
+      pending = load().finally(() => {
+        pending = null;
+        if (!scope.disposed) render();
+      });
+      return pending;
     };
-    if (!repoSynced) onError(repoResult.reason);
-    if (!donationsAvailable) onError(donationResult.reason);
-    saveGithubStats(data);
-    renderGithubActivity(data, { repoSynced, donationsSynced: donationsAvailable && donationResult.value.isLive });
-    return data;
-  };
+  }
+  const refreshStars = refreshable(async () => {
+    try {
+      const repo = await fetchGithubJson(`https://api.github.com/repos/${GITHUB_REPOSITORY}`, {
+        headers: { Accept: 'application/vnd.github+json' }
+      });
+      if (!validCount(repo?.stargazers_count)) throw new Error('Invalid GitHub star count');
+      stars = repo.stargazers_count;
+      synced = true;
+      save(STARS_KEY, stars);
+    } catch (error) {
+      synced = false;
+      if (!scope.disposed) onError(error);
+    }
+  });
+  // This is a published milestone, not a live counter across video platforms.
+  const refreshViews = refreshable(async () => {
+    try {
+      const stats = await fetchGithubJson(PROJECT_STATS_URL);
+      if (validCount(stats?.contentViewsMinimum) && stats.contentViewsMinimum > views) {
+        views = stats.contentViewsMinimum;
+        save(VIEWS_KEY, views);
+      }
+    } catch { /* Keep the latest published milestone offline. */ }
+  });
+  function loadGithubActivity(force = false) {
+    if (scope.disposed) return;
+    render();
+    return Promise.all([refreshStars(force), root?.getElementById?.('donationViews') && refreshViews(force)]);
+  }
+  const refreshVisible = () => { if (!root?.hidden) void loadGithubActivity(); };
+  bindEvent(root, 'visibilitychange', refreshVisible);
+  bindEvent(windowRef, 'online', () => void loadGithubActivity(true));
+  bindEvent(windowRef, 'pagehide', () => scope.dispose());
+  if (windowRef?.setInterval) scope.interval(refreshVisible, REFRESH_MS);
 
   return Object.freeze({ dispose: scope.dispose, loadGithubActivity, openExternalUrl });
 }

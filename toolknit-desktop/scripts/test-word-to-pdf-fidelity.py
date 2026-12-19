@@ -203,7 +203,9 @@ def main():
         if args.page_checks:
             return compare_page_checks(actual, args.source, args.page_checks, args.pages)
         return compare_source(actual, args.source, args.first_page_end, args.pages)
-    with tempfile.TemporaryDirectory(prefix="tk-word-fidelity-") as temporary:
+    from qa_workspace import test_temp_dir
+
+    with tempfile.TemporaryDirectory(dir=test_temp_dir(), prefix="tk-word-fidelity-") as temporary:
         work = Path(temporary)
         source = work / ("sample" + args.source.suffix)
         shutil.copyfile(args.source, source)

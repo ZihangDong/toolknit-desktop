@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: MIT
 // Copyright 2026 Zihang Dong.
 // Licensed under the MIT License; see LICENSE and NOTICE.
+import { appendBinarySessionChunk } from '../../platform/binary-output.js';
 import { LIMITS, wordError, outputName } from './core/input.js';
 import { snapshotPage, snapshotFonts, renderPage, collectPageAssets } from './adapters/pdfjs.js';
 import { createWordWorker } from './worker-client.js';
@@ -89,7 +90,7 @@ export async function publishWord({ bytes, name, isTauri, getOutputDir, operatio
     id = await invoke('begin_pdf_to_word_write', { directory, fileName: name, expectedBytes: bytes.length }); operation.check();
     operation.nativeCancel = () => { void invoke('discard_pdf_to_word_write', { sessionId: id }).catch(() => {}); };
     for (let offset = 0; offset < bytes.length; offset += LIMITS.chunkBytes) {
-      await invoke('append_pdf_to_word_chunk', { sessionId: id, offset, bytes: Array.from(bytes.subarray(offset, offset + LIMITS.chunkBytes)) }); operation.check();
+      await appendBinarySessionChunk(invoke, { command: 'append_pdf_to_word_chunk_binary', sessionId: id, offset, bytes: bytes.subarray(offset, offset + LIMITS.chunkBytes) }); operation.check();
     }
     operation.committing = true;
     const path = await invoke('finalize_pdf_to_word_write', { sessionId: id }); id = null; return path;

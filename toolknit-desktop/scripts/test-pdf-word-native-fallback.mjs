@@ -145,49 +145,56 @@ for (const metadata of [{ name: font, missingFile: false }, { name: font, missin
 }
 {
   const name = 'TKPdf' + 'd'.repeat(24);
-  GlobalFonts.registerFromPath('public/assets/fonts/Alibaba-PuHuiTi-Medium.ttf', name);
-  const image = createCanvas(500, 300), ctx = image.getContext('2d');
-  ctx.fillStyle = '#fff'; ctx.fillRect(0, 0, 500, 300); ctx.fillStyle = '#000';
-  ctx.font = `100px "${name}"`; ctx.fontKerning = 'none'; ctx.fillText('山', 100, 200);
-  const pixels = ctx.getImageData(0, 0, 500, 300).data;
-  let l = 500, t = 300, rr = 0, bb = 0;
-  for (let y = 0; y < 300; y++) for (let x = 0; x < 500; x++) if (pixels[(y * 500 + x) * 4] < 180) {
-    l = Math.min(l, x); t = Math.min(t, y); rr = Math.max(rr, x + 1); bb = Math.max(bb, y + 1);
+  const fixtureFont = GlobalFonts.registerFromPath('public/assets/fonts/Alibaba-PuHuiTi-Medium.ttf', name);
+  assert(fixtureFont);
+  const image = createCanvas(500, 300);
+  try {
+    const ctx = image.getContext('2d');
+    ctx.fillStyle = '#fff'; ctx.fillRect(0, 0, 500, 300); ctx.fillStyle = '#000';
+    ctx.font = `100px "${name}"`; ctx.fontKerning = 'none'; ctx.fillText('山', 100, 200);
+    const pixels = ctx.getImageData(0, 0, 500, 300).data;
+    let l = 500, t = 300, rr = 0, bb = 0;
+    for (let y = 0; y < 300; y++) for (let x = 0; x < 500; x++) if (pixels[(y * 500 + x) * 4] < 180) {
+      l = Math.min(l, x); t = Math.min(t, y); rr = Math.max(rr, x + 1); bb = Math.max(bb, y + 1);
+    }
+    const word = { text: '山', font: name, fontAssetId: 'font:' + name, size: 100 / 3,
+      baseline: 200 / 3 + .5, baselineX: 100 / 3 + .5, advanceWidth: (rr - l) / 3, preciseInk: true,
+      rect: { x: l / 3 + .5, y: t / 3 + .5, width: (rr - l) / 3, height: (bb - t) / 3 } };
+    const scene = { number: 1, width: 500 / 3, height: 100, items: [{ id: 'native', type: 'text', text: '山',
+      ...word, words: [word], sourceIds: ['native'], sourceFont: name, sourceSize: word.size, nativeCalibrated: true }],
+      sources: [{ id: 'native', text: '山', rect: word.rect, disposition: 'editable' }], rules: [], risks: [], characters: 1 };
+    const ledger = structuredClone(scene.sources), frozenPixels = pixels.slice(); let released = 0;
+    const table = structuredClone(scene);
+    table.items = [{ type: 'table', cells: [{ blocks: table.items }] }];
+    const frozenTable = structuredClone(table);
+    refineNativeDisplayInk(table, pixels, 500, 300, createCanvas);
+    assert.deepEqual(table, frozenTable, 'ordinary native cells retain their existing complete-cell fitter');
+    const create = (w, h) => new Proxy(createCanvas(w, h), {
+      get(target, key) { const value = Reflect.get(target, key, target); return typeof value === 'function' ? value.bind(target) : value; },
+      set(target, key, value) { if ((key === 'width' || key === 'height') && value === 0) released++; return Reflect.set(target, key, value, target); },
+    });
+    const errors = async () => {
+      const target = createCanvas(500, 300);
+      try {
+        await renderResultPage(inferDocument([scene], { preserveGeometry: true }).pages[0], target, new Map());
+        const actual = target.getContext('2d').getImageData(0, 0, 500, 300).data;
+        let differences = 0;
+        for (let i = 0; i < actual.length; i += 4) if ((actual[i] < 180) !== (pixels[i] < 180)) differences++;
+        return differences;
+      } finally { target.width = target.height = 0; }
+    };
+    const before = await errors();
+    assert(GlobalFonts.has(name), 'the native display fixture font remains registered during async rendering');
+    refineNativeDisplayInk(scene, pixels, 500, 300, create);
+    assert(word.rect.x < l / 3 + .5 || word.rect.y < t / 3 + .5, 'a misplaced native glyph receives a source-pixel improvement');
+    assert.equal(word.text, '山'); assert.deepEqual(scene.sources, ledger); assert.deepEqual(pixels, frozenPixels);
+    assert(await errors() < before, 'the actual editor painter moves closer to independently drawn source pixels');
+    assert.equal(released, 2);
+    assert.throws(() => refineNativeDisplayInk(scene, pixels, 500, 300, create, () => { throw Error('cancelled'); }), /cancelled/);
+    assert.equal(released, 4, 'cancellation also releases the owned canvas');
+  } finally {
+    image.width = image.height = 0;
+    GlobalFonts.remove(fixtureFont);
   }
-  const word = { text: '山', font: name, fontAssetId: 'font:' + name, size: 100 / 3,
-    baseline: 200 / 3 + .5, baselineX: 100 / 3 + .5, advanceWidth: (rr - l) / 3, preciseInk: true,
-    rect: { x: l / 3 + .5, y: t / 3 + .5, width: (rr - l) / 3, height: (bb - t) / 3 } };
-  const scene = { number: 1, width: 500 / 3, height: 100, items: [{ id: 'native', type: 'text', text: '山',
-    ...word, words: [word], sourceIds: ['native'], sourceFont: name, sourceSize: word.size, nativeCalibrated: true }],
-    sources: [{ id: 'native', text: '山', rect: word.rect, disposition: 'editable' }], rules: [], risks: [], characters: 1 };
-  const ledger = structuredClone(scene.sources), frozenPixels = pixels.slice(); let released = 0;
-  const table = structuredClone(scene);
-  table.items = [{ type: 'table', cells: [{ blocks: table.items }] }];
-  const frozenTable = structuredClone(table);
-  refineNativeDisplayInk(table, pixels, 500, 300, createCanvas);
-  assert.deepEqual(table, frozenTable, 'ordinary native cells retain their existing complete-cell fitter');
-  const create = (w, h) => new Proxy(createCanvas(w, h), {
-    get(target, key) { const value = Reflect.get(target, key, target); return typeof value === 'function' ? value.bind(target) : value; },
-    set(target, key, value) { if ((key === 'width' || key === 'height') && value === 0) released++; return Reflect.set(target, key, value, target); },
-  });
-  const errors = async () => {
-    const target = createCanvas(500, 300);
-    try {
-      await renderResultPage(inferDocument([scene], { preserveGeometry: true }).pages[0], target, new Map());
-      const actual = target.getContext('2d').getImageData(0, 0, 500, 300).data;
-      let differences = 0;
-      for (let i = 0; i < actual.length; i += 4) if ((actual[i] < 180) !== (pixels[i] < 180)) differences++;
-      return differences;
-    } finally { target.width = target.height = 0; }
-  };
-  const before = await errors();
-  refineNativeDisplayInk(scene, pixels, 500, 300, create);
-  assert(word.rect.x < l / 3 + .5 || word.rect.y < t / 3 + .5, 'a misplaced native glyph receives a source-pixel improvement');
-  assert.equal(word.text, '山'); assert.deepEqual(scene.sources, ledger); assert.deepEqual(pixels, frozenPixels);
-  assert(await errors() < before, 'the actual editor painter moves closer to independently drawn source pixels');
-  assert.equal(released, 2);
-  assert.throws(() => refineNativeDisplayInk(scene, pixels, 500, 300, create, () => { throw Error('cancelled'); }), /cancelled/);
-  assert.equal(released, 4, 'cancellation also releases the owned canvas');
-  image.width = image.height = 0;
 }
 console.log('Native display fallback: source advances, installed-face/embedding boundaries, real DOCX styles, decorative-image isolation, pixel proposals and cancellation passed.');

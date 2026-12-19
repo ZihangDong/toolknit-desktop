@@ -87,7 +87,7 @@ try {
     mockWindows('main');
     mockIPC((command, args) => {
       if (command === 'plugin:dialog|open') return 'C:\\qa\\slides.pptx';
-      if (command === 'read_file_bytes_limited') return pptBytes;
+      if (command === 'read_file_binary_limited') return Uint8Array.from(pptBytes);
       if (command === 'convert_ppt_to_pdf') {
         if (!args.temporary) throw new Error('Preview must remain temporary');
         return { temporary: true, pageCount: 9, outputBytes: pdfBytes.length,

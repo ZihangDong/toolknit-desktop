@@ -22,6 +22,20 @@
     "productionBuildAndEntry": "passed",
     "newNsisPackageTested": false
   },
+  "installedRetest": {
+    "status": "passed",
+    "scope": "Isolated NSIS 3.4.0 installed build and Windows native PDF picker.",
+    "candidateCount": 10,
+    "removedStampPages": [1, 2],
+    "retainedStampPages": [3, 4, 5],
+    "retainedLinkCount": 5,
+    "retainedBodyPages": 5,
+    "popplerReferencePages": 5,
+    "pdfjsReferencePages": 5,
+    "qpdfChecks": 1,
+    "nativeExport": "toolknit-desktop/tmp/installed-acceptance/output/pdf-stamp-states-native.pdf",
+    "report": "toolknit-desktop/tmp/installed-acceptance/pdf-stamp-states-native/report.json"
+  },
   "evidence": [
     "toolknit-desktop/tmp/pdf-stamp-states/report.json",
     "toolknit-desktop/tmp/pdf-stamp-states-regression.log",

@@ -37,8 +37,8 @@ const documents = {
   },
   set(sourceId, document) { this.lastSet = { sourceId, document }; }
 };
-const input = { value: 'stale', click: () => fileClicks.push('main') };
-const appendInput = { value: 'stale', click: () => fileClicks.push('append') };
+const input = Object.assign(new EventTarget(), { value: 'stale', click: () => fileClicks.push('main') });
+const appendInput = Object.assign(new EventTarget(), { value: 'stale', click: () => fileClicks.push('append') });
 const windowRef = { requestAnimationFrame: callback => { callback(); return 1; } };
 
 const session = createPdfEditorFileSession({
@@ -128,9 +128,13 @@ assert.equal(pageStrip.lastScroll.behavior, 'smooth');
 assert.deepEqual(lastProgress, [100, 'appending']);
 assert.equal(commitCount, 1);
 
-session.chooseMainFile();
-session.chooseAppendFile();
-assert.deepEqual(fileClicks, ['main', 'append']);
+await session.chooseMainFile();
+await session.chooseAppendFile();
+assert.deepEqual(fileClicks, ['main'], 'main and append share the outstanding picker');
+input.dispatchEvent(new Event('cancel'));
+await session.chooseAppendFile();
+assert.deepEqual(fileClicks, ['main', 'append'], 'cancel allows the next choice');
+appendInput.dispatchEvent(new Event('cancel'));
 assert.equal(input.value, '');
 assert.equal(appendInput.value, '');
 

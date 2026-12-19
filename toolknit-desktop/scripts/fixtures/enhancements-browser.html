@@ -1,0 +1,22 @@
+<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Enhancement runtime fixture</title></head>
+<body><main class="app"><button id="entry">Open workspace</button></main><div id="cryptoToolOverlay" class="feature-tool-overlay crypto-tool-overlay" aria-hidden="true"></div>
+<script type="module">
+import '../../src/styles/index.css';
+import '../../src/tool-page-v2-final.css';
+import '../../src/tool-nav-unified.css';
+import '../../src/features/crypto/crypto.css';
+import '../../src/styles/components/developer-workbench.css';
+import markup from '../../src/features/productivity/template.js';
+import { initProductivityTool } from '../../src/features/productivity/tool.js';
+import { initCryptoTool } from '../../src/features/crypto/controller.js';
+import { createTaskCenter } from '../../src/app/task-center.js';
+import { setLangWithoutFade } from '../../src/i18n.js';
+import { createThemePalette } from '../../src/app/theme-palette.js';
+document.body.insertAdjacentHTML('beforeend',markup);
+const center=createTaskCenter();
+const workspace=initProductivityTool({overlay:document.querySelector('#productivityOverlay'),center,getOutputDir:async()=>''});
+const cryptoTool=initCryptoTool({overlay:document.querySelector('#cryptoToolOverlay'),notify:message=>window.lastMessage=message});
+function setTheme(mode){document.documentElement.dataset.theme=mode;for(const [key,value] of Object.entries(createThemePalette({mode})))document.documentElement.style.setProperty(key,value);}
+setTheme('light');
+window.enhancements={center,workspace,cryptoTool,setLang:setLangWithoutFade,setTheme};
+</script></body></html>

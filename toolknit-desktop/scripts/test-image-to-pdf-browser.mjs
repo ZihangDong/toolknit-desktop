@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { createRequire } from 'node:module';
-import { mkdir, readFile, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, readFile, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { preview } from 'vite';
 import { PDFDocument } from 'pdf-lib';
@@ -8,8 +8,9 @@ import { getDocument } from 'pdfjs-dist/legacy/build/pdf.mjs';
 import { createCanvas } from '@napi-rs/canvas';
 
 const require = createRequire(import.meta.url), { chromium } = require('playwright');
-const output = path.resolve('tmp/v32-pdf-creation/images');
-await mkdir(output, { recursive: true });
+const testRuns = path.resolve('tmp/test-runs');
+await mkdir(testRuns, { recursive: true });
+const output = await mkdtemp(path.join(testRuns, 'image-to-pdf-browser-'));
 function fixture(name, width, height, color, transparent = false) {
   const canvas = createCanvas(width, height), ctx = canvas.getContext('2d');
   if (!transparent) { ctx.fillStyle = color; ctx.fillRect(0, 0, width, height); }
@@ -18,7 +19,9 @@ function fixture(name, width, height, color, transparent = false) {
   return { name, mimeType: 'image/png', buffer: canvas.toBuffer('image/png') };
 }
 const fixtures = [fixture('page10.png', 400, 600, '#2040f0'), fixture('page2.png', 600, 400, '#20b030'), fixture('page1.png', 400, 600, '#f02020', true)];
-const server = await preview({ configFile: false, logLevel: 'error', preview: { host: '127.0.0.1', port: 0 } });
+const server = await preview({ configFile: false, logLevel: 'error',
+  build: { outDir: process.env.TOOLKNIT_TEST_DIST || 'dist' },
+  preview: { host: '127.0.0.1', port: 0 } });
 const url = server.resolvedUrls.local[0];
 const browser = await chromium.launch({ headless: true, executablePath: process.env.TOOLKNIT_TEST_BROWSER });
 const errors = [], checks = [];
@@ -78,6 +81,60 @@ try {
       assert.equal(await page.locator('#imagePdfFolder').isVisible(), false);
       await page.locator('#imagePdfDone').click(); await ready(); return file;
     };
+    const order = () => page.locator('#imagePdfPages .image-pdf-page-select span').allTextContents();
+    const thumbnails = page.locator('#imagePdfPages .image-pdf-page-select');
+    const rows = page.locator('#imagePdfPages .image-pdf-page');
+    const pagePoint = async (index, fraction, selector) => {
+      const row = rows.nth(index);
+      const bounds = await (selector ? row.locator(selector) : row).boundingBox();
+      return { x: Math.round(bounds.x + bounds.width / 2), y: Math.round(bounds.y + bounds.height * fraction) };
+    };
+    const dragPage = async (source, selector, target, fraction, offsetX = 0) => {
+      const from = await pagePoint(source, .5, selector), to = await pagePoint(target, fraction);
+      await page.mouse.move(from.x, from.y);
+      await page.mouse.down();
+      await page.mouse.move(to.x, to.y, { steps: 8 });
+      if (offsetX) await page.mouse.move(to.x + offsetX, to.y, { steps: 8 });
+      await page.mouse.up();
+    };
+    const verifyLongListAutoScroll = async () => {
+      const names = Array.from({ length: 24 }, (_, index) => `image-${String(index + 1).padStart(2, '0')}.png`);
+      const images = names.map(name => ({ ...fixtures[0], name }));
+      const list = page.locator('#imagePdfPages');
+      for (const batch of [images.slice(0, 12), images.slice(12)]) {
+        await page.locator('#imagePdfInput').setInputFiles(batch);
+        await ready();
+      }
+      assert.deepEqual(await order(), names);
+      const bounds = await list.boundingBox(), x = Math.round(bounds.x + bounds.width / 2);
+      const scrollTop = () => list.evaluate(node => node.scrollTop);
+      const waitForScrollToStop = async () => {
+        const stopped = await scrollTop();
+        await list.evaluate(() => new Promise(resolve => setTimeout(resolve, 100)));
+        assert.equal(await scrollTop(), stopped);
+      };
+      const from = await pagePoint(0, .5, 'img');
+      await page.mouse.move(from.x, from.y);
+      await page.mouse.down();
+      await page.mouse.move(x, bounds.y + bounds.height - 8);
+      await page.waitForFunction(() => document.getElementById('imagePdfPages').scrollTop > 200, null, { timeout: 3000 });
+      await page.mouse.move(bounds.x - 20, bounds.y + bounds.height - 8);
+      await waitForScrollToStop();
+      await page.mouse.up();
+      assert.deepEqual(await order(), names, 'leaving the list stops scrolling and cancels the swap');
+
+      await rows.nth(10).scrollIntoViewIfNeeded();
+      const start = await scrollTop();
+      const middle = await pagePoint(10, .5, 'img');
+      await page.mouse.move(middle.x, middle.y);
+      await page.mouse.down();
+      await page.mouse.move(x, bounds.y + 8);
+      await page.waitForFunction(previous => document.getElementById('imagePdfPages').scrollTop < previous - 200, start, { timeout: 3000 });
+      await page.waitForFunction(() => document.getElementById('imagePdfPages').scrollTop === 0, null, { timeout: 6000 });
+      await page.mouse.up();
+      await waitForScrollToStop();
+      assert.deepEqual(await order(), [names[10], ...names.slice(0, 10), ...names.slice(11)], 'a stationary drop at the top moves the page to the beginning');
+    };
     await page.goto(url); await page.waitForFunction(() => !document.documentElement.dataset.tkStartup);
     assert.equal(await page.locator('html').getAttribute('data-theme'), theme);
     await open();
@@ -87,6 +144,41 @@ try {
       assert.equal(await page.locator('#imagePdfPick').isVisible(), true);
     }
     await page.setViewportSize({ width: 1440, height: 900 });
+    await page.locator('#imagePdfInput').setInputFiles(fixtures.slice(1));
+    await ready();
+    const original = ['page1.png', 'page2.png'], swapped = ['page2.png', 'page1.png'];
+    assert.deepEqual(await order(), original);
+    await dragPage(0, 'img', 1, .8);
+    assert.deepEqual(await order(), swapped, 'the first thumbnail drag works immediately after import');
+    await dragPage(1, '.image-pdf-grip', 0, .8);
+    assert.deepEqual(await order(), original, 'dragging up to the near edge of the adjacent card moves the page');
+    await thumbnails.nth(1).locator('img').click();
+    assert.equal(await thumbnails.nth(1).getAttribute('aria-pressed'), 'true', 'a short thumbnail click selects the page');
+    await dragPage(0, 'img', 1, .2, -400);
+    assert.deepEqual(await order(), original, 'releasing outside the list cancels the reorder');
+    assert.equal(await thumbnails.nth(1).getAttribute('aria-pressed'), 'true', 'a cancelled drag does not select its source');
+    assert.equal(await page.locator('#imagePdfPages [aria-grabbed="true"]').count(), 0, 'drag state is cleared after cancellation');
+    await dragPage(0, '.image-pdf-grip', 1, .2);
+    assert.deepEqual(await order(), swapped, 'dragging down to the near edge works after cancellation');
+    const touch = await context.newCDPSession(page);
+    await touch.send('Emulation.setTouchEmulationEnabled', { enabled: true });
+    const from = await pagePoint(1, .5, 'img'), to = await pagePoint(0, .8);
+    for (const [type, touchPoints] of [['touchStart', [from]], ['touchMove', [to]], ['touchCancel', []]]) {
+      await touch.send('Input.dispatchTouchEvent', { type, touchPoints });
+    }
+    assert.deepEqual(await order(), swapped, 'touch cancellation preserves the page order');
+    for (const [type, touchPoints] of [['touchStart', [from]], ['touchMove', [to]], ['touchEnd', []]]) {
+      await touch.send('Input.dispatchTouchEvent', { type, touchPoints });
+    }
+    await touch.send('Emulation.setTouchEmulationEnabled', { enabled: false });
+    await touch.detach();
+    assert.deepEqual(await order(), original, 'the next thumbnail drag works with touch input');
+    await dragPage(0, 'img', 1, .2);
+    assert.deepEqual(await order(), swapped, 'dragging across the nearer half of the other card swaps two images');
+    const swappedSamples = await verifyPdf(await exportFile('pointer-reordered'), [[841.89, 595.28], [595.28, 841.89]]);
+    assert.ok(swappedSamples[0].corner[1] > swappedSamples[0].corner[0] + 70, 'the exported first page contains the green image');
+    assert.ok(swappedSamples[1].center[0] > swappedSamples[1].center[1] + 70, 'the exported second page contains the red image');
+    await page.locator('#imagePdfClear').click();
     await page.locator('#imagePdfInput').setInputFiles(fixtures); await ready();
     assert.deepEqual(await page.locator('#imagePdfPages .image-pdf-page-select span').allTextContents(), ['page1.png', 'page2.png', 'page10.png']);
     await page.waitForFunction(() => [...document.querySelectorAll('#imagePdfPages img')].every(image => image.naturalWidth > 0));
@@ -141,10 +233,14 @@ try {
     assert.ok(tinySamples[0].margin.slice(0, 3).every(value => value > 245), 'tiny inputs retain real white margins');
     assert.ok(tinySamples[0].center[0] > tinySamples[0].center[1] + 100, 'tiny input remains present on the page');
     await page.locator('#imagePdfClear').click();
+    if (theme === 'light') {
+      await verifyLongListAutoScroll();
+      checks.push('24 images: stationary drag autoscrolls both directions, stops outside and at the top, and drops in the expected order');
+    }
     await page.locator('[data-image-pdf-close]').click(); await settle();
     await open(); assert.equal(await page.locator('[data-image-page]').count(), 0);
     await page.keyboard.press('Escape'); await settle();
-    checks.push(`${theme}/${lang}: natural sorting, A4 and original size, real image-only PDFs, transparency, rotation, grayscale, scanned effect, error recovery, reset/reopen, responsive layout`);
+    checks.push(`${theme}/${lang}: natural sorting, pointer and touch reordering, cancellation, exported page order, A4 and original size, transparency, rotation, grayscale, scanned effect, error recovery, reset/reopen, responsive layout`);
     await context.close();
   }
   assert.deepEqual(errors, []);

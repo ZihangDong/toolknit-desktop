@@ -1,18 +1,28 @@
 # 版本检查与代码许可维护
 
-## V3.3 当前许可与首次公告（2026-11-14）
+## V3.5 候选版更新流程
+
+- `src/update-service.js` 并发读取上游 GitHub 与 AtomGit 的标签，用于发现较新的正式版本。自动检查仍在主窗口首次公告确认后进行。
+- `src-tauri/src/native_runtime/app_update/metadata.rs` 从上游 GitHub 已发布的正式 Release 读取对应安装包的文件名、大小和 SHA-256。Windows 原生更新器按现有安装范围从七彩云 `release/vVERSION/` 下载。当前用户安装使用 `toolknit-desktop_VERSION_x64-current-user-setup.exe`，所有用户安装使用 `toolknit-desktop_VERSION_x64-setup.exe`。
+- 点击应用内更新会显示下载进度。安装包通过大小和 SHA-256 校验后，在更新弹窗保持打开且工作区允许退出时自动安装。安装保留原路径和安装范围。当前用户安装沿用原账户权限，所有用户安装由 Windows 提示确认管理员权限。安装完成后可立即重启或稍后打开。
+- 更新弹窗保留官网入口。使用 3.4.0 或更早版本的用户首次升级到 3.5.0 时，通过原有官网入口下载安装包。
+- 两个安装包分别通过发布门禁后，将两份已验收的安装包分别上传至 GitHub Release 草稿和七彩云。先验证七彩云文件，再公开 Release 并核对已发布元数据。 [安装包验收](RELEASE_INSTALLER_GATE.zh-CN.md) · [发布维护步骤](../../docs/desktop-update.md#发布维护)
+
+## 许可与首次公告（V3.3 起）
 
 - 当前作者自有桌面、PDF 转 Word、CLI/MCP 代码统一 MIT；根/桌面/CLI 的 LICENSE、NOTICE、包元数据与引擎头同步。第三方与 PR #67 Apache-2.0 不改授权，早期发行条款保留为历史。
 - ToolKnit.com 来源致谢与 DoFollow 外链仅为推荐；不能把回链、捐赠或联系作者作为 MIT 使用门槛。品牌和托管网页服务不属于本次源码授权。
 - `scripts/sync-pdf-word-license.mjs --check` 检查 MIT 源文件头和复制文本；`test:license` 验证历史权利、第三方例外、换行兼容、许可一致性与篡改拒绝。
-- `app/release-announcement-runtime.js` 负责主窗口首次公告。`toolknit_release_notice_acknowledged_version` 仅在可见且聚焦累计满 10 秒并点击确认后写入；按完整版本记忆，关闭程序不算读完。公告结束后才启动自动更新检查。
-- 更新版本时同步中英文 `home.releaseNotice` 内容和版本契约，测试首开/已读/新版本、隐藏或失焦暂停、Esc/Tab、窄窗口和释放。公告与核心启动遮罩、截图辅助窗分开。
+- `src/app/release-announcement-runtime.js` 负责主窗口首次公告。页面可见时间累计满 10 秒后，点击确认才会按完整版本写入 `toolknit_release_notice_acknowledged_version`。页面隐藏时暂停计时，窗口失焦时仍按可见性计时。自动更新检查在公告确认后启动。
+- 更新版本时同步中英文 `home.releaseNotice` 内容和版本契约，测试首开/已读/新版本、隐藏后暂停计时、Esc/Tab、窄窗口和释放。公告与核心启动遮罩、截图辅助窗分开。
 
-以下内容为 V3.1/V3.2 历史实现与验收，不代表当前 V3.3 许可。
+## V3.1 与 V3.2 历史记录
+
+以下版本检查、许可和验收条目记录当时的实现。
 
 初版实现日期：2026-10-14；以下版本检查记录为 V3.1 历史。2026-10-20 补充 V3.2 引擎单独授权；V3.2 桌面正式版发布于 2026-10-23，npm CLI / MCP 3.2.0 发布于 2026-10-24。
 
-## 版本来源与发布顺序
+### 版本来源与发布顺序
 
 - GitHub：`https://api.github.com/repos/ZihangDong/toolknit-desktop/tags`。
 - AtomGit：`https://api.atomgit.com/api/v5/repos/ZihangDong/toolknit-desktop/tags`。
@@ -24,7 +34,7 @@
 - **先确保官网已提供可用安装包，再发布正式版本标签。** 两处有任一较高标签即可触发强制更新，不要求镜像完全同步。镜像自动同步属于托管平台配置，本轮未设置。
 - 两处都不可用时不阻止应用使用；旧版客户端不会因仓库变化自动获得新检查实现，需要安装新版。
 
-## 责任边界与公开契约
+### 责任边界与公开契约
 
 - `src/update-service.js`：标签来源、版本校验、分页/正文/时间边界与 `toolknit.update-check.v2` 缓存；不继续使用 v1 的延后记录。
 - `src/app/update-runtime.js`：版本状态与主窗口自动检查；生命周期管理定时器、可见性及联网监听，页面退出拒绝迟到结果。
@@ -33,7 +43,7 @@
 - 2026-10-14 预览反馈调整：去除下载按钮自动聚焦时的绿色轮廓，保留焦点锁与键盘透明度反馈；火箭白天黑色、深色白色，仅弹框打开时循环小幅位移/转动，减少动态效果时停用动画。
 - 已删除旧 `update-preview.js`、CSS、HTML 与旧浏览器测试 helper；设置及首页引用改为新弹框。
 
-## 许可范围
+### 许可范围
 
 - V3.2的`src/features/pdf-to-word/**`及`src-tauri/src/native_runtime/pdf/docx_write.rs`中的自有代码使用`LicenseRef-ToolKnit-PDF-Word-Source-View-1.0`，从首次公开提交即与完整专属条款一起进入分支。允许阅读及必要私人阅览副本；其他商业/非商业用途需事先联系info@toolknit.com取得书面授权。官方应用运行有明确例外，第三方与历史授权不撤回。
 - 完整专属许可的主文件在根`LICENSES/ToolKnit-PDF-Word-Source-View-1.0.md`。`scripts/sync-pdf-word-license.mjs`同步桌面端副本、feature内LICENSE、前端许可资产和59个自有源码文件头，`--check`只读验证；新增引擎源码必须同步。标准PolyForm正文不改写，根/桌面NOTICE明确排除引擎范围。
@@ -45,7 +55,7 @@
 - PolyForm Noncommercial 是源码可见许可，不是 OSI 开源许可；不将非商业许可描述为“禁止复制”或撤销历史授权。
 - package、锁文件根包、Cargo、README、贡献说明和程序声明同步；CLI 包及桌面安装资源携带 LICENSE、NOTICE 与旧 Apache 正文。
 
-## 验证与边界
+### 验证与边界
 
 - 2026-10-20 V3.2单独许可：完整`test:release`104个脚本通过，其中安全检查1499项；资源审计为19个public文件、560个构建文件、39个原生资源。许可专项验证标准PolyForm正文未改写、自有源码文件头、四处完整专属文本、应用使用例外及旧授权保留；工具集成数量和中英文完整性通过。待提交源码检查未发现凭据、个人路径、Skill、安装器或测试文件。本轮沿用此前功能浏览器和完整Rust验证，未新增安装包或正式发布；首次全量门禁中的干净检出仍验证当时HEAD V3.1，提交后另验证V3.2的干净CLI检出。
 - 首次V3.2源码提交`4d70da4`基于主分支`49a11fd`，引擎与专属授权同批加入。提交后的`test:cli-clean-worktree`通过：从该提交全新检出、打包并安装本地CLI，实际版本3.2.0、46项MCP工具；没有发布npm。源文档中的第三方许可生成器仅规范化行尾空白，完整正文校验和最终构建/资源审计通过。原始日志位于本机忽略目录`tmp/v3.2-source-publish/`。

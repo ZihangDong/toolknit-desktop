@@ -4,7 +4,7 @@ import { promisify } from 'node:util';
 import { createHash } from 'node:crypto';
 import { mkdir, mkdtemp, writeFile, readFile, copyFile, rm } from 'node:fs/promises';
 import path from 'node:path';
-import os from 'node:os';
+import { testTempDir } from './lib/test-workspace.mjs';
 import { Document, Packer, Paragraph } from 'docx';
 import JSZip from 'jszip';
 import { getDocument } from 'pdfjs-dist/legacy/build/pdf.mjs';
@@ -18,7 +18,7 @@ const a=await doc('ORIGINAL_A'),b=await doc('ORIGINAL_B'),changed=await doc('CHA
 for(const[name,bytes]of [['source-a.docx',a],['source-b.docx',b],['changed.docx',changed]])await writeFile(path.join(root,name),bytes);
 for(const[name,bytes]of [['batch.zip',a],['changed.zip',changed]]){const zip=new JSZip();zip.file('合同/source.docx',bytes);await writeFile(path.join(root,name),await zip.generateAsync({type:'nodebuffer'}));}
 const initialZipHash=createHash('sha256').update(await readFile(path.join(root,'batch.zip'))).digest('hex');
-const output=await mkdtemp(path.join(os.tmpdir(),'toolknit-word-history-')),checks=[],outputs=[];
+const output=await mkdtemp(path.join(testTempDir(),'toolknit-word-history-')),checks=[],outputs=[];
 const sha=bytes=>createHash('sha256').update(bytes).digest('hex');
 try{
  const native=await run('cargo',['test','--manifest-path','src-tauri/Cargo.toml','word_history_real_runtime_qa','--lib','--','--ignored','--test-threads=1'],{env:{...process.env,TOOLKNIT_WORD_HISTORY_FIXTURE:root,TOOLKNIT_WORD_HISTORY_OUTPUT:output},windowsHide:true,timeout:300000,maxBuffer:4*1024*1024});
@@ -43,4 +43,4 @@ try{
  }
  checks.push('four retained/regenerated PDFs reopen independently with the expected Chinese text and page counts; retained originals keep their hashes');
  await writeFile(path.join(root,'native-report.json'),JSON.stringify(report,null,2));const evidence={root,checks,outputs};await writeFile(path.join(root,'report.json'),JSON.stringify(evidence,null,2));await writeFile(path.join(base,'report.json'),JSON.stringify(evidence,null,2));console.log(`Word history: ${checks.length} real acceptance groups and ${outputs.length} independently inspected PDFs.`);
-}finally{assert.ok(path.resolve(output).startsWith(path.resolve(os.tmpdir())+path.sep)&&path.basename(output).startsWith('toolknit-word-history-'));await rm(output,{recursive:true,force:true});}
+}finally{assert.ok(path.resolve(output).startsWith(path.resolve(testTempDir())+path.sep)&&path.basename(output).startsWith('toolknit-word-history-'));await rm(output,{recursive:true,force:true});}

@@ -1,3 +1,4 @@
+import { readLimitedBinaryFile } from '../../platform/binary-input.js';
 import pdfWorkerUrl from 'pdfjs-dist/legacy/build/pdf.worker.mjs?url';
 import { applyTranslations, onLangChange, t } from '../../i18n.js';
 import { createLifecycleScope } from '../../app/tool-lifecycle.js';
@@ -313,7 +314,7 @@ export function createPdfTextMarkdownController({
     let bytes;
     if (isTauri && file?.path) {
       const { invoke } = await tauriCorePromise;
-      bytes = normalizeBytes(await invoke('read_file_bytes_limited', {
+      bytes = normalizeBytes(await readLimitedBinaryFile(invoke, {
         path: file.path,
         maxBytes: PDF_TEXT_LIMITS.maxDocumentBytes
       }));

@@ -171,7 +171,7 @@ try {
 
   for (const [theme, language, width] of [['light', 'zh', 1440], ['dark', 'en', 1024], ['light', 'en', 390]]) {
     await page.setViewportSize({ width, height: 900 });
-    await page.evaluate(async ({ theme, language }) => { document.documentElement.dataset.theme = theme; (await import('/src/i18n.js')).setLangWithoutFade(language); }, { theme, language });
+    await page.evaluate(async ({ theme, language }) => { document.documentElement.dataset.theme = theme; await (await import('/src/i18n.js')).setLangWithoutFade(language); }, { theme, language });
     assert.equal(await page.locator('#pdfDecryptOverlay').evaluate(node => node.scrollWidth > node.clientWidth + 2), false);
     if (width < 760) await queue.scrollIntoViewIfNeeded();
     await queue.evaluate(node => { node.scrollTop = 0; });

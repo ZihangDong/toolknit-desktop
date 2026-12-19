@@ -1,8 +1,9 @@
+import { reportFeatureFailure } from '../../platform/feature-diagnostics.js';
 import { writeUniqueBinaryFile } from '../../platform/binary-output.js';
 export function element(tag, text, className) { const node = document.createElement(tag); if (text !== undefined) node.textContent = text; if (className) node.className = className; return node; }
 export function action(label, callback, { disabled = false, title } = {}) {
   const button = element('button', label); button.type = 'button'; button.disabled = disabled; if (title) button.title = title;
-  button.addEventListener('click', () => { Promise.resolve().then(callback).catch(error => console.error(error)); }); return button;
+  button.addEventListener('click', () => { Promise.resolve().then(callback).catch(error => reportFeatureFailure('workbench', 'action', error)); }); return button;
 }
 export async function saveText({ text, name, isTauri, invoke, getOutputDir, folder = 'Documents' }) {
   const bytes = new TextEncoder().encode(text);

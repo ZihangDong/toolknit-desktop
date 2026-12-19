@@ -2,6 +2,8 @@ import { createLifecycleScope } from '../app/tool-lifecycle.js';
 import { toolTopbarMarkup } from './tool-page-shell.js';
 import { prepareToolPageChrome } from './tool-page-chrome.js';
 import { onLangChange, t } from '../i18n.js';
+// The shared preview also needs the editor grid and scroll geometry on a cold open.
+import '../styles/pages/pdf-editor-shell.css';
 import '../styles/components/pdf-workbench.css';
 import { createPreviewViewport } from './preview-viewport.js';
 
@@ -165,6 +167,9 @@ export function createPdfWorkbench({ root, pageStrip, back, actions, tag, labels
     } finally { temporary.width = 0; temporary.height = 0; }
   }
   function scheduleMain() {
+    previewRevision++;
+    try { mainTask?.cancel(); } catch {}
+    mainTask = null;
     if (frame) cancelAnimationFrame(frame);
     frame = requestAnimationFrame(() => { frame = 0; void renderMain(); });
   }
@@ -190,23 +195,25 @@ export function createPdfWorkbench({ root, pageStrip, back, actions, tag, labels
   }
   async function renderThumb(index, tile, owner) {
     const thumbnailVersion = thumbnailVersions.get(index) || 0;
+    const isCurrent = () => owner === generation && thumbnailVersion === (thumbnailVersions.get(index) || 0);
     let task;
     const thumbnail = document.createElement('canvas');
     try {
       const page = await getPage(pages[index]);
-      if (owner !== generation || thumbnailVersion !== (thumbnailVersions.get(index) || 0)) return;
+      if (!isCurrent()) return;
       const base = page.getViewport({ scale: 1 });
       const viewport = page.getViewport({ scale: Math.min(132 / base.width, 176 / base.height) });
       thumbnail.width = Math.ceil(viewport.width); thumbnail.height = Math.ceil(viewport.height);
       thumbnail.className = 'pdf-editor-tile-canvas';
       task = page.render({ canvasContext: thumbnail.getContext('2d'), viewport, background: '#ffffff' });
       thumbTasks.add(task); await task.promise;
-      if (owner !== generation || thumbnailVersion !== (thumbnailVersions.get(index) || 0)) return;
+      if (!isCurrent()) return;
       const frame = tile.querySelector('.pdf-editor-tile-frame');
+      tile.classList.remove('has-error');
       frame.appendChild(thumbnail); frame.classList.add('is-ready');
       updateThumbRotation(index, thumbnail);
     } catch {
-      if (owner === generation) tile.classList.add('has-error');
+      if (isCurrent()) tile.classList.add('has-error');
     } finally {
       if (task) thumbTasks.delete(task);
       if (!thumbnail.isConnected) { thumbnail.width = 0; thumbnail.height = 0; }
@@ -237,7 +244,7 @@ export function createPdfWorkbench({ root, pageStrip, back, actions, tag, labels
   }
   function clear() {
     viewport.reset();
-    generation++; previewRevision++; queue = []; activeThumbs = 0; thumbnailVersions.clear();
+    generation++; previewRevision++; queue = []; activeThumbs = 0; draggedIndex = -1; thumbnailVersions.clear();
     observer?.disconnect(); observer = null; renderScope?.dispose(); renderScope = null;
     if (frame) cancelAnimationFrame(frame); frame = 0;
     try { mainTask?.cancel(); } catch {} mainTask = null;
@@ -252,9 +259,11 @@ export function createPdfWorkbench({ root, pageStrip, back, actions, tag, labels
   }
   function setPages(next, loader) {
     clear(); pages = next; getPage = loader; renderScope = createLifecycleScope();
-    observer = new IntersectionObserver(entries => {
+    const owner = generation;
+    observer = new IntersectionObserver((entries, source) => {
+      if (owner !== generation) return;
       entries.filter(entry => entry.isIntersecting).forEach(entry => {
-        observer.unobserve(entry.target);
+        source.unobserve(entry.target);
         queue.push({ index: Number(entry.target.dataset.index), tile: entry.target });
       }); pump();
     }, { root: pageStrip, rootMargin: '200px' });

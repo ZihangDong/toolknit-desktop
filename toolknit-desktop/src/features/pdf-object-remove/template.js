@@ -1,7 +1,7 @@
 import { toolTopbarMarkup } from '../../shared/tool-page-shell.js';
 const tr=key=>`data-i18n="home.pdfObjectRemove.${key}"`,button=(id,key,extra='')=>`<button id="pdfRemove${id}" type="button" ${extra} ${tr(key)}></button>`;
 export default `<div id="pdfRemoveOverlay" class="pdf-remove-tool pdf-merge-overlay pdf-merge-v2 tool-page-v2-overlay" role="dialog" aria-modal="true" aria-labelledby="pdfRemoveTitle" aria-hidden="true" inert>
-${toolTopbarMarkup({tag:'PDF OBJECTS · TOOL PAGE 3.4',closeAttr:'data-pdf-remove-close'})}
+${toolTopbarMarkup({tag:'PDF OBJECTS · TOOL PAGE 3.5',closeAttr:'data-pdf-remove-close'})}
 <main class="pdf-remove-layout"><section class="pdf-remove-controls"><h1 id="pdfRemoveTitle" ${tr('title')}></h1><p class="pdf-remove-muted" ${tr('intro')}></p>${button('Pick','pick','data-primary')}${button('JumpPreview','jumpPreview','class="pdf-remove-mobile-link"')}
 <p id="pdfRemoveStatus" role="status" aria-live="polite"></p>${button('Cancel','cancel','hidden')}<p id="pdfRemoveFile" class="pdf-remove-muted"></p>
 <label for="pdfRemovePage" ${tr('page')}></label><select id="pdfRemovePage"></select><p id="pdfRemovePageNote" class="pdf-remove-muted"></p>

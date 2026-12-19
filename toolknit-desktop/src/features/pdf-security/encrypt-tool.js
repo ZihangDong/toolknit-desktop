@@ -1,3 +1,4 @@
+import { reportFeatureFailure } from '../../platform/feature-diagnostics.js';
 import { t } from '../../i18n.js';
 import { tauriCorePromise } from '../../platform/tauri-runtime.js';
 import {
@@ -27,6 +28,8 @@ function formatError(error) {
     'qpdf-unavailable': 'home.pdfEncrypt.engineUnavailable',
     'invalid-permissions': 'home.pdfEncrypt.invalidPermissions',
     'output-path': 'home.pdfEncrypt.outputPathError',
+    'output-invalid': 'home.pdfEncrypt.outputInvalid',
+    'verification-failed': 'home.pdfEncrypt.outputInvalid',
     'encryption-failed': 'home.pdfEncrypt.encryptFailed'
   };
   if (code) return t(messages[code] || 'home.pdfEncrypt.encryptFailed');
@@ -181,7 +184,7 @@ export function initPdfEncryptTool({
       shell.showSuccess(savedPath, 1);
     } catch (error) {
       if (!operation.silent && operation.isCurrent() && !/pdf-encrypt:cancelled/.test(String(error?.message || error))) {
-        console.error('[PDF Encrypt] Error:', error);
+        reportFeatureFailure('pdf-encrypt', 'encrypt', error);
         window.alert(t('common.errorOccurred', { error: formatError(error) }));
       }
     } finally {

@@ -5,7 +5,7 @@ import { setLangWithoutFade } from '../../src/i18n.js';
 import { createTaskCenter } from '../../src/app/task-center.js';
 import { createIcons, icons } from 'lucide';
 const params = new URLSearchParams(location.search);
-applyTheme(document.documentElement, { mode: params.get('theme') }); setLangWithoutFade(params.get('lang') || 'zh');
+applyTheme(document.documentElement, { mode: params.get('theme') }); await setLangWithoutFade(params.get('lang') || 'zh');
 document.body.insertAdjacentHTML('beforeend', markup);
 const center = createTaskCenter(), calls = [], workers = new Set();
 const NativeWorker = window.Worker;

@@ -1,12 +1,12 @@
 # ToolKnit CLI and IDE Agent
 
-The V3.3 branch is under development (source version 3.3.0, unreleased). The npm package remains stable 3.2.0; the current source has 78 capabilities, adding Word to PDF; installation commands still fetch stable V3.2 with 77 capabilities.
+The source version is 3.5.0 (unreleased). Installing `@toolknit/cli` from npm gives you the published 3.3.0 package. Both expose 78 CLI/MCP capabilities, with version-specific parameters described below.
 
-ToolKnit Desktop and `@toolknit/cli` are separate V3.2 deliverables. Use CLI version 3.2.0 or later for the 77-capability catalog below. The CLI runs file operations directly and never starts, drives, or depends on the desktop UI.
+ToolKnit Desktop and `@toolknit/cli` are distributed separately. The CLI runs file operations directly from the terminal or an IDE Agent.
 
 ## Installation and checks
 
-The CLI requires Node.js 22.13 or later. The Windows release artifact carries the qpdf runtime and qpdf license notices for PDF decrypt and compress operations. On another platform, install qpdf separately or set `TOOLKNIT_QPDF_PATH` to its executable. Audio/video operations and local transcription preparation require FFmpeg. The CLI resolves, in order, an absolute `TOOLKNIT_FFMPEG_PATH`, the managed runtime downloaded by ToolKnit Desktop, the development repository fixture, and finally `ffmpeg` from `PATH`.
+The CLI requires Node.js 22.13.0 or later. The Windows release artifact carries the qpdf runtime and qpdf license notices for PDF decrypt and compress operations. On another platform, install qpdf separately or set `TOOLKNIT_QPDF_PATH` to its executable. Audio/video operations and local transcription preparation require FFmpeg. The CLI resolves, in order, an absolute `TOOLKNIT_FFMPEG_PATH`, the managed runtime downloaded by ToolKnit Desktop, the development repository fixture, and finally `ffmpeg` from `PATH`.
 
 ```powershell
 npm install --global @toolknit/cli
@@ -19,11 +19,11 @@ If a regional npm mirror has not synced the newest release yet, install from the
 npm install --global @toolknit/cli --registry=https://registry.npmjs.org
 ```
 
-For a local release archive, install with npm's optional network checks disabled. The first installation still needs to resolve the CLI dependencies; npm does not provide a reliable per-package percentage, so ToolKnit does not show a misleading progress bar during installation.
+To build and install a local archive from the current source, run these commands in the `toolknit-desktop/` project directory. npm may need network access to resolve dependencies on the first installation.
 
 ```powershell
 npm pack .\cli
-npm install --global --no-audit --no-fund --prefer-offline .\toolknit-cli-3.2.0.tgz
+npm install --global --no-audit --no-fund --prefer-offline .\toolknit-cli-3.5.0.tgz
 ```
 
 ## Command help
@@ -99,7 +99,7 @@ The MCP server uses newline-delimited JSON-RPC over stdio. stdout contains proto
 
 Local file tools and non-AI PPT tools do not need an AI credential. AI documents, AI tables, PPT text AI organization, AI PPT outline generation, AI PPT draft/PPTX generation, and transcription with `refine=true` require a real `DEEPSEEK_API_KEY` or `TOOLKNIT_AI_API_KEY` in the IDE's MCP environment/secret settings. Restart the IDE after setting it. Never leave explanatory placeholder text or place the key in an Agent message; the desktop application's stored credential is not shared with CLI/MCP.
 
-The current development registry exposes **78 MCP capabilities** (unreleased V3.3). The generated [complete catalog](CLI_CAPABILITIES.md) maps every desktop tool to its actual headless scope, and [JSON schemas](CLI_CAPABILITIES.json) describe exact parameters. Run `toolknit tools list --json`, `toolknit tools coverage --json`, or `toolknit tools describe <toolknit_name> --json` for the installed version. Every listed capability can also be called through `toolknit run <toolknit_name> --arguments-file request.json --json`; use `--arguments-stdin` for passwords, never command-line secrets.
+The generated [complete catalog](CLI_CAPABILITIES.md) and [JSON schemas](CLI_CAPABILITIES.json) describe the 78 capabilities in the current source and map their desktop coverage. Run `toolknit tools list --json`, `toolknit tools coverage --json`, or `toolknit tools describe <toolknit_name> --json` for the installed version. Call a listed capability through `toolknit run <toolknit_name> --arguments-file request.json --json`. Pass requests containing passwords via `--arguments-stdin`.
 Tools reject unknown arguments and return structured success or error data. When an IDE sends `_meta.progressToken`, ToolKnit emits standard `notifications/progress` events at start and completion. An IDE Agent should first inspect a file, propose explicit output paths, and only pass `overwrite: true` after the user clearly authorizes replacement. Password parameters are in-memory secrets and must not be repeated in messages, filenames, or logs.
 
 `toolknit_pdf_enhance` is intended for scanned or image-based PDFs. It rasterizes output pages, so searchable text, links, forms, and native vector data are not preserved.
@@ -239,6 +239,12 @@ Validation includes the current working-source snapshot, an actual packed archiv
 
 On Windows, transcription stages model/audio paths for whisper.cpp in an ASCII-path workspace and copies results back to the explicit destination. When a separate workspace is needed, its ACL is restricted to the current user; it is removed after success/failure/cancellation. The installed model is read only and no second model download is required. One transcription job runs per process. Native transcription regression uses synthesized test speech only when a local model is already selected; missing models are an explicit skip, not an automatic download.
 
-## Word to PDF — V3.3 development
+<a id="word-to-pdf--v33-development"></a>
 
-`toolknit word to-pdf --input source.docx --output result.pdf --json` uses local LibreOffice Writer with UNO/Python. The equivalent MCP operation is `toolknit_word_to_pdf`. Use either `input_path`/`output_path` with optional `overwrite`, or `input_paths`/`output_dir` for up to 20 documents. Each input is limited to 50 MiB; PDFs to 150 MiB. Batches create unique directories and return `success`, `partial`, or `failed` with per-file rows. Cancellation throws `CANCELLED` while retaining published PDFs. It disables macro execution and external updates, rejects DOCX embedded objects and external non-hyperlink resources, and does not refresh indexes. Password-protected documents are unsupported. Full LibreOffice with its Python UNO bridge is required; WPS is not a substitute. Published npm 3.2.0 does not include this operation.
+## Word to PDF
+
+`toolknit word to-pdf --input source.docx --output result.pdf --json` uses local LibreOffice Writer with UNO/Python. The equivalent MCP operation is `toolknit_word_to_pdf`. The published npm 3.3.0 package accepts DOC/DOCX through `input_path`/`output_path` with optional `overwrite`, or `input_paths`/`output_dir` for batches. Each batch accepts up to 20 documents. Each input is limited to 50 MiB and each PDF to 150 MiB. Batches create unique directories and return `success`, `partial`, or `failed` with per-file rows. Cancellation retains published PDFs.
+
+The current 3.5.0 source also supports the V3.4 additions. Batch inputs can include ZIP archives with DOC/DOCX files. Internal field refresh (`refresh_fields`), watermarking (`watermark`), and AES-256 output encryption (`encryption`) are opt-in. Send CLI requests containing encryption passwords through `--arguments-stdin`. See the [English Agent guide](agent-guide.en.md#word-to-pdf-added-in-v33) for argument and output details.
+
+The converter disables macro execution and external updates, and rejects DOCX embedded objects and external resources other than hyperlinks. Source documents must be unencrypted. Conversion requires LibreOffice with its Python UNO bridge.

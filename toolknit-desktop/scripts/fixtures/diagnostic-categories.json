@@ -1,0 +1,311 @@
+[
+  {
+    "native": true,
+    "errorId": "TK-REC-003",
+    "codes": ["microphoneDisconnected", "hresult:0x88890004"],
+    "advice": "microphoneDisconnected"
+  },
+  {
+    "native": true,
+    "errorId": "TK-REC-003",
+    "codes": ["code:systemDisconnected"],
+    "advice": "systemDisconnected"
+  },
+  {
+    "native": true,
+    "errorId": "TK-REC-003",
+    "stage": "microphone-reconnect",
+    "codes": ["audioReconnectDeviceUnavailable", "hresult:0x88890004"],
+    "advice": "microphoneDisconnected"
+  },
+  {
+    "native": true,
+    "errorId": "TK-REC-003",
+    "stage": "system-audio-reconnect",
+    "codes": ["audioReconnectDeviceUnavailable", "hresult:0x88890004"],
+    "advice": "systemDisconnected"
+  },
+  {
+    "native": true,
+    "errorId": "TK-REC-003",
+    "stage": "microphone-reconnect",
+    "codes": ["audioReconnectStartFailed", "hresult:0x80070005"],
+    "advice": "audioReconnectFailed"
+  },
+  {
+    "native": true,
+    "errorId": "TK-REC-001",
+    "codes": ["sourceDisconnected"],
+    "advice": "recordingSource"
+  },
+  {
+    "native": true,
+    "errorId": "TK-REC-004",
+    "codes": ["savedTemporary"],
+    "advice": "recordingTemporary"
+  },
+  {
+    "native": true,
+    "errorId": "TK-REC-004",
+    "codes": ["lowSpaceStopped"],
+    "advice": "space"
+  },
+  {
+    "operation": "screen_recording",
+    "codes": [
+      "screen-recording:capture-failed"
+    ],
+    "errorId": "TK-REC-001",
+    "advice": "recording"
+  },
+  {
+    "operation": "screen_recording",
+    "codes": [
+      "screen-recording:audio-interrupted"
+    ],
+    "errorId": "TK-REC-003",
+    "advice": "audio"
+  },
+  {
+    "operation": "screen_recording",
+    "codes": [
+      "screen-recording:save-failed"
+    ],
+    "errorId": "TK-REC-004",
+    "advice": "output"
+  },
+  {
+    "operation": "screen_recording",
+    "codes": [
+      "screen-recording:history-delete-failed"
+    ],
+    "errorId": "TK-REC-007",
+    "advice": "history"
+  },
+  {
+    "operation": "screen_recording",
+    "codes": [
+      "screen-recording:recovery-failed"
+    ],
+    "errorId": "TK-REC-006",
+    "advice": "recovery"
+  },
+  {
+    "operation": "screen_recording",
+    "codes": [
+      "screen-recording:trim-failed"
+    ],
+    "errorId": "TK-REC-002",
+    "advice": "encoder"
+  },
+  {
+    "operation": "quick_screenshot",
+    "codes": [
+      "screenshot:window-failed"
+    ],
+    "errorId": "TK-SHOT-002",
+    "advice": "screenshot"
+  },
+  {
+    "operation": "quick_screenshot",
+    "codes": [
+      "screenshot:clipboard-unavailable"
+    ],
+    "errorId": "TK-SHOT-005",
+    "advice": "clipboard"
+  },
+  {
+    "operation": "quick_screenshot",
+    "codes": [
+      "TK-SHOT-004"
+    ],
+    "errorId": "TK-SHOT-004",
+    "advice": "ocr"
+  },
+  {
+    "operation": "frontend",
+    "codes": [
+      "TK-FRONTEND-008"
+    ],
+    "errorId": "TK-FRONTEND-008",
+    "advice": "frontend"
+  },
+  {
+    "operation": "ai_document",
+    "codes": [
+      "ai-provider:http_error:401"
+    ],
+    "errorId": "TK-AI-000",
+    "advice": "aiAuth"
+  },
+  {
+    "operation": "image_file",
+    "codes": [
+      "unclassified"
+    ],
+    "errorId": "TK-IMAGE-000",
+    "advice": "unknown"
+  },
+  {
+    "operation": "convert_image_batch",
+    "codes": ["TK-IMAGE-001", "TK-IMAGE-003"],
+    "errorId": "TK-IMAGE-001",
+    "advice": "imageDecode"
+  },
+  {
+    "operation": "compress_image_batch",
+    "codes": ["TK-IMAGE-002"],
+    "errorId": "TK-IMAGE-002",
+    "advice": "imageOutput"
+  },
+  {
+    "operation": "convert_image_batch",
+    "codes": ["TK-IMAGE-003"],
+    "errorId": "TK-IMAGE-003",
+    "advice": "imageLimit"
+  },
+  {
+    "operation": "convert_audio_batch",
+    "codes": ["TK-MEDIA-002"],
+    "errorId": "TK-MEDIA-002",
+    "advice": "mediaExit"
+  },
+  {
+    "operation": "convert_video_batch",
+    "codes": ["TK-MEDIA-004"],
+    "errorId": "TK-MEDIA-004",
+    "advice": "mediaOutput"
+  },
+  {
+    "operation": "convert_audio_batch",
+    "codes": ["TK-MEDIA-007"],
+    "errorId": "TK-MEDIA-007",
+    "advice": "ffmpeg"
+  },
+  {
+    "operation": "pdf_file",
+    "codes": [
+      "unclassified"
+    ],
+    "errorId": "TK-PDF-000",
+    "advice": "unknown"
+  },
+  {
+    "operation": "decrypt_pdf",
+    "codes": ["pdf-decrypt:invalid-password"],
+    "errorId": "TK-PDF-003",
+    "advice": "pdfPassword"
+  },
+  {
+    "operation": "encrypt_pdf",
+    "codes": ["pdf-encrypt:invalid-pdf"],
+    "errorId": "TK-PDF-004",
+    "advice": "pdfSource"
+  },
+  {
+    "operation": "compress_pdf",
+    "codes": ["pdf-compress:qpdf-unavailable"],
+    "errorId": "TK-PDF-001",
+    "advice": "pdfEngine"
+  },
+  {
+    "operation": "append_pdf_compress_chunk",
+    "codes": ["pdf-compress:output-path"],
+    "errorId": "TK-PDF-002",
+    "advice": "pdfOutput"
+  },
+  {
+    "operation": "finalize_pdf_compress_write",
+    "codes": ["pdf-compress:output-invalid"],
+    "errorId": "TK-PDF-005",
+    "advice": "pdfVerification"
+  },
+  {
+    "operation": "decrypt_pdf",
+    "codes": ["TK-PDF-000", "pdf-decrypt:invalid-password"],
+    "errorId": "TK-PDF-003",
+    "advice": "pdfPassword"
+  },
+  {
+    "operation": "dependency_download",
+    "codes": [
+      "TK-DEP-002"
+    ],
+    "errorId": "TK-DEP-002",
+    "advice": "checksum"
+  },
+  {
+    "operation": "system_settings",
+    "codes": [
+      "TK-SYS-003"
+    ],
+    "errorId": "TK-SYS-003",
+    "advice": "system"
+  },
+  {
+    "operation": "office",
+    "codes": [
+      "TK-OFFICE-004"
+    ],
+    "errorId": "TK-OFFICE-004",
+    "advice": "wordOutput"
+  },
+  {
+    "operation": "convert_word_to_pdf",
+    "codes": ["word-render:runtime-missing"],
+    "errorId": "TK-OFFICE-001",
+    "advice": "office"
+  },
+  {
+    "operation": "convert_word_to_pdf",
+    "codes": ["word-render:invalid-document", "word-render:output-publish"],
+    "errorId": "TK-OFFICE-006",
+    "advice": "wordDocument"
+  },
+  {
+    "operation": "convert_word_to_pdf",
+    "codes": ["word-render:temp-dir-create"],
+    "errorId": "TK-OFFICE-008",
+    "advice": "wordTemporary"
+  },
+  {
+    "operation": "file_search",
+    "codes": [
+      "TK-FILE-001"
+    ],
+    "errorId": "TK-FILE-001",
+    "advice": "index"
+  },
+  {
+    "operation": "screen_recording",
+    "codes": [
+      "screen-recording:camera-failed"
+    ],
+    "errorId": "TK-REC-008",
+    "advice": "camera"
+  },
+  {
+    "operation": "local_translation",
+    "codes": [
+      "unclassified"
+    ],
+    "errorId": "TK-TRANSLATE-000",
+    "advice": "translation"
+  },
+  {
+    "operation": "local_ocr",
+    "codes": [
+      "unclassified"
+    ],
+    "errorId": "TK-OCR-000",
+    "advice": "ocr"
+  },
+  {
+    "operation": "transcribe_audio",
+    "codes": [
+      "unclassified"
+    ],
+    "errorId": "TK-TRANS-000",
+    "advice": "transcription"
+  }
+]

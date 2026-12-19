@@ -9,8 +9,7 @@ mod animation;
 #[path = "window_shape.rs"]
 mod window_shape;
 #[cfg(windows)]
-#[path = "window_chrome.rs"]
-mod window_chrome;
+use crate::platform::window_chrome;
 
 pub(super) async fn on_main<T: Send + 'static>(
     app: &tauri::AppHandle,
@@ -194,10 +193,16 @@ fn hide_one(window: &tauri::WebviewWindow) -> Result<(), String> {
     #[cfg(windows)]
     unsafe {
         use ::windows::Win32::{Foundation::HWND, UI::WindowsAndMessaging::*};
-        SetWindowPos(HWND(window.hwnd().map_err(|_| "file-search:window")?.0 as isize),
-            HWND::default(), 0, 0, 0, 0,
-            SWP_HIDEWINDOW | SWP_NOACTIVATE | SWP_NOZORDER | SWP_NOMOVE | SWP_NOSIZE)
-            .map_err(|_| "file-search:window")?;
+        SetWindowPos(
+            HWND(window.hwnd().map_err(|_| "file-search:window")?.0 as isize),
+            HWND::default(),
+            0,
+            0,
+            0,
+            0,
+            SWP_HIDEWINDOW | SWP_NOACTIVATE | SWP_NOZORDER | SWP_NOMOVE | SWP_NOSIZE,
+        )
+        .map_err(|_| "file-search:window")?;
     }
     crate::platform::window_visibility::hide_on_main_thread(&window.as_ref().window())
         .map_err(|_| "file-search:window".into())
@@ -248,9 +253,13 @@ fn ensure(app: &tauri::AppHandle) -> Result<(), String> {
         #[cfg(windows)]
         if window_chrome::configure(::windows::Win32::Foundation::HWND(
             w.hwnd().map_err(|_| "file-search:window")?.0 as isize,
-        )).is_err() {
+        ))
+        .is_err()
+        {
             let _ = w.destroy();
-            for created_window in created { let _: tauri::Result<()> = tauri::WebviewWindow::destroy(&created_window); }
+            for created_window in created {
+                let _: tauri::Result<()> = tauri::WebviewWindow::destroy(&created_window);
+            }
             return Err("file-search:window".into());
         }
         let events = w.clone();
@@ -275,7 +284,9 @@ fn ensure(app: &tauri::AppHandle) -> Result<(), String> {
                     .ready
                     .remove(events.label());
                 if [BAR, RESULTS].contains(&events.label())
-                    && lock(&events.state::<FileSearchState>().inner).preferences.enabled
+                    && lock(&events.state::<FileSearchState>().inner)
+                        .preferences
+                        .enabled
                 {
                     pair_unavailable(events.app_handle());
                 }
@@ -341,7 +352,11 @@ fn apply(app: &tauri::AppHandle, generation: u64, focus: bool) -> Result<(), Str
         Ok(())
     })();
     state.adjusting.store(false, Ordering::Release);
-    if result.is_ok() { state.settled_generation.store(generation, Ordering::Release); }
+    if result.is_ok() {
+        state
+            .settled_generation
+            .store(generation, Ordering::Release);
+    }
     result
 }
 pub(super) async fn ready(app: &tauri::AppHandle, label: &str) -> Result<(), String> {
@@ -500,7 +515,9 @@ async fn transition_expanded(
         s.layout = Some(layout.clone());
         (generation, old)
     };
-    if !expanded { let _=service::invalidate(app,1); }
+    if !expanded {
+        let _ = service::invalidate(app, 1);
+    }
     let result = on_main(app, move |host| {
         ensure(&host)?;
         let from = animation::visible_bounds(&host, layout.anchor);
@@ -557,7 +574,7 @@ pub(super) async fn hide(app: &tauri::AppHandle, until_restart: bool) -> Result<
         !s.preferences.enabled
     };
     state.generation.fetch_add(1, Ordering::AcqRel);
-    let _=service::invalidate(app,1);
+    let _ = service::invalidate(app, 1);
     on_main(app, move |host| {
         let mut result = Ok(());
         for label in [MENU, RESULTS, BAR] {

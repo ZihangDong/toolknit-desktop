@@ -1,6 +1,8 @@
+import { reportFeatureFailure } from '../platform/feature-diagnostics.js';
 import { createLifecycleScope } from './tool-lifecycle.js';
 import { moveFocusOutOfHiddenRegion } from '../shared/tool-page-shell.js';
 import { createModalSession, setModalInteractivity } from './modal-runtime.js';
+import { mountTrustedTemplate } from './trusted-template-runtime.js';
 
 /** Owns help, feedback and legal overlays without coupling them to app startup. */
 export function createHelpCenterRuntime({
@@ -10,6 +12,11 @@ export function createHelpCenterRuntime({
   getLanguage = () => 'zh',
   onLangChange = () => () => {},
   getHelpContent = () => ({}),
+  loadHelpContent = () => Promise.resolve(),
+  loadHelpTemplate = () => import('./templates/help.html?raw'),
+  loadHelpStyles = () => Promise.resolve(),
+  loadLegalTemplate = () => import('./legal-page-template.js'),
+  prepareHelpOverlay = () => {},
   getLegalContent = () => ({}),
   openExternalUrl,
   escapeHtml = value => String(value ?? ''),
@@ -25,12 +32,7 @@ export function createHelpCenterRuntime({
     ? scope.event(target, type, listener, options)
     : () => {};
 
-  const helpOverlay = byId('helpOverlay');
-  const helpBackBtn = byId('helpBackBtn');
-  const helpNav = byId('helpNav');
-  const helpContentBody = byId('helpContentBody');
-  const helpContentTitle = byId('helpContentTitle');
-  const helpSearchInput = byId('helpSearchInput');
+  let helpOverlay, helpNav, helpContentBody, helpContentTitle, helpSearchInput;
   const helpLinks = [byId('helpBtn'), byId('helpLink')].filter(Boolean);
   const feedbackLink = byId('feedbackLink');
   const declarationLink = byId('declarationLink');
@@ -39,12 +41,7 @@ export function createHelpCenterRuntime({
   const feedbackBack = byId('feedbackBack');
   const feedbackSettings = byId('feedbackV2Settings');
   const feedbackBtn = byId('feedbackBtn');
-  const legalOverlay = byId('legalOverlay');
-  const legalBackBtn = byId('legalBackBtn');
-  const legalNav = byId('legalNav');
-  const legalContentTitle = byId('legalContentTitle');
-  const legalTopTag = byId('legalTopTag');
-  const legalContentBody = byId('legalContentBody');
+  let legalOverlay, legalNav, legalContentTitle, legalTopTag, legalContentBody;
   const marqueeTrack = byId('marqueeTrack');
 
   let helpSearchCache = null;
@@ -53,6 +50,20 @@ export function createHelpCenterRuntime({
   let session = null;
   let activePage = null;
   let previousZIndex = '';
+  let helpRequest = 0;
+  let settingsSession = 0;
+
+  function endSettingsSession() {
+    settingsSession += 1;
+  }
+
+  function beginPageRequest(origin) {
+    const request = ++helpRequest;
+    const session = settingsSession;
+    return () => !scope.disposed && request === helpRequest
+      && (!origin || origin.classList.contains('visible'))
+      && (origin !== settingsOverlay || session === settingsSession);
+  }
 
   const runTransition = action => {
     const currentAction = () => { if (!scope.disposed) return action(); };
@@ -61,6 +72,7 @@ export function createHelpCenterRuntime({
 
   function closeSettingsForSubpage() {
     if (!settingsOverlay?.classList.contains('visible')) return;
+    endSettingsSession();
     moveFocusOutOfHiddenRegion(settingsOverlay);
     settingsOverlay.classList.remove('visible');
     setModalInteractivity(settingsOverlay, false);
@@ -69,6 +81,7 @@ export function createHelpCenterRuntime({
   }
 
   function releasePage(restore = true) {
+    helpRequest += 1;
     session?.close({ restore });
     session = null;
     if (activePage) activePage.style.zIndex = previousZIndex;
@@ -152,9 +165,28 @@ export function createHelpCenterRuntime({
     helpNav?.querySelectorAll('.help-nav-group').forEach(group => { group.style.display = ''; });
   }
 
-  function openHelpOverlay(sectionId = 'overview', source = null) {
+  async function openHelpOverlay(sectionId = 'overview', source = null) {
+    const origin = [source, activePage, settingsOverlay].find(page => page?.classList.contains('visible'));
+    const isCurrent = beginPageRequest(origin);
+    try {
+      const [template] = await Promise.all([helpOverlay ? null : loadHelpTemplate(), loadHelpContent(), loadHelpStyles()]);
+      if (!isCurrent()) return;
+      if (!helpOverlay) {
+        mountTrustedTemplate(template.default, { root });
+        const overlay = byId('helpOverlay');
+        if (!overlay) throw new Error('Missing Help Center page');
+        prepareHelpOverlay(overlay);
+        bindHelpOverlay(overlay);
+      }
+    }
+    catch (error) {
+      if (!isCurrent()) return;
+      reportFeatureFailure('help', 'load-content', error);
+      windowRef?.showToast?.(getLanguage() === 'zh' ? '帮助内容加载失败，请重试。' : 'Help could not load. Please try again.');
+      return;
+    }
     return runTransition(() => {
-      if (!helpOverlay) return;
+      if (!isCurrent()) return;
       beginSubpageNavigation(helpOverlay, source, closeHelpOverlay);
       showHelpSection(sectionId || 'overview');
     });
@@ -162,6 +194,7 @@ export function createHelpCenterRuntime({
 
 
   function openFeedbackOverlay(source = null) {
+    helpRequest += 1;
     return runTransition(() => {
       if (!feedbackOverlay) return;
       beginSubpageNavigation(feedbackOverlay, source, closeFeedbackOverlay);
@@ -220,9 +253,27 @@ export function createHelpCenterRuntime({
     });
   }
 
-  function openLegalOverlay(sectionId = 'declaration') {
+  async function openLegalOverlay(sectionId = 'declaration') {
+    const origin = activePage || (settingsOverlay?.classList.contains('visible') ? settingsOverlay : null);
+    const isCurrent = beginPageRequest(origin);
+    try {
+      const [template] = await Promise.all([legalOverlay ? null : loadLegalTemplate(), loadHelpStyles()]);
+      if (!isCurrent()) return;
+      if (!legalOverlay) {
+        mountTrustedTemplate(template.default, { root });
+        const overlay = byId('legalOverlay');
+        if (!overlay) throw new Error('Missing Legal page');
+        prepareHelpOverlay(overlay);
+        bindLegalOverlay(overlay);
+      }
+    } catch (error) {
+      if (!isCurrent()) return;
+      reportFeatureFailure('legal', 'load-content', error);
+      windowRef?.showToast?.(getLanguage() === 'zh' ? '法律声明加载失败，请重试。' : 'Legal information could not load. Please try again.');
+      return;
+    }
     return runTransition(() => {
-      if (!legalOverlay) return;
+      if (!isCurrent()) return;
       beginSubpageNavigation(legalOverlay, null, closeLegalOverlay);
       showLegalSection(sectionId);
     });
@@ -252,12 +303,25 @@ export function createHelpCenterRuntime({
     event.preventDefault();
     openHelpOverlay(button.id === 'helpBtn' ? 'overview' : undefined);
   }));
-  on(helpBackBtn, 'click', closeHelpOverlay);
-  on(helpNav, 'click', event => {
+  function bindHelpOverlay(overlay) {
+    helpOverlay = overlay;
+    helpNav = byId('helpNav');
+    helpContentBody = byId('helpContentBody');
+    helpContentTitle = byId('helpContentTitle');
+    helpSearchInput = byId('helpSearchInput');
+    on(byId('helpBackBtn'), 'click', closeHelpOverlay);
+    on(helpNav, 'click', selectHelpSection);
+    on(helpContentBody, 'click', copyHelpPrompt);
+    on(helpSearchInput, 'input', filterHelpSections);
+  }
+  const existingHelpOverlay = byId('helpOverlay');
+  if (existingHelpOverlay) bindHelpOverlay(existingHelpOverlay);
+
+  function selectHelpSection(event) {
     const item = event.target.closest('.help-nav-item');
     if (item?.dataset.helpSection) showHelpSection(item.dataset.helpSection);
-  });
-  on(helpContentBody, 'click', async event => {
+  }
+  async function copyHelpPrompt(event) {
     const button = event.target.closest('.help-prompt-copy');
     const prompt = button?.dataset.copyPrompt || '';
     if (!button || !prompt) return;
@@ -268,10 +332,10 @@ export function createHelpCenterRuntime({
       button.classList.add('is-copied');
       windowRef?.setTimeout?.(() => { button.textContent = originalLabel; button.classList.remove('is-copied'); }, 1600);
     } catch (error) {
-      console.error('Could not copy Agent prompt:', error);
+      reportFeatureFailure('help-center', 'copy-agent-prompt', error);
     }
-  });
-  on(helpSearchInput, 'input', () => {
+  }
+  function filterHelpSections() {
     const query = helpSearchInput.value.trim().toLowerCase();
     if (!helpNav) return;
     if (!query) {
@@ -296,7 +360,7 @@ export function createHelpCenterRuntime({
       if (groupHasVisible) anyVisible = true;
     });
     if (helpContentBody && !anyVisible) helpContentBody.innerHTML = `<div class="help-search-empty">${escapeHtml(t('help.searchEmpty'))}</div>`;
-  });
+  }
   on(root, 'click', event => {
     const button = event.target.closest?.('.home-v2-topbar [data-tool-help], .home-v2-topbar [data-tool-feedback]');
     if (!button) return;
@@ -309,16 +373,25 @@ export function createHelpCenterRuntime({
   on(feedbackBack, 'click', closeFeedbackOverlay);
   on(feedbackSettings, 'click', () => { void navigateToSettings(feedbackOverlay); });
 
-  on(legalBackBtn, 'click', closeLegalOverlay);
-  on(legalContentBody, 'click', event => {
+  function bindLegalOverlay(overlay) {
+    legalOverlay = overlay;
+    legalNav = byId('legalNav');
+    legalContentTitle = byId('legalContentTitle');
+    legalTopTag = byId('legalTopTag');
+    legalContentBody = byId('legalContentBody');
+    on(byId('legalBackBtn'), 'click', closeLegalOverlay);
+    on(legalContentBody, 'click', event => {
     const link = event.target.closest?.('a[data-legal-external][href]');
     if (!link || !openExternalUrl) return;
     event.preventDefault();
     void openExternalUrl(link.href);
-  });
-  legalNav?.querySelectorAll('.help-nav-item').forEach(item => on(item, 'click', () => {
+    });
+    legalNav?.querySelectorAll('.help-nav-item').forEach(item => on(item, 'click', () => {
     if (item.dataset.legalSection) showLegalSection(item.dataset.legalSection);
-  }));
+    }));
+  }
+  const existingLegalOverlay = byId('legalOverlay');
+  if (existingLegalOverlay) bindLegalOverlay(existingLegalOverlay);
   on(declarationLink, 'click', event => { event.preventDefault(); openLegalOverlay('declaration'); });
   on(usagePolicyLink, 'click', event => { event.preventDefault(); openLegalOverlay('usage-policy'); });
 
@@ -336,6 +409,7 @@ export function createHelpCenterRuntime({
     closeFeedbackOverlay,
     closeHelpOverlay,
     closeLegalOverlay,
+    endSettingsSession,
     dispose: () => {
       releasePage(false);
 

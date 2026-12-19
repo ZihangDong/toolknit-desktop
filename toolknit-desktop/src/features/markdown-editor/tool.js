@@ -1,4 +1,4 @@
-import { createIcons, icons } from 'lucide';
+import { createIcons, icons } from '../../shared/icons.js';
 import { createMarkdownEditorController } from './controller.js';
 import { markdownEditorTemplate } from './template.js';
 import './markdown-editor.css';

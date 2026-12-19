@@ -1,0 +1,60 @@
+.capture-report {
+  position: fixed;
+  inset: 0;
+  margin: auto;
+  box-sizing: border-box;
+  width: min(660px, calc(100vw - 32px));
+  max-height: min(76vh, 760px);
+  padding: 24px;
+  overflow: auto;
+  border: 1px solid var(--tk-border, #777);
+  border-radius: 16px;
+  color: CanvasText;
+  background: Canvas;
+  color-scheme: var(--tk-color-scheme, light);
+  overflow-wrap: anywhere;
+}
+.capture-report::backdrop { background: rgb(0 0 0 / 55%); }
+.capture-report h2 { margin: 0 0 8px; font-size: 1.25rem; }
+.capture-report h3 { margin: 18px 0 8px; font-size: 1rem; }
+.capture-report p { margin: 8px 0; }
+.capture-report ol, .capture-report ul, .capture-checks { padding-inline-start: 1.4em; }
+.capture-report li + li, .capture-checks li + li { margin-top: 6px; }
+.capture-report small { display: block; }
+.capture-report [data-failed], .capture-checks [data-failed] { font-weight: 650; }
+.capture-diagnostic-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  margin-block: 8px;
+}
+.capture-report button, .capture-diagnostic-actions button {
+  padding: 7px 12px;
+  border: 1px solid currentColor;
+  border-radius: 8px;
+  color: inherit;
+  background: transparent;
+  font: inherit;
+  cursor: pointer;
+}
+.capture-report button:hover, .capture-diagnostic-actions button:hover { background: rgb(127 127 127 / 14%); }
+.capture-report button:focus-visible, .capture-diagnostic-actions button:focus-visible {
+  outline: 2px solid currentColor;
+  outline-offset: 3px;
+}
+.capture-report button:disabled { opacity: .55; cursor: wait; }
+.capture-startup-notice {
+  position: fixed;
+  z-index: 1200;
+  inset: auto 16px 16px auto;
+  width: min(390px, calc(100vw - 32px));
+  box-sizing: border-box;
+  padding: 16px;
+  border: 1px solid var(--tk-border, #777);
+  border-radius: 12px;
+  color: CanvasText;
+  background: Canvas;
+  color-scheme: var(--tk-color-scheme, light);
+}
+.capture-startup-notice p { margin: 0; }

@@ -1,3 +1,4 @@
+import { reportFeatureFailure } from '../../platform/feature-diagnostics.js';
 import { matchesShortcut } from '../../app/shortcuts.js';
 import { createLifecycleScope } from '../../app/tool-lifecycle.js';
 import { createPreviewViewport } from '../../shared/preview-viewport.js';
@@ -23,7 +24,6 @@ import {
   releasePdfCropCanvas,
   snapshotPdfCropPages
 } from './utils.js';
-
 const THUMB_WIDTH = 96;
 const THUMB_HEIGHT = 68;
 const THUMB_CONCURRENCY = 2;
@@ -317,7 +317,7 @@ export function createPdfCropWorkspace({
       if (previewStatus) previewStatus.textContent = text('home.pdfCrop.previewReady', { page: page.index + 1 });
     } catch (error) {
       if (!isPreviewCurrent(request, documentHandle) || error?.name === 'RenderingCancelledException') return;
-      console.error('[PDF Crop] preview failed:', error);
+      reportFeatureFailure('pdf-crop', 'preview', error);
       if (previewStatus) previewStatus.textContent = text('home.pdfCrop.previewFailed');
     } finally {
       proxy?.cleanup?.();

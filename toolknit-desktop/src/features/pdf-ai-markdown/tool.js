@@ -1,5 +1,5 @@
 import { applyTranslations } from '../../i18n.js';
-import { createIcons, icons } from 'lucide';
+import { createIcons, icons } from '../../shared/icons.js';
 import { createPdfAiMarkdownController } from './controller.js';
 import '../../styles/components/pdf-markdown-workspace.css';
 import './pdf-ai-markdown.css';

@@ -1,0 +1,569 @@
+{
+  "measuredAt": "2026-11-23T06:04:01.888Z",
+  "timezone": "Asia/Shanghai",
+  "status": "partial",
+  "source": "current local working tree; no new installer published",
+  "meeting": {
+    "task": "TK-006-A",
+    "browser": {
+      "measuredAt": "2026-11-23T05:52:21.636Z",
+      "scope": "real Edge permissions; synthetic audio/device-ended event",
+      "checks": [
+        "denied microphone permission returns to an actionable idle state",
+        "real browser permission is denied",
+        "same editor recovers after browser permission is granted",
+        "recording timer excludes the paused interval",
+        "device-ended event preserves encoded audio for playback and saving",
+        "device loss releases every capture track",
+        "a fresh capture succeeds after device loss in the same session"
+      ],
+      "errors": []
+    },
+    "remaining": [
+      "human speech and real microphone timestamps",
+      "physical microphone unplug/replug",
+      "installed Windows permission denial/recovery",
+      "authenticated provider chunking"
+    ]
+  },
+  "dependencies": {
+    "task": "TK-001",
+    "newMirrorBytes": 2769801438,
+    "headEndpoints": 34,
+    "headFailed": 0,
+    "headRetryCount": 0,
+    "newFiles": [
+      {
+        "path": "runtime/libreoffice/LibreOffice_26.2.5_Win_x86-64.msi",
+        "bytes": 372948992,
+        "sha256": "f15ba07bfcb0186986cf3171063506f5d207c11f8cc051ba0d135209e9e915f9",
+        "verified": true,
+        "seconds": 95,
+        "firstRangeSha256": "a76b36d9ecdc7fe873b27c045e988328b1ee2674aa3939abfc3ebec4a4ffa1e5",
+        "lastRangeSha256": "595a5404aaabc4d537c1cd2c830ba12e49e66e922d7262ccbb230b7fc5963756"
+      },
+      {
+        "path": "models/modnet.onnx",
+        "bytes": 25888640,
+        "sha256": "07c308cf0fc7e6e8b2065a12ed7fc07e1de8febb7dc7839d7b7f15dd66584df9",
+        "verified": true,
+        "seconds": 6.6,
+        "firstRangeSha256": "fa706c48e61e7de67eb942c25ae0b0c650b893e9531ce9be501ffaa565b06a67",
+        "lastRangeSha256": "eabaa38b4fbbcd1d650eb3dd780b9647c2a3ea7257943bb1cbad48c541e3b2ab"
+      },
+      {
+        "path": "models/whisper/ggml-base.bin",
+        "bytes": 147951465,
+        "sha256": "60ed5bc3dd14eea856493d334349b405782ddcaf0028d4b5df4088345fba2efe",
+        "verified": true,
+        "seconds": 38.21,
+        "firstRangeSha256": "480be1a97c5bab7bcc6c8c8e5bf337387c2da88ccaa932ab2c6b540bfe568ed5",
+        "lastRangeSha256": "3d89ac0f9c0579fe6ba6418a5182ba4785a74d2fc791a9e5282643465a868764"
+      },
+      {
+        "path": "models/whisper/ggml-small.bin",
+        "bytes": 487601967,
+        "sha256": "1be3a9b2063867b937e64e2ec7483364a79917e157fa98c5d94b5c1fffea987b",
+        "verified": true,
+        "seconds": 123.68,
+        "firstRangeSha256": "41ad11fafb5ef5b41396f30cf7b468aaa6fd9687a6269a4ebedb123d96190155",
+        "lastRangeSha256": "bda6cb6347dbbcab1d9626c86e4e2eabb5bbd8caab33c43bcafd9d3be1100caa"
+      },
+      {
+        "path": "models/whisper/ggml-medium.bin",
+        "bytes": 1533763059,
+        "sha256": "6c14d5adee5f86394037b4e4e8b59f1673b6cee10e3cf0b11bbdbee79c156208",
+        "verified": true,
+        "seconds": 380.1,
+        "firstRangeSha256": "dacad337ce4da8de70696cd3629b572afd70fe9381943841dc33d0f73e21791c",
+        "lastRangeSha256": "3f3155d062d80d776734868dd24f22b780eff575952ab8d8bbe276d48d71b349"
+      },
+      {
+        "path": "translation/4.0.33/mtranserver.exe",
+        "bytes": 129295360,
+        "sha256": "70999a5842984247aeacbd381bc1df26737a129e1a6683be3572bd0cc1b5a798",
+        "verified": true,
+        "seconds": 32.21,
+        "firstRangeSha256": "623e0572cd11a3b776a0b2b74fbe13e22358c00db4cf9ad6dfe21c33e2725750",
+        "lastRangeSha256": "cecf1e01027e0b70c621310197a2e078af35cecaa5092abd943960bf2cf1ec4f"
+      },
+      {
+        "path": "translation/4.0.33/models/lex.50.50.enzh.s2t.bin.zst",
+        "bytes": 2499275,
+        "sha256": "c7e4b2ee202e6cf526d07f9c5a47b759ba32b0b42a5353d3db4ee1ff3bfb5217",
+        "verified": true,
+        "seconds": 0.76,
+        "firstRangeSha256": "d926d1aaa07dad2c0f6bc2ac1d8e3e21097c5efdbf60677a621e855fe11a7ec2",
+        "lastRangeSha256": "d8cc0196ffce993080c608ec46aa9efcf68e6f43e1148633f0fa2828922b6212"
+      },
+      {
+        "path": "translation/4.0.33/models/model.enzh.intgemm.alphas.bin.zst",
+        "bytes": 32923790,
+        "sha256": "f0c96e546b0af7c1fe84647d450b1eba0b0591c167e1ead135b334e4b54f6e08",
+        "verified": true,
+        "seconds": 8.2,
+        "firstRangeSha256": "e8bda413b52fafd67a6496cb8bb5b445d3e9c2308384b25902d70bef882665ca",
+        "lastRangeSha256": "9023c32b29203cfbe4867a8682a2a9e7be7b102466c3c517d780eb04b9824451"
+      },
+      {
+        "path": "translation/4.0.33/models/srcvocab.enzh.spm.zst",
+        "bytes": 348078,
+        "sha256": "ec495ad8f0c80ba4eae5ac3b9a8e2ccb4a3a7becb1992efcfea5f4653ffdece1",
+        "verified": true,
+        "seconds": 0.25,
+        "firstRangeSha256": "ec495ad8f0c80ba4eae5ac3b9a8e2ccb4a3a7becb1992efcfea5f4653ffdece1",
+        "lastRangeSha256": "dccf63ac00de220e5f17d41cd2b95b0b84f777e6c354e426a7b11ea932686437"
+      },
+      {
+        "path": "translation/4.0.33/models/trgvocab.enzh.spm.zst",
+        "bytes": 354994,
+        "sha256": "25c6c984a7556cb6478b9f1748ff68d8fd433c0e7d472bfdbd4d64a2dffa21f1",
+        "verified": true,
+        "seconds": 0.21,
+        "firstRangeSha256": "25c6c984a7556cb6478b9f1748ff68d8fd433c0e7d472bfdbd4d64a2dffa21f1",
+        "lastRangeSha256": "190b1b3fba20ca32abc6ed1b6fdc69bc7b7849ea6abc94f70fbe6531cb84d667"
+      },
+      {
+        "path": "translation/4.0.33/models/lex.50.50.zhen.s2t.bin.zst",
+        "bytes": 3427789,
+        "sha256": "59d9e4341d8cd4403ea1d12fc54c6100c4f25a7529df1f21f3d35952808e7d45",
+        "verified": true,
+        "seconds": 1.02,
+        "firstRangeSha256": "6fe4b9c710e99f9b906048cea11436669b347b3e91a2e3de25b44f5e4f3e4cd3",
+        "lastRangeSha256": "931d9e3ed22df7684ec57e2f38c19b1910335cfe711cfd3093dd5c54a2e4c464"
+      },
+      {
+        "path": "translation/4.0.33/models/model.zhen.intgemm.alphas.bin.zst",
+        "bytes": 32186434,
+        "sha256": "37af47d465cd0bfdf5cf3c6452e860c6682519a7109f86c33cf5f332a3f4cfa4",
+        "verified": true,
+        "seconds": 7.99,
+        "firstRangeSha256": "75134a5f5b318442f2a0d0d0cb209c2f62dd9eefd931a750610b9c25e7fb1f65",
+        "lastRangeSha256": "616e414d12c82fefd3a788c7b570cf5333c18a0ad5655767f03be8d5c8c8a8b5"
+      },
+      {
+        "path": "translation/4.0.33/models/vocab.zhen.spm.zst",
+        "bytes": 611595,
+        "sha256": "4f9c18c3665d995845a4e3ff71476a881a2c4257a5caf88a042237f4d1f14e58",
+        "verified": true,
+        "seconds": 0.32,
+        "firstRangeSha256": "4f9c18c3665d995845a4e3ff71476a881a2c4257a5caf88a042237f4d1f14e58",
+        "lastRangeSha256": "050ee81762beb1ef44e6e154e76a9089a88b137ac2a07ee3846f79a2f39b68c1"
+      }
+    ],
+    "fullHttpsTransferContext": "serving VPS using its public HTTPS URL; complete range/resume transfers, not an independent client",
+    "independentWindowsRanges": [
+      {
+        "path": "models/modnet.onnx",
+        "range": 206,
+        "firstAndLastRangesVerified": true,
+        "fullBodyOnThisClient": false
+      },
+      {
+        "path": "models/whisper/ggml-base.bin",
+        "range": 206,
+        "firstAndLastRangesVerified": true,
+        "fullBodyOnThisClient": false
+      },
+      {
+        "path": "runtime/libreoffice/LibreOffice_26.2.5_Win_x86-64.msi",
+        "range": 206,
+        "firstAndLastRangesVerified": true,
+        "fullBodyOnThisClient": false
+      },
+      {
+        "path": "models/whisper/ggml-medium.bin",
+        "range": 206,
+        "firstAndLastRangesVerified": true,
+        "fullBodyOnThisClient": false
+      },
+      {
+        "path": "models/whisper/ggml-small.bin",
+        "range": 206,
+        "firstAndLastRangesVerified": true,
+        "fullBodyOnThisClient": false
+      },
+      {
+        "path": "translation/4.0.33/mtranserver.exe",
+        "range": 206,
+        "firstAndLastRangesVerified": true,
+        "fullBodyOnThisClient": false
+      },
+      {
+        "path": "translation/4.0.33/models/model.enzh.intgemm.alphas.bin.zst",
+        "range": 206,
+        "firstAndLastRangesVerified": true,
+        "fullBodyOnThisClient": false
+      },
+      {
+        "path": "translation/4.0.33/models/lex.50.50.enzh.s2t.bin.zst",
+        "range": 206,
+        "firstAndLastRangesVerified": true,
+        "fullBodyOnThisClient": false
+      },
+      {
+        "path": "translation/4.0.33/models/srcvocab.enzh.spm.zst",
+        "range": 206,
+        "firstAndLastRangesVerified": true,
+        "fullBodyOnThisClient": false
+      },
+      {
+        "path": "translation/4.0.33/models/trgvocab.enzh.spm.zst",
+        "range": 206,
+        "firstAndLastRangesVerified": true,
+        "fullBodyOnThisClient": false
+      },
+      {
+        "path": "translation/4.0.33/models/lex.50.50.zhen.s2t.bin.zst",
+        "range": 206,
+        "firstAndLastRangesVerified": true,
+        "fullBodyOnThisClient": false
+      },
+      {
+        "path": "translation/4.0.33/models/model.zhen.intgemm.alphas.bin.zst",
+        "range": 206,
+        "firstAndLastRangesVerified": true,
+        "fullBodyOnThisClient": false
+      },
+      {
+        "path": "translation/4.0.33/models/vocab.zhen.spm.zst",
+        "range": 206,
+        "firstAndLastRangesVerified": true,
+        "fullBodyOnThisClient": false
+      }
+    ],
+    "independentWindowsFullBodies": [
+      {
+        "path": "models/modnet.onnx",
+        "bytes": 25888640,
+        "sha256": "07c308cf0fc7e6e8b2065a12ed7fc07e1de8febb7dc7839d7b7f15dd66584df9",
+        "range": 206,
+        "resumed": true,
+        "seconds": 43.54
+      },
+      {
+        "path": "models/whisper/ggml-base.bin",
+        "bytes": 147951465,
+        "sha256": "60ed5bc3dd14eea856493d334349b405782ddcaf0028d4b5df4088345fba2efe",
+        "range": 206,
+        "resumed": true,
+        "seconds": 810.02
+      }
+    ],
+    "nativeDownloadTests": {
+      "passed": 8,
+      "ignored": 1
+    },
+    "remaining": [
+      "new-source switching/extraction/inference in the current installer"
+    ]
+  },
+  "orcarouter": {
+    "task": "TK-013-B",
+    "localProtocolChecks": 24,
+    "fixtureRequests": 20,
+    "authenticatedService": "not tested; user has no dedicated credentials",
+    "remaining": [
+      "Tauri/WebView2 + CLI + MCP authenticated generation",
+      "real rate limits",
+      "timeout/cancel and account usage reconciliation"
+    ]
+  },
+  "fileSearch": {
+    "task": "TK-008专项",
+    "measuredAt": "2026-11-23T05:55:23.9821824Z",
+    "wholeMachineExit": 0,
+    "remoteSmb": {
+      "status": "authenticated; first online cycle and network recovery passed; online repeatability pending",
+      "initialMs": 3009,
+      "createMs": 30898,
+      "renameMs": 35115,
+      "deleteMs": 30604,
+      "onlineRepeatTimeouts": ["rename", "delete", "delete"],
+      "lastOnlineTimeout": {
+        "operation": "delete",
+        "oldResultStale": true,
+        "shareMarkedUnavailable": true,
+        "directShareAccessAfterTimeout": true
+      },
+      "outage": {
+        "blockedAndRestoredTcp445": true,
+        "localCreateVisibleMs": 100,
+        "remoteMarkedStaleMs": 28992,
+        "automaticRecoveryMs": 34916,
+        "exitCode": 0
+      }
+    },
+    "serviceExit": 0,
+    "context": "same account, filtered non-elevated medium-integrity token",
+    "wholeMachine": {
+      "localVolumes": 2,
+      "firstResultsMs": 4257,
+      "firstReadyMs": 98366,
+      "firstCount": 1726682,
+      "skipped": 0,
+      "accelerated": true,
+      "accelerationError": null,
+      "coldQueryMs": 1031,
+      "resumeReadyMs": 66402,
+      "resumeCount": 1726683,
+      "phase": "ready"
+    },
+    "remaining": [
+      "investigate occasional delayed SMB rename and delete convergence"
+    ],
+    "networkPreflight": {
+      "tailscalePeerOnline": true,
+      "smbPortReachable": true,
+      "testShareFound": true,
+      "identifiers": "omitted"
+    }
+  },
+  "ocr": {
+    "task": "TK-010-A",
+    "status": "first implementation; current installer not tested",
+    "features": [
+      "source patch background repair",
+      "smooth edge background repair",
+      "saturated stamp and thin dark rule preservation, including replacement text",
+      "vertical columns with searchable glyph placement",
+      "up to 8 local TTF/OTF fonts, glyph validation, release on close"
+    ],
+    "limits": {
+      "repairRegionPixels": 2000000,
+      "repairPagePixels": 12000000,
+      "fontBytes": 16777216,
+      "fonts": 8
+    },
+    "pixelChecks": {
+      "measuredAt": "2026-11-23T05:58:52.374Z",
+      "checks": [
+        "texture patch replaces glyph pixels while every surrounding/stamp/table pixel is unchanged",
+        "protection also prevents replacement glyphs from painting over stamps or table rules",
+        "immutable source remains unchanged",
+        "repair supports 90 degree page rotation",
+        "repair supports 180 degree page rotation",
+        "repair supports 270 degree page rotation",
+        "edge reconstruction restores a two-axis linear gradient pixel for pixel",
+        "vertical text reads top to bottom and wraps to a column on the left",
+        "vertical overflow is rejected",
+        "source patch boundaries are validated",
+        "local font identity survives normalization",
+        "closed-session font identity is no longer accepted"
+      ],
+      "preserved": 101631,
+      "replaced": 10369
+    },
+    "productionChecks": [
+      "production PNG matches the independent texture/stamp/table pixel reference",
+      "production undo restores every original pixel",
+      "local TTF is loaded without upload and selected in the editor",
+      "missing local-font glyphs reject applying instead of silently substituting a font",
+      "vertical searchable PDF extracts all characters in logical order",
+      "invisible glyph positions follow the vertical preview",
+      "advanced OCR controls fit 1440px",
+      "advanced OCR controls fit 720px",
+      "advanced OCR controls fit 390px",
+      "closing the editor releases imported fonts",
+      "scanned PDF transfers from object removal into the image repair tool"
+    ],
+    "existingBrowserChecks": 99,
+    "remaining": [
+      "automatic arbitrary-texture reconstruction",
+      "automatic source-font identification",
+      "vertical punctuation shaping and complex reading order",
+      "current installer native visual QA"
+    ]
+  },
+  "pdf": {
+    "tasks": [
+      "TK-012-A",
+      "TK-012-B"
+    ],
+    "scanRepair": "manual image repair handoff; at most 20 pages, 144 DPI raster output, cannot restore obscured content",
+    "filterChainsAndInheritedForms": {
+      "measuredAt": "2026-11-23T05:28:25.420Z",
+      "checks": [
+        "14 bounded ASCII wrapper chains decode and remove independently",
+        "overlong, reversed and multiple compression stages remain rejected",
+        "shared nested resource-less Forms resolve each caller font independently",
+        "per-call clones receive explicit resources and preserve both page bodies"
+      ],
+      "chains": [
+        [
+          "ASCIIHexDecode",
+          "ASCII85Decode",
+          "FlateDecode"
+        ],
+        [
+          "ASCIIHexDecode",
+          "ASCII85Decode",
+          "LZWDecode"
+        ],
+        [
+          "ASCIIHexDecode",
+          "ASCII85Decode",
+          "RunLengthDecode"
+        ],
+        [
+          "ASCII85Decode",
+          "ASCIIHexDecode",
+          "FlateDecode"
+        ],
+        [
+          "ASCII85Decode",
+          "ASCIIHexDecode",
+          "LZWDecode"
+        ],
+        [
+          "ASCII85Decode",
+          "ASCIIHexDecode",
+          "RunLengthDecode"
+        ],
+        [
+          "ASCIIHexDecode",
+          "ASCII85Decode",
+          "ASCIIHexDecode",
+          "FlateDecode"
+        ],
+        [
+          "ASCIIHexDecode",
+          "ASCII85Decode",
+          "ASCIIHexDecode",
+          "LZWDecode"
+        ],
+        [
+          "ASCIIHexDecode",
+          "ASCII85Decode",
+          "ASCIIHexDecode",
+          "RunLengthDecode"
+        ],
+        [
+          "ASCII85Decode",
+          "ASCIIHexDecode",
+          "ASCII85Decode",
+          "FlateDecode"
+        ],
+        [
+          "ASCII85Decode",
+          "ASCIIHexDecode",
+          "ASCII85Decode",
+          "LZWDecode"
+        ],
+        [
+          "ASCII85Decode",
+          "ASCIIHexDecode",
+          "ASCII85Decode",
+          "RunLengthDecode"
+        ],
+        [
+          "ASCIIHexDecode",
+          "ASCII85Decode"
+        ],
+        [
+          "ASCII85Decode",
+          "ASCIIHexDecode"
+        ]
+      ],
+      "pixelChecks": 30,
+      "pdfjsComparisons": 30,
+      "qpdfChecks": 2,
+      "nativeChecksSkipped": false
+    },
+    "calibratedGroups": [
+      {
+        "name": "CalGray",
+        "knockout": false,
+        "colorSpace": "DeviceGray",
+        "pages": 3,
+        "sharedCalls": 4,
+        "selectedCalls": 2,
+        "pixelChecks": 3,
+        "pdfjsComparisons": 3,
+        "qpdfChecks": 1,
+        "nativeChecksSkipped": false
+      },
+      {
+        "name": "CalGray",
+        "knockout": true,
+        "colorSpace": "DeviceGray",
+        "pages": 3,
+        "sharedCalls": 4,
+        "selectedCalls": 2,
+        "pixelChecks": 3,
+        "pdfjsComparisons": 3,
+        "qpdfChecks": 1,
+        "nativeChecksSkipped": false,
+        "pdfjsDifferenceChecks": 3
+      },
+      {
+        "name": "CalRGB",
+        "knockout": false,
+        "colorSpace": "DeviceRGB",
+        "pages": 3,
+        "sharedCalls": 4,
+        "selectedCalls": 2,
+        "pixelChecks": 3,
+        "pdfjsComparisons": 3,
+        "qpdfChecks": 1,
+        "nativeChecksSkipped": false
+      },
+      {
+        "name": "CalRGB",
+        "knockout": true,
+        "colorSpace": "DeviceRGB",
+        "pages": 3,
+        "sharedCalls": 4,
+        "selectedCalls": 2,
+        "pixelChecks": 3,
+        "pdfjsComparisons": 3,
+        "qpdfChecks": 1,
+        "nativeChecksSkipped": false,
+        "pdfjsDifferenceChecks": 3
+      }
+    ],
+    "stampStates": {
+      "stamps": 5,
+      "matched": 2,
+      "rejectedProfiles": 9,
+      "pixelChecks": 8,
+      "pdfjsComparisons": 8,
+      "qpdfChecks": 3,
+      "nativeChecksSkipped": false,
+      "pdfjsDifferenceChecks": 1,
+      "alternateAppearanceProfiles": 3
+    },
+    "existingBrowserChecks": 447,
+    "remaining": [
+      "ICC/custom named blending spaces",
+      "other complex non-isolated composition",
+      "structured Forms, locked/replied-to stamps and mixed text objects",
+      "current installer checks for newly added cases"
+    ]
+  },
+  "dwg": {
+    "task": "TK-016-A/B",
+    "prototypeChecks": 35,
+    "independentScenarios": 19,
+    "status": "synthetic-geometry-passed",
+    "formalDesktopEntry": "not enabled; prerequisite acceptance still unmet",
+    "remaining": [
+      "no independently installed interactive CAD",
+      "no user/production PDF drawings",
+      "CAD must resolve the shipped font",
+      "glyph design may differ from the original PDF font",
+      "unsupported PDF operators explicitly rejected",
+      "no desktop integration",
+      "no native release package"
+    ]
+  },
+  "validation": {
+    "architecture": "passed",
+    "help": "passed",
+    "securityReleaseChecks": 2247,
+    "frontendBuild": "passed; existing chunk warnings",
+    "newInstallerBuilt": false
+  },
+  "evidenceRoot": "toolknit-desktop/tmp/",
+  "report": "docs/SELECTED_WORK_20261123.zh-CN.md"
+}

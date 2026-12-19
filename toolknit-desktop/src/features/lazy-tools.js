@@ -100,6 +100,12 @@ export const LAZY_TOOL_SPECS = Object.freeze({
     load: () => import('./pdf-to-word/tool.js'),
     init: 'initPdfWordTool'
   }),
+  'pdf-to-excel': Object.freeze({
+    overlayId: 'pdfToExcelOverlay',
+    markup: () => import('./pdf-to-excel/template.js'),
+    load: () => import('./pdf-to-excel/tool.js'),
+    init: 'initPdfToExcelTool'
+  }),
   'pdf-text-markdown': Object.freeze({
     overlayId: 'pdfTextExtractOverlay',
     markup: () => import('./pdf-text-extract/template.html?raw'),
@@ -252,6 +258,12 @@ export const LAZY_TOOL_SPECS = Object.freeze({
     load: () => import('./color-extractor/tool.js'),
     init: 'initColorExtractorTool'
   }),
+  'screen-recording': Object.freeze({
+    overlayId: 'screenRecordingOverlay',
+    markup: () => import('./screen-recording/template.js'),
+    load: () => import('./screen-recording/tool.js'),
+    init: 'initScreenRecordingTool'
+  }),
   'video-convert': Object.freeze({
     overlayId: 'videoConvertOverlay',
     markup: () => import('./video-tools/template.html?raw'),
@@ -309,6 +321,12 @@ export const LAZY_TOOL_SPECS = Object.freeze({
     overlayId: 'iconGenOverlay',
     load: () => import('./icon-generator/tool.js'),
     init: 'initIconGeneratorTool'
+  }),
+  'logo-design': Object.freeze({
+    overlayId: 'logoDesignOverlay',
+    markup: () => import('./logo-design/template.js'),
+    load: () => import('./logo-design/tool.js'),
+    init: 'initLogoDesignTool'
   }),
   'taskbar-appearance': Object.freeze({
     overlayId: 'systemSettingsOverlay',

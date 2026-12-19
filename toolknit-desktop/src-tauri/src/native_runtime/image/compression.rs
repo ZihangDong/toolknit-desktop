@@ -3,7 +3,7 @@ pub(crate) fn convert_image_batch_blocking_with_progress<F>(
     output_dir: String,
     target_format: String,
     mut emit_progress: F,
-) -> Result<BatchConvertResult, String>
+) -> Result<BatchConvertResult, ImageBatchError>
 where
     F: FnMut(ConvertProgress),
 {
@@ -16,7 +16,7 @@ where
         "BMP" => Some(ImageFormat::Bmp),
         "GIF" => Some(ImageFormat::Gif),
         "SVG" => None,
-        _ => return Err(format!("Unsupported target format: {}", target_format)),
+        _ => return Err(ImageBatchError::new(IMAGE_FORMAT, format!("Unsupported target format: {target_format}"))),
     };
     let ext = match target_fmt {
         Some(ImageFormat::Jpeg) => ".jpg",
@@ -28,12 +28,14 @@ where
         _ => ".png",
     };
     validate_image_batch_request(&input_paths)?;
-    let output_dir_path = validate_image_output_dir(&output_dir)?;
+    let output_dir_path = validate_image_output_dir(&output_dir)
+        .map_err(|error| ImageBatchError::new(IMAGE_OUTPUT, error))?;
 
     let total = input_paths.len();
     let mut success_count = 0usize;
     let mut fail_count = 0usize;
     let mut errors = Vec::new();
+    let mut diagnostic_codes = Vec::new();
     let mut seen = std::collections::BTreeSet::new();
 
     for (i, input_path) in input_paths.iter().enumerate() {
@@ -63,7 +65,8 @@ where
             Ok(validated) => validated,
             Err(error) => {
                 fail_count += 1;
-                errors.push(error);
+                diagnostic_codes.push(error.code);
+                errors.push(error.message);
                 emit_progress(ConvertProgress {
                     file_name,
                     current: i + 1,
@@ -76,6 +79,7 @@ where
         };
         if !seen.insert(input.clone()) {
             fail_count += 1;
+            diagnostic_codes.push(IMAGE_INPUT);
             errors.push(format!("Duplicate image file: {}", file_name));
             emit_progress(ConvertProgress {
                 file_name,
@@ -96,19 +100,24 @@ where
         ));
 
         let result = decode_oriented_image(&input);
+        if CANCEL_FLAG.load(Ordering::SeqCst) {
+            break;
+        }
         match result {
             Ok(img) => {
-                if CANCEL_FLAG.load(Ordering::SeqCst) {
-                    break;
-                }
                 let save_result = match target_fmt {
                     Some(format) => write_converted_image(&img, &temporary_output_path, format)
                         .map_err(|error| error.to_string()),
                     None => write_raster_svg(&img, &temporary_output_path),
                 };
-                if save_result.is_ok() && !CANCEL_FLAG.load(Ordering::SeqCst) {
+                if CANCEL_FLAG.load(Ordering::SeqCst) {
+                    let _ = std::fs::remove_file(&temporary_output_path);
+                    break;
+                }
+                if save_result.is_ok() {
                     if let Err(error) = publish_image_output(&temporary_output_path, &output_path) {
                         fail_count += 1;
+                        diagnostic_codes.push(IMAGE_OUTPUT);
                         errors.push(format!("{}: {}", file_name, error));
                         let _ = std::fs::remove_file(&temporary_output_path);
                         emit_progress(ConvertProgress {
@@ -128,14 +137,11 @@ where
                         progress: 1.0,
                         status: "done".to_string(),
                     });
-                } else {
-                    let cancelled = CANCEL_FLAG.load(Ordering::SeqCst);
-                    fail_count += 1;
-                    let e = save_result.err().map(|e| e.to_string()).unwrap_or_default();
-                    if !cancelled {
-                        errors.push(format!("{}: {}", file_name, e));
-                    }
+                } else if let Err(error) = save_result {
                     let _ = std::fs::remove_file(&temporary_output_path);
+                    fail_count += 1;
+                    diagnostic_codes.push(IMAGE_OUTPUT);
+                    errors.push(format!("{file_name}: {error}"));
                     emit_progress(ConvertProgress {
                         file_name,
                         current: i + 1,
@@ -143,14 +149,12 @@ where
                         progress: 1.0,
                         status: "error".to_string(),
                     });
-                    if cancelled {
-                        break;
-                    }
                 }
             }
-            Err(e) => {
+            Err(error) => {
                 fail_count += 1;
-                errors.push(format!("{}: {}", file_name, e));
+                diagnostic_codes.push(ImageBatchError::decoder_code(&error));
+                errors.push(format!("{file_name}: {error}"));
                 emit_progress(ConvertProgress {
                     file_name,
                     current: i + 1,
@@ -167,6 +171,7 @@ where
         fail_count,
         output_dir: output_dir_path.to_string_lossy().to_string(),
         errors,
+        diagnostic_codes,
         original_size: None,
         compressed_size: None,
     })
@@ -178,26 +183,31 @@ pub(crate) async fn compress_image_batch(
     input_paths: Vec<String>,
     output_dir: String,
     quality: String,
-) -> Result<BatchConvertResult, String> {
-    let _conversion_guard = begin_conversion()?;
+    task_id: Option<String>,
+) -> Result<BatchConvertResult, ImageBatchError> {
+    let _conversion_guard = begin_task_conversion(task_id.as_deref())
+        .map_err(|error| ImageBatchError::new(IMAGE_REQUEST, error))?;
     tokio::task::spawn_blocking(move || {
-        compress_image_batch_blocking(app_handle, input_paths, output_dir, quality)
+        let _conversion_guard = _conversion_guard;
+        compress_image_batch_blocking_with_progress(input_paths, output_dir, quality, |progress| {
+            let _ = conversion_history::emit_progress(&app_handle, task_id.as_deref(), progress);
+        })
     })
     .await
-    .map_err(|error| format!("Image compression worker failed: {}", error))?
+    .map_err(|error| ImageBatchError::new("TK-IMAGE-000", format!("Image compression worker failed: {error}")))?
 }
 
-pub(crate) fn validate_image_compression_request(input_paths: &[String], quality: &str) -> Result<(), String> {
+pub(crate) fn validate_image_compression_request(input_paths: &[String], quality: &str) -> Result<(), ImageBatchError> {
     validate_image_batch_request(input_paths)?;
     if !matches!(quality, "high" | "medium" | "low") {
-        return Err("Unsupported image compression quality".to_string());
+        return Err(ImageBatchError::new(IMAGE_REQUEST, "Unsupported image compression quality"));
     }
     Ok(())
 }
 
 pub(crate) fn validate_image_compression_input(
     input_path: &str,
-) -> Result<(std::path::PathBuf, image::ImageFormat, &'static str), String> {
+) -> Result<(std::path::PathBuf, image::ImageFormat, &'static str), ImageBatchError> {
     let input = std::path::Path::new(input_path);
     let file_name = input
         .file_name()
@@ -209,10 +219,10 @@ pub(crate) fn validate_image_compression_input(
         "png" => (image::ImageFormat::Png, ".png"),
         "webp" => (image::ImageFormat::WebP, ".webp"),
         _ => {
-            return Err(format!(
+            return Err(ImageBatchError::new(IMAGE_FORMAT, format!(
                 "{} cannot be compressed safely while preserving its format",
                 file_name
-            ))
+            )))
         }
     };
     Ok((canonical, format, output_extension))
@@ -283,14 +293,15 @@ fn write_compressed_image_file(
     output: &std::path::Path,
     format: image::ImageFormat,
     jpeg_quality: u8,
-) -> Result<(), String> {
+) -> Result<(), ImageBatchError> {
     if CANCEL_FLAG.load(Ordering::SeqCst) {
-        return Err("Image compression cancelled".to_string());
+        return Ok(());
     }
     if format == image::ImageFormat::Png {
         // Optimize the original PNG, preserving its metadata and exact samples.
         // Re-encoding a decoded RGB image loses palette/bit-depth opportunities.
-        let bytes = std::fs::read(input).map_err(|error| error.to_string())?;
+        let bytes = std::fs::read(input)
+            .map_err(|error| ImageBatchError::new(IMAGE_INPUT, error.to_string()))?;
         let options = oxipng::Options {
             timeout: Some(std::time::Duration::from_secs(20)),
             max_decompressed_size: Some((MAX_IMAGE_PIXELS * 9 + 1024) as usize),
@@ -300,33 +311,32 @@ fn write_compressed_image_file(
             ..oxipng::Options::from_preset(2)
         };
         let optimized = oxipng::optimize_from_memory(&bytes, &options)
-            .map_err(|error| error.to_string())?;
+            .map_err(|error| {
+                let code = match error {
+                    oxipng::PngError::C2PAMetadataPreventsChanges
+                    | oxipng::PngError::ChunkPreventsChanges(_) => IMAGE_FORMAT,
+                    oxipng::PngError::InflatedDataTooLong(_) => IMAGE_LIMIT,
+                    oxipng::PngError::Other(_) => "TK-IMAGE-000",
+                    _ => IMAGE_DECODE,
+                };
+                ImageBatchError::new(code, error.to_string())
+            })?;
         if CANCEL_FLAG.load(Ordering::SeqCst) {
-            return Err("Image compression cancelled".to_string());
+            return Ok(());
         }
-        std::fs::write(output, optimized).map_err(|error| error.to_string())
+        std::fs::write(output, optimized)
+            .map_err(|error| ImageBatchError::new(IMAGE_OUTPUT, error.to_string()))
     } else {
-        let decoded = decode_oriented_image(input).map_err(|error| error.to_string())?;
+        let decoded = decode_oriented_image(input).map_err(|error| {
+            ImageBatchError::new(ImageBatchError::decoder_code(&error), error.to_string())
+        })?;
         if CANCEL_FLAG.load(Ordering::SeqCst) {
-            return Err("Image compression cancelled".to_string());
+            return Ok(());
         }
         write_compressed_image(
             &decoded, output, format, jpeg_quality, image::codecs::png::CompressionType::Best,
-        ).map_err(|error| error.to_string())
+        ).map_err(|error| ImageBatchError::new(IMAGE_OUTPUT, error.to_string()))
     }
-}
-
-pub(crate) fn compress_image_batch_blocking(
-    app_handle: tauri::AppHandle,
-    input_paths: Vec<String>,
-    output_dir: String,
-    quality: String,
-) -> Result<BatchConvertResult, String> {
-    use tauri::Emitter;
-
-    compress_image_batch_blocking_with_progress(input_paths, output_dir, quality, |progress| {
-        let _ = app_handle.emit("convert-progress", progress);
-    })
 }
 
 pub(crate) fn compress_image_batch_blocking_with_progress<F>(
@@ -334,13 +344,14 @@ pub(crate) fn compress_image_batch_blocking_with_progress<F>(
     output_dir: String,
     quality: String,
     mut emit_progress: F,
-) -> Result<BatchConvertResult, String>
+) -> Result<BatchConvertResult, ImageBatchError>
 where
     F: FnMut(ConvertProgress),
 {
     validate_image_compression_request(&input_paths, &quality)?;
 
-    let output_dir_path = validate_image_output_dir(&output_dir)?;
+    let output_dir_path = validate_image_output_dir(&output_dir)
+        .map_err(|error| ImageBatchError::new(IMAGE_OUTPUT, error))?;
 
     // PNG and WebP stay lossless; only JPEG changes visual quality.
     let jpeg_quality = match quality.as_str() {
@@ -354,6 +365,7 @@ where
     let mut success_count = 0usize;
     let mut fail_count = 0usize;
     let mut errors = Vec::new();
+    let mut diagnostic_codes = Vec::new();
     let mut original_size: u64 = 0;
     let mut compressed_size: u64 = 0;
     let mut seen = std::collections::BTreeSet::new();
@@ -385,7 +397,8 @@ where
             Ok(validated) => validated,
             Err(error) => {
                 fail_count += 1;
-                errors.push(error);
+                diagnostic_codes.push(error.code);
+                errors.push(error.message);
                 emit_progress(ConvertProgress {
                     file_name,
                     current: i + 1,
@@ -398,6 +411,7 @@ where
         };
         if !seen.insert(input.clone()) {
             fail_count += 1;
+            diagnostic_codes.push(IMAGE_INPUT);
             errors.push(format!("Duplicate image file: {}", file_name));
             emit_progress(ConvertProgress {
                 file_name,
@@ -417,12 +431,18 @@ where
             i
         ));
 
-        let result = write_compressed_image_file(&input, &temporary_output_path, format, jpeg_quality)
-            .and_then(|()| {
-                let input_size = std::fs::metadata(&input).map_err(|error| error.to_string())?.len();
-                let output_size = std::fs::metadata(&temporary_output_path).map_err(|error| error.to_string())?.len();
+        let write_result = write_compressed_image_file(&input, &temporary_output_path, format, jpeg_quality);
+        if CANCEL_FLAG.load(Ordering::SeqCst) {
+            let _ = std::fs::remove_file(&temporary_output_path);
+            break;
+        }
+        let result = write_result.and_then(|()| {
+                let input_size = std::fs::metadata(&input)
+                    .map_err(|error| ImageBatchError::new(IMAGE_INPUT, error.to_string()))?.len();
+                let output_size = std::fs::metadata(&temporary_output_path)
+                    .map_err(|error| ImageBatchError::new(IMAGE_OUTPUT, error.to_string()))?.len();
                 if output_size == 0 {
-                    return Err("Image encoder produced an empty output".to_string());
+                    return Err(ImageBatchError::new(IMAGE_OUTPUT, "Image encoder produced an empty output"));
                 }
                 Ok((input_size, output_size))
             });
@@ -435,6 +455,7 @@ where
                 if output_size < input_size {
                     if let Err(error) = publish_image_output(&temporary_output_path, &output_path) {
                         fail_count += 1;
+                        diagnostic_codes.push(IMAGE_OUTPUT);
                         errors.push(format!("{}: {}", file_name, error));
                         let _ = std::fs::remove_file(&temporary_output_path);
                         emit_progress(ConvertProgress {
@@ -465,7 +486,8 @@ where
             Err(e) => {
                 let _ = std::fs::remove_file(&temporary_output_path);
                 fail_count += 1;
-                errors.push(format!("{}: {}", file_name, e));
+                diagnostic_codes.push(e.code);
+                errors.push(format!("{file_name}: {}", e.message));
                 emit_progress(ConvertProgress {
                     file_name,
                     current: i + 1,
@@ -482,6 +504,7 @@ where
         fail_count,
         output_dir: output_dir_path.to_string_lossy().to_string(),
         errors,
+        diagnostic_codes,
         original_size: Some(original_size),
         compressed_size: Some(compressed_size),
     })

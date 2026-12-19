@@ -1,3 +1,4 @@
+import { reportFeatureFailure } from '../../platform/feature-diagnostics.js';
 import { createLifecycleScope } from '../../app/tool-lifecycle.js';
 import { applyTranslations } from '../../i18n.js';
 import { enhanceToolSelect } from '../../tool-custom-select.js';
@@ -8,7 +9,7 @@ import {
   createPptCompressManifest,
   sanitizePptCompressBaseName
 } from '../../ppt-compress-core.js';
-import { bindPptChrome, choosePptxFile, createOperationGuard, dragHasExternalFiles, isPptxFile, readPptxFile, registerNativePptxDrop, retainBrowserObjectUrl, setInteractiveLayer, uniqueOutputDirectory, writeUniqueFile } from './shared.js';
+import { bindPptChrome, createPptxFilePicker, createOperationGuard, dragHasExternalFiles, isPptxFile, readPptxFile, registerNativePptxDrop, retainBrowserObjectUrl, setInteractiveLayer, uniqueOutputDirectory, writeUniqueFile } from './shared.js';
 
 function createElement(documentRef, tag, className, text) {
   const element = documentRef.createElement(tag);
@@ -69,7 +70,7 @@ export function createPptCompressController({
   const successPath = byId('pptCompressSuccessPath');
   const successOpenFolder = byId('pptCompressSuccessOpenFolder');
   const successOk = byId('pptCompressSuccessOk');
-  const lifecycle = createLifecycleScope({ onError: error => console.error('[PPT Compress] dispose error:', error) });
+  const lifecycle = createLifecycleScope({ onError: error => reportFeatureFailure('ppt-compress', 'dispose', error) });
   const levelSelect = enhanceToolSelect(level);
   lifecycle.use(() => levelSelect?.dispose());
   refreshIcons();
@@ -149,12 +150,12 @@ export function createPptCompressController({
 
   function open() {
     session?.dispose();
-    session = createLifecycleScope({ onError: error => console.error('[PPT Compress] session cleanup:', error) });
+    session = createLifecycleScope({ onError: error => reportFeatureFailure('ppt-compress', 'session-dispose', error) });
     resetState();
     overlay.classList.add('visible'); overlay.setAttribute('aria-hidden', 'false');
     if (workspace) workspace.scrollTop = 0;
     plasma = initStandardToolPlasma(byId('pptCompressPlasmaBg'));
-    if (isTauri) void registerNativePptxDrop({ owner: session, isCurrent: () => isOpen(session), onVisibility: visible => { if (!busy) dropZone?.classList.toggle('visible', visible); }, onUnsupported: () => notify(text('unsupportedFormat')), onDrop: handleFile }).catch(error => console.error('[PPT Compress] drag registration failed:', error));
+    if (isTauri) void registerNativePptxDrop({ owner: session, isCurrent: () => isOpen(session), onVisibility: visible => { if (!busy) dropZone?.classList.toggle('visible', visible); }, onUnsupported: () => notify(text('unsupportedFormat')), onDrop: handleFile }).catch(error => reportFeatureFailure('ppt-compress', 'drag-register', error));
   }
 
   function close() {
@@ -179,7 +180,7 @@ export function createPptCompressController({
       return result;
     } catch (error) {
       if (!guard.isCurrent(operation)) return null;
-      console.error('[PPT Compress] analysis failed:', error); setProgress(0, text('processing'), false);
+      reportFeatureFailure('ppt-compress', 'analyze', error); setProgress(0, text('processing'), false);
       const message = String(error?.userMessage || error?.message || error); notify(message.includes('invalid_extension') ? text('unsupportedFormat') : message, { kind: 'error' }); return null;
     }
   }
@@ -234,7 +235,7 @@ export function createPptCompressController({
       if (successMeta) successMeta.textContent = result.already_optimized ? text('successOptimizedMeta') : text('successMeta');
       if (successOriginal) successOriginal.textContent = formatSize(result.original_bytes); if (successCompressed) successCompressed.textContent = formatSize(result.compressed_bytes); if (successSaved) successSaved.textContent = savingText(result); if (successPath) successPath.textContent = displayFilesystemPath(outputDir);
       setInteractiveLayer(successOverlay, true); setProgress(100, text('writing')); notify(text('exportDone', { saved: savingText(result) }));
-    } catch (error) { if (guard.isCurrent(operation)) { console.error('[PPT Compress] export failed:', error); notify(String(error?.userMessage || error?.message || error), { kind: 'error' }); } }
+    } catch (error) { if (guard.isCurrent(operation)) { reportFeatureFailure('ppt-compress', 'export', error); notify(String(error?.userMessage || error?.message || error), { kind: 'error' }); } }
     finally { if (!guard.isCurrent(operation)) return; busy = false; guard.finish(operation); setProgress(0, text('processing'), false); updateControls(); }
   }
 
@@ -264,7 +265,16 @@ export function createPptCompressController({
   lifecycle.event(overlay, 'dragleave', event => { if (event.target === overlay) dropZone?.classList.remove('visible'); });
   lifecycle.event(overlay, 'drop', event => { if (!dragHasExternalFiles(event)) return; event.preventDefault(); dropZone?.classList.remove('visible'); const dropped = Array.from(event.dataTransfer?.files || []).find(isPptxFile); if (dropped) void handleFile(dropped); else notify(text('unsupportedFormat')); });
   bindPptChrome(lifecycle, overlay, { onClose: close, openSettings, openSupport, openExternalUrl, handleWindowAction });
-  lifecycle.event(cta, 'click', () => { if (!busy) void choosePptxFile({ isTauri, input, onSelected: handleFile, onError: error => notify(String(error?.message || error)) }); });
+  const selectFile = createPptxFilePicker({
+    isTauri,
+    input,
+    getSession: () => session,
+    isCurrent: isOpen,
+    canPick: () => !busy,
+    onSelected: handleFile,
+    onError: error => notify(String(error?.message || error))
+  });
+  lifecycle.event(cta, 'click', selectFile);
   lifecycle.event(input, 'change', event => { const selected = event.target.files?.[0]; if (selected) void handleFile(selected); });
   lifecycle.event(level, 'change', () => { if (!inputBytes || busy) return; const owner = session; const operation = guard.begin(); if (!operation) return; operation.scope = createLifecycleScope(); operation.signal = operation.scope.abortController().signal; busy = true; updateControls(); setProgress(16, usesImageCompression() ? text('compressingImages') : text('analyzing')); void analyze(operation).finally(() => { if (!guard.isCurrent(operation)) return; busy = false; guard.finish(operation); updateControls(); hideProgressSoon(owner); }); });
   lifecycle.event(documentRef, 'keydown', event => {

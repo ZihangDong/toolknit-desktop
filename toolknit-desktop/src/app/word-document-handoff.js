@@ -3,7 +3,7 @@ export async function openWordDocumentSession(session, openLazyTool, loadEditor=
   try {
     const { createWordDocumentEditor } = await loadEditor();
     if (session.canTransfer && !session.canTransfer()) { session.release(); return; }
-    const instance = await openLazyTool('pdf-editor');
+    const instance = await openLazyTool('pdf-editor', { canActivate: () => session.canTransfer?.() ?? true });
     const editor = instance?.raw || instance;
     if (typeof editor?.openDocumentSession !== 'function') throw new Error('document-editor-unavailable');
     if(await editor.openDocumentSession(session, createWordDocumentEditor)===false)throw new Error('document-editor-unavailable');

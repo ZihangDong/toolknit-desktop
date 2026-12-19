@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { mkdtemp, rm, writeFile } from 'node:fs/promises';
-import os from 'node:os';
+import { testTempDir } from './lib/test-workspace.mjs';
 import path from 'node:path';
 import { PDFDocument } from 'pdf-lib';
 import { convertPdfToImages } from '../cli/lib/pdf-to-image-runtime.mjs';
@@ -242,7 +242,7 @@ assert.match(pdfToImageUiSource, /isTauri && operation\.type === 'export'/);
 assert.match(pdfToImageUiSource, /invoke\('write_pdf_to_image_page_json', \{/);
 assert.doesNotMatch(pdfToImageUiSource, /invoke\('write_pdf_to_image_page', bytes/);
 
-const runtimeDirectory = await mkdtemp(path.join(os.tmpdir(), 'toolknit-pdf-to-image-validation-'));
+const runtimeDirectory = await mkdtemp(path.join(testTempDir(), 'toolknit-pdf-to-image-validation-'));
 try {
   const sourceDocument = await PDFDocument.create();
   sourceDocument.addPage([612, 792]);

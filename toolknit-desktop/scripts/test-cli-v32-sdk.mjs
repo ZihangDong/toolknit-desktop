@@ -2,14 +2,14 @@ import assert from 'node:assert/strict';
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { StdioClientTransport } from '@modelcontextprotocol/sdk/client/stdio.js';
 import { mkdtemp, rm, readFile, writeFile, readdir } from 'node:fs/promises';
-import os from 'node:os';
+import { testTempDir } from './lib/test-workspace.mjs';
 import path from 'node:path';
 import { PDFDocument, StandardFonts } from 'pdf-lib';
 import { TOOL_DEFINITIONS } from '../cli/lib/tool-definitions.mjs';
 
 const cliPackage = JSON.parse(await readFile(new URL('../cli/package.json', import.meta.url), 'utf8'));
 
-const root = await mkdtemp(path.join(os.tmpdir(), 'toolknit-sdk-'));
+const root = await mkdtemp(path.join(testTempDir(), 'toolknit-sdk-'));
 const transport = new StdioClientTransport({ command: process.execPath, args: [path.resolve('cli/toolknit.mjs'), 'mcp', 'serve'], cwd: root, stderr: 'pipe' });
 let stderr = ''; transport.stderr.on('data', data => { stderr += data; });
 const client = new Client({ name: 'toolknit-v32-sdk-verification', version: '1.0.0' });

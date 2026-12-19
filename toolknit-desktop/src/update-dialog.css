@@ -59,9 +59,20 @@ html:root[data-theme] .update-dialog {
 .update-dialog-download span { overflow-wrap: anywhere; }
 .update-dialog .update-dialog-download:focus { outline: none; box-shadow: none; }
 .update-dialog .update-dialog-download:focus-visible { opacity: .88; }
-.update-dialog-status { min-height: 20px; font-size: 13px; line-height: 1.5; margin: 12px 0 0; color: var(--update-muted); }
-.update-dialog-status[data-error="true"] { color: #ed795c; }
-html:root[data-theme] .update-dialog-status[data-error="true"] { color: var(--tk-danger); }
+.update-dialog-progress { display: grid; justify-items: end; gap: 6px; margin: 0 0 10px; color: var(--update-muted); font-size: 13px; font-variant-numeric: tabular-nums; }
+.update-dialog-progress[hidden] { display: none; }
+.update-dialog-progress progress { display: block; width: 100%; height: 12px; accent-color: var(--update-action); }
+.update-dialog .update-dialog-website { display: inline-flex; align-items: center; justify-content: center; gap: 8px; min-height: 44px; max-width: 100%; margin-top: 6px; padding: 4px 12px; border: 0; border-radius: 8px; background: transparent; color: var(--update-fg); font: inherit; font-size: 14px; cursor: pointer; overflow-wrap: anywhere; }
+.update-dialog .update-dialog-website:hover, .update-dialog .update-dialog-website:focus-visible { background: var(--update-soft); }
+.update-dialog .update-dialog-website:focus-visible { outline: 2px solid var(--update-fg); outline-offset: -2px; }
+.update-dialog .update-dialog-website:disabled, .update-dialog .update-dialog-close:disabled { cursor: wait; opacity: .7; }
+.update-dialog .update-dialog-website[hidden] { display: none; }
+.update-dialog-website svg { flex: 0 0 16px; width: 16px; height: 16px; }
+.update-dialog-status, .update-dialog-website-status { font-size: 13px; line-height: 1.5; margin: 0 0 10px; color: var(--update-muted); }
+.update-dialog-website-status { margin: 4px 0 0; }
+.update-dialog-status:empty, .update-dialog-website-status:empty { display: none; }
+.update-dialog-status[data-error="true"], .update-dialog-website-status[data-error="true"] { color: #ed795c; }
+html:root[data-theme] .update-dialog [data-error="true"] { color: var(--tk-danger); }
 .update-dialog-note { color: var(--update-muted); font-size: 12px; line-height: 1.6; margin: 12px 0 0; }
 body.update-dialog-open { overflow: hidden; }
 @keyframes update-dialog-enter { from { opacity: 0; transform: translateY(10px); } to { opacity: 1; transform: translateY(0); } }

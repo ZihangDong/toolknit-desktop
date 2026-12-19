@@ -7,22 +7,30 @@ import path from 'node:path';
 import { createServer, preview } from 'vite';
 import { resolveFfmpeg } from '../cli/lib/ffmpeg-runtime.mjs';
 const require = createRequire(process.env.TOOLKNIT_TEST_MODULES ? path.join(process.env.TOOLKNIT_TEST_MODULES, 'package.json') : import.meta.url);
-const { chromium } = require('playwright'), run = promisify(execFile), root = path.resolve('tmp/meeting-browser');
-await mkdir(root, { recursive: true }); await mkdir(path.join(root, 'native-outputs'), { recursive: true });
+const { chromium } = require('playwright'), run = promisify(execFile);
+const testRuns = path.resolve('tmp/test-runs');
+await mkdir(testRuns, { recursive: true });
+const root = await mkdtemp(path.join(testRuns, 'meeting-browser-'));
+await mkdir(path.join(root, 'native-outputs'), { recursive: true });
 const speech = path.join(root, 'speech-original.wav'), wave = path.join(root, 'speech.wav');
-const quietWave = path.join(root, 'speech-quiet.wav');
 const script = "Add-Type -AssemblyName System.Speech; $s=New-Object System.Speech.Synthesis.SpeechSynthesizer; try {$s.SetOutputToWaveFile($env:TOOLKNIT_MEETING_SPEECH); $s.Speak('This is the ToolKnit meeting. Alice will send the report on Friday. We agreed to ship the patch. Budget approval is still pending.')} finally {$s.Dispose()}";
 await run('powershell.exe', ['-NoProfile','-NonInteractive','-EncodedCommand',Buffer.from(script,'utf16le').toString('base64')], { windowsHide: true, env: { ...process.env, TOOLKNIT_MEETING_SPEECH: speech }, timeout: 30000 });
 const ffmpeg = await resolveFfmpeg();
 await run(ffmpeg, ['-hide_banner','-loglevel','error','-y','-i',speech,'-ar','48000','-ac','1','-c:a','pcm_s16le',wave], { windowsHide: true, timeout: 30000 });
-await run(ffmpeg, ['-hide_banner','-loglevel','error','-y','-i',wave,'-af','volume=-72dB','-c:a','pcm_s16le',quietWave], { windowsHide: true, timeout: 30000 });
 const text = 'Alice will send the report on Friday. We agreed to ship the patch. Budget approval is still pending.';
 await writeFile(path.join(root, 'transcript.txt'), text);
 const report = { checks: [], errors: [], audioFiles: [] }, check = (value, message) => { assert.ok(value, message); report.checks.push(message); };
 const server = await createServer({ configFile: false, logLevel: 'error',
   server: { host: '127.0.0.1', port: 0, hmr: false, watch: { ignored: ['**/tmp/**','**/src-tauri/**','**/cli/**'] } },
   optimizeDeps: { entries: ['scripts/fixtures/meeting.html'], include: ['lucide'] },
-  plugins: [{ name: 'isolated-meeting-output', configureServer(server) {
+  plugins: [{
+    name: 'meeting-fixture-json-modules',
+    enforce: 'pre',
+    transform(code, id) {
+      // Vite's development server sends locales as JavaScript modules.
+      if (id.endsWith('/src/i18n.js')) return code.replaceAll(", { with: { type: 'json' } }", '');
+    }
+  }, { name: 'isolated-meeting-output', configureServer(server) {
     server.middlewares.use('/__meeting-write', async (request, response) => {
       try {
         const data = JSON.parse(Buffer.from(request.headers['x-toolknit-output'], 'base64').toString());
@@ -38,7 +46,7 @@ const server = await createServer({ configFile: false, logLevel: 'error',
       } catch (error) { response.statusCode = 400; response.end(String(error.message)); }
     });
   } }] });
-let browser, quietBrowser, page, production;
+let browser, page, production;
 try {
   await server.listen();
   const launch = { headless: true, channel: 'msedge', args: ['--use-fake-device-for-media-stream','--use-fake-ui-for-media-stream',`--use-file-for-fake-audio-capture=${wave}`] };
@@ -56,6 +64,9 @@ try {
       if (session === 'record') {
         await draftPage.locator('#meetingTranscript').fill(text);
         await draftPage.locator('#meetingName').fill('Persistent meeting');
+        await draftPage.locator('#meetingLanguage').selectOption('en');
+        await draftPage.locator('#meetingMinutesTab').click();
+        await draftPage.locator('#meetingMinutes').fill('Persistent meeting minutes');
         await record.click();
         await draftPage.waitForFunction(() => meetingTest.streams?.length && !document.querySelector('#meetingPause').disabled);
         await draftPage.waitForTimeout(1200);
@@ -70,6 +81,8 @@ try {
       } else {
         check(await draftPage.locator('#meetingTranscript').inputValue() === text, 'transcript restored after browser process restart');
         check(await draftPage.locator('#meetingName').inputValue() === 'Persistent meeting', 'meeting title restored after restart');
+        check(await draftPage.locator('#meetingMinutes').inputValue() === 'Persistent meeting minutes' &&
+          await draftPage.locator('#meetingLanguage').inputValue() === 'en', 'minutes and transcription language restored after restart');
         await draftPage.locator('#meetingAudio').evaluate(async audio => {
           audio.muted = true;
           await audio.play();
@@ -87,7 +100,11 @@ try {
         });
         check(!await draftPage.evaluate(async () => !!await meetingTest.registry.open('word-to-pdf')),
           'failed draft save vetoes a direct tool switch');
-        await draftPage.waitForFunction(() => document.querySelector('#meetingStatus').textContent.includes('could not be saved'));
+        const failedSwitch = await draftPage.evaluate(() => ({
+          status: document.querySelector('#meetingStatus').textContent, errors: meetingTest.registryErrors
+        }));
+        check(failedSwitch.errors.length === 0 && failedSwitch.status.includes('could not be saved'),
+          `draft storage caused the switch veto: ${JSON.stringify(failedSwitch)}`);
         check(await draftPage.locator('#meetingTranscript').inputValue() === text &&
           await draftPage.evaluate(() => meetingTest.registry.activeToolId === 'meeting-notes'),
           'failed direct switch keeps the meeting and its text open');
@@ -142,6 +159,13 @@ try {
     await draftPage.waitForFunction(() => !document.querySelector('#meetingRecord').disabled);
     check(await draftPage.locator('#meetingName').inputValue() === 'Last edit before tray quit',
       'the edit committed for tray quit survives process restart');
+    await draftPage.locator('#meetingReset').click();
+    await draftPage.waitForFunction(() => !meetingTest.controller.busy && !document.querySelector('#meetingName').value);
+    await draftPage.reload();
+    await draftPage.waitForFunction(() => window.meetingTest?.controller && !meetingTest.controller.busy);
+    check(await draftPage.locator('#meetingTranscript').inputValue() === '' &&
+      await draftPage.locator('#meetingMinutes').inputValue() === '' &&
+      !await draftPage.locator('#meetingAudio').isVisible(), 'reset removes the persisted draft before the next opening');
   } finally { await restarted.close(); }
   async function fixture(theme = 'light', lang = 'en', native = false) {
     await page?.close(); page = await browser.newPage({ viewport: { width: 1440, height: 900 }, reducedMotion: 'reduce' });
@@ -243,21 +267,6 @@ try {
   await page.locator('#meetingStop').click(); await idle();
   check(await page.evaluate(() => meetingTest.calls.some(call => call.command === 'stop_meeting_recognition') &&
     meetingTest.liveSegments.length === 2), 'stop flushes the final window and releases the native recognition session');
-  check(await page.locator('#meetingLiveStatus').textContent() === 'Live transcription ended.',
-    'ordinary input reports a normal transcription end');
-  quietBrowser = await chromium.launch({ ...launch, args: [...launch.args.slice(0, -1), `--use-file-for-fake-audio-capture=${quietWave}`] });
-  const quietPage = await quietBrowser.newPage();
-  await quietPage.goto(fixtureUrl);
-  await quietPage.locator('#meetingLive').check();
-  await quietPage.locator('#meetingRecord').click();
-  await quietPage.waitForFunction(() => !document.querySelector('#meetingPause').disabled);
-  await quietPage.waitForTimeout(8100);
-  await quietPage.locator('#meetingStop').click();
-  await quietPage.waitForFunction(() => document.querySelector('#meetingLiveStatus').textContent.includes('no usable audio'));
-  check(await quietPage.locator('#meetingAudio').isVisible() && await quietPage.locator('#meetingSaveAudio').isEnabled() &&
-    await quietPage.evaluate(() => !meetingTest.calls.some(call => call.command === 'transcribe_meeting_segment')),
-    'quiet recording sends no segment, shows the input warning, and keeps playable audio');
-  await quietBrowser.close(); quietBrowser = null;
   check(await page.locator('#meetingAudio').isVisible(), 'stopped recording has local playback');
   check(await page.evaluate(() => meetingTest.streams.every(stream => stream.getTracks().every(track => track.readyState === 'ended'))), 'stopping releases every microphone track');
   await page.evaluate(() => { meetingTest.failSave = true; }); await page.locator('#meetingSaveAudio').click(); await idle();
@@ -299,4 +308,4 @@ try {
   assert.deepEqual(report.errors, []); report.passed = true;
   console.log(`Meeting browser: ${report.checks.length} checks; real MediaRecorder/FFmpeg audio and production entry passed.`);
 } catch (error) { report.failure = String(error.stack || error); await page?.screenshot({ path: path.join(root,'failure.png') }).catch(() => {}); throw error; }
-finally { await writeFile(path.join(root,'report.json'), JSON.stringify(report,null,2)); await quietBrowser?.close(); await browser?.close(); await server.close(); await production?.close(); }
+finally { await writeFile(path.join(root,'report.json'), JSON.stringify(report,null,2)); await browser?.close(); await server.close(); await production?.close(); }

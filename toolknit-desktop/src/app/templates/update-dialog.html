@@ -11,8 +11,14 @@
       <i data-lucide="arrow-right" aria-hidden="true"></i>
       <div><span data-i18n="updateDialog.latest">最新版本</span><strong data-update-latest></strong></div>
     </div>
+    <div class="update-dialog-progress" data-update-progress hidden>
+      <progress max="100" data-update-meter data-i18n-aria-label="updateDialog.downloadProgress" aria-label="下载进度"></progress>
+      <span data-update-progress-detail aria-hidden="true"></span>
+    </div>
+    <p class="update-dialog-status" role="status"></p>
     <button class="update-dialog-download" data-update-download type="button"><i data-lucide="download" aria-hidden="true"></i><span></span></button>
-    <p class="update-dialog-status" role="status" aria-live="polite"></p>
-    <p class="update-dialog-note" data-i18n="updateDialog.note">请下载并安装新版，再重新打开 ToolKnit。你的本地文件不会被更新改动。</p>
+    <button class="update-dialog-website" data-update-website type="button" hidden><i data-lucide="external-link" aria-hidden="true"></i><span></span></button>
+    <p class="update-dialog-website-status" role="status"></p>
+    <p class="update-dialog-note"></p>
   </div>
 </dialog>

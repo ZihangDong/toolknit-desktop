@@ -8,11 +8,11 @@ import { createTablePdf } from './fixtures/pdf-table-fixture.mjs';
 const require = createRequire(process.env.TOOLKNIT_TEST_MODULES
   ? path.join(process.env.TOOLKNIT_TEST_MODULES, 'package.json') : import.meta.url);
 const { chromium } = require('playwright');
-const output = path.resolve('tmp/markdown-workspace');
+const output = path.resolve(process.env.TOOLKNIT_TEST_OUTPUT || 'tmp/test-runs/markdown-workspace');
 await mkdir(output, { recursive: true });
 const sample = Buffer.from(await createTablePdf({ continuation: true }));
-const server = await preview({ configFile: false, logLevel: 'error', preview: { host: '127.0.0.1', port: 0, open: false } });
-const browser = await chromium.launch({ headless: true, channel: process.env.TOOLKNIT_TEST_CHANNEL || 'msedge' });
+const server = await preview({ configFile: false, logLevel: 'error', build: { outDir: process.env.TOOLKNIT_TEST_DIST || 'dist' }, preview: { host: '127.0.0.1', port: 0, open: false } });
+const browser = await chromium.launch({ headless: true, ...(process.env.TOOLKNIT_TEST_BROWSER ? {executablePath:process.env.TOOLKNIT_TEST_BROWSER} : {channel:process.platform === 'win32' ? 'msedge' : undefined}) });
 const root = '#markdownEditorOverlay';
 const modal = '[data-md-export-success]';
 try {

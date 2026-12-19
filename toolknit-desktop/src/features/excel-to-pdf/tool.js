@@ -1,4 +1,4 @@
-import { createIcons, icons } from 'lucide';
+import { createIcons, icons } from '../../shared/icons.js';
 import { createExcelToPdfController } from './controller.js';
 import { excelToPdfTemplate } from './template.js';
 import './excel-to-pdf.css';

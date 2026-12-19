@@ -1,12 +1,12 @@
 import assert from 'node:assert/strict';
 import { access, mkdir, readFile, readdir, rm, stat, writeFile } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
+import { testTempDir } from './lib/test-workspace.mjs';
 import path from 'node:path';
 import { PDFDocument, StandardFonts } from 'pdf-lib';
 import { createCanvas } from '@napi-rs/canvas';
 
 const DEBUG_ENDPOINT = process.env.TOOLKNIT_CDP_ENDPOINT || 'http://127.0.0.1:9223';
-const root = path.join(tmpdir(), `toolknit-pdf-compress-native-qa-${Date.now()}`);
+const root = path.join(testTempDir(), `toolknit-pdf-compress-native-qa-${Date.now()}`);
 const inputDir = path.join(root, 'inputs');
 const outputDir = path.join(root, 'outputs');
 const reportPath = path.resolve('tmp', 'pdf-compress-native-report.json');
@@ -149,7 +149,7 @@ async function run() {
     generatedAt: new Date().toISOString(),
     input: original,
     results: [],
-    outputDir: 'TEMP/native-output',
+    outputDir,
     noGain: null,
     cancellation: null
   };
@@ -230,24 +230,26 @@ async function run() {
     await createTextPdf(cancelInput, 180, 4000);
     const cancelOutput = path.join(root, 'cancel-output');
     await mkdir(cancelOutput, { recursive: true });
+    const taskId = crypto.randomUUID();
+    assert.equal(await client.invoke('prepare_conversion', { taskId }), true);
     const cancelPromise = client.evaluate(`(async () => {
       try {
         return { ok: true, value: await window.__TAURI_INTERNALS__.invoke('compress_pdf', ${JSON.stringify({
-          inputPath: cancelInput, level: 'high', targetSizeMb: 5, outputDir: cancelOutput
+          inputPath: cancelInput, level: 'high', targetSizeMb: 5, outputDir: cancelOutput, taskId
         })}) };
       } catch (error) {
         return { ok: false, error: String(error) };
       }
     })()`);
-    let cancelTimer;
-    let settled = false;
-    cancelTimer = setInterval(() => {
-      if (!settled) void client.invoke('cancel_convert').catch(() => {});
-    }, 25);
-    const cancelResult = await cancelPromise.finally(() => {
-      settled = true;
-      clearInterval(cancelTimer);
-    });
+    let cancelResult;
+    try {
+      const accepted = await client.invoke('cancel_convert', { taskId });
+      cancelResult = await cancelPromise;
+      assert.equal(accepted, true, 'native compression accepts cancellation for its registered task');
+    } finally {
+      await Promise.allSettled([cancelPromise]);
+      await client.invoke('release_conversion', { taskId });
+    }
     assert.equal(cancelResult?.ok, false, 'native compression cancellation must reject the active operation');
     assert.match(cancelResult?.error || '', /cancelled/i);
     assert.deepEqual(await directoryEntries(cancelOutput), [], 'cancelled compression must publish no output or temp file');

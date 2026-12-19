@@ -1,3 +1,4 @@
+import { reportFeatureFailure } from '../platform/feature-diagnostics.js';
 import { createLifecycleScope } from './tool-lifecycle.js';
 import { backgroundGradientCss, CUSTOM_BACKGROUND_STORAGE_KEY, DEFAULT_DARK_BACKGROUND_SRC, initializeDefaultBackground, normalizeBackgroundGradient } from './custom-background-default.js';
 
@@ -66,7 +67,7 @@ export function createCustomBackgroundSettingsRuntime({
   const importStatus = root?.getElementById?.('settingsBackgroundImportStatus');
   const importTrack = root?.getElementById?.('settingsBackgroundImportTrack');
   const importLabelElement = root?.getElementById?.('settingsBackgroundImportLabel');
-  const scope = createLifecycleScope({ onError: error => console.error('[custom-background-settings] dispose failed:', error) });
+  const scope = createLifecycleScope({ onError: error => reportFeatureFailure('background-settings', 'dispose', error) });
   let renderToken = 0;
   let previewMedia = null;
   let previewMediaErrorRelease = null;
@@ -93,7 +94,7 @@ export function createCustomBackgroundSettingsRuntime({
       else windowRef?.localStorage?.setItem(storageKey, JSON.stringify(metadata));
       return true;
     } catch (error) {
-      console.warn('Unable to persist custom background metadata:', error);
+      reportFeatureFailure('background-settings', 'persist-metadata', error);
       return false;
     }
   }
@@ -249,7 +250,7 @@ export function createCustomBackgroundSettingsRuntime({
       dispatchChange(metadata, src);
     } catch (error) {
       if (token !== renderToken) return;
-      console.error('Failed to render custom background:', error);
+      reportFeatureFailure('background-settings', 'render', error);
       setSummary(null);
       syncControls();
       showToast(translate('settings.customBackgroundImportFailed'));
@@ -295,7 +296,7 @@ export function createCustomBackgroundSettingsRuntime({
       await render(metadata);
       setImportState(true, { percent: 100, phase: 'complete' });
     } catch (error) {
-      console.error('Failed to import browser background:', error);
+      reportFeatureFailure('background-settings', 'browser-import', error);
       setImportState(true, { percent: 0, phase: 'failed' });
       showToast(translate('settings.customBackgroundImportFailed'));
     } finally {
@@ -343,7 +344,7 @@ export function createCustomBackgroundSettingsRuntime({
       await render(metadata);
       setImportState(true, { percent: 100, phase: 'complete' });
     } catch (error) {
-      console.error('Failed to import desktop background:', error);
+      reportFeatureFailure('background-settings', 'desktop-import', error);
       setImportState(true, { percent: 0, phase: 'failed' });
       showToast(String(error?.message || error) || translate('settings.customBackgroundImportFailed'));
     } finally {
@@ -365,7 +366,7 @@ export function createCustomBackgroundSettingsRuntime({
       await render(null);
       showToast(translate('settings.customBackgroundCleared'));
     } catch (error) {
-      console.error('Failed to clear custom background:', error);
+      reportFeatureFailure('background-settings', 'clear', error);
       showToast(translate('settings.customBackgroundImportFailed'));
     } finally {
       clearing = false;

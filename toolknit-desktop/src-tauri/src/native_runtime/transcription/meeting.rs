@@ -129,7 +129,10 @@ pub(super) async fn run_owned(
     process.creation_flags(0x08000000);
     let mut child = process
         .spawn()
-        .map_err(|_| "transcription:engine-failed".to_string())?;
+        .map_err(|error| {
+            log::warn!(target: "toolknit::transcription", "error_id=TK-TRANS-001 stage=meeting-cli-spawn reason=io io_kind={:?} os_code={:?}", error.kind(), error.raw_os_error());
+            "transcription:engine-failed".to_string()
+        })?;
     let stdout = tokio::spawn(drain(child.stdout.take().unwrap()));
     let stderr = tokio::spawn(drain(child.stderr.take().unwrap()));
     let started = std::time::Instant::now();
@@ -138,6 +141,9 @@ pub(super) async fn run_owned(
             (started.elapsed().as_secs() > 7200).then(|| "meeting:timeout".to_string())
         });
         if let Some(error) = failure {
+            if error == "meeting:timeout" {
+                log::warn!(target: "toolknit::transcription", "error_id=TK-TRANS-002 stage=meeting-cli-wait reason=timeout timeout_ms=7200000");
+            }
             let _ = child.start_kill();
             break (child.wait().await, Some(error));
         }
@@ -145,6 +151,7 @@ pub(super) async fn run_owned(
             Ok(Some(status)) => break (Ok(status), None),
             Ok(None) => tokio::time::sleep(std::time::Duration::from_millis(40)).await,
             Err(error) => {
+                log::warn!(target: "toolknit::transcription", "error_id=TK-TRANS-002 stage=meeting-cli-wait reason=io io_kind={:?} os_code={:?}", error.kind(), error.raw_os_error());
                 let _ = child.start_kill();
                 let _ = child.wait().await;
                 break (Err(error), Some("transcription:engine-failed".into()));
@@ -157,8 +164,15 @@ pub(super) async fn run_owned(
         return Err(error);
     }
     job.check()?;
+    let status = status.map_err(|error| {
+        log::warn!(target: "toolknit::transcription", "error_id=TK-TRANS-002 stage=meeting-cli-status reason=io io_kind={:?} os_code={:?}", error.kind(), error.raw_os_error());
+        "transcription:engine-failed"
+    })?;
+    if !status.success() {
+        log::warn!(target: "toolknit::transcription", "error_id=TK-TRANS-002 stage=meeting-cli-exit reason=process-exit exit_code={:?}", status.code());
+    }
     Ok(std::process::Output {
-        status: status.map_err(|_| "transcription:engine-failed")?,
+        status,
         stdout,
         stderr,
     })
@@ -320,15 +334,22 @@ mod tests {
             .collect();
         let live = TeleprompterRecognitionState::default();
         let session = start_live_recognition(&live, "auto".into(), "meeting-live").await?;
-        let recognized = transcribe_live_audio(&live, session.clone(), samples.clone(), None).await?;
+        let recognized =
+            transcribe_live_audio(&live, session.clone(), samples.clone(), None).await?;
         if !["meeting", "report", "alice", "friday"]
             .iter()
             .any(|word| recognized.text.to_ascii_lowercase().contains(word))
         {
-            return Err(format!("live auto language did not transcribe: {}", recognized.text));
+            return Err(format!(
+                "live auto language did not transcribe: {}",
+                recognized.text
+            ));
         }
         stop_live_recognition(&live, &session)?;
-        if transcribe_live_audio(&live, session, samples, None).await.is_ok() {
+        if transcribe_live_audio(&live, session, samples, None)
+            .await
+            .is_ok()
+        {
             return Err("closed live session accepted audio".into());
         }
         // Exercise the same allowed output roots as production without changing

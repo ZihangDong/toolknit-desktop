@@ -1,7 +1,7 @@
 import { readFile, mkdtemp, rm, stat } from 'node:fs/promises';
 import { createReadStream } from 'node:fs';
 import { createHash } from 'node:crypto';
-import { tmpdir } from 'node:os';
+import { testTempDir } from './lib/test-workspace.mjs';
 import { join } from 'node:path';
 import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
@@ -17,20 +17,29 @@ const ocrVersion = (await read('native_runtime/ocr/runtime.rs')).match(/const VE
 if (!ocrVersion) throw new Error('Missing OCR runtime version');
 const origin = pinned.match(/RESOURCE_ORIGIN: &str = "(https:[^"]+)"/)?.[1];
 if (!origin) throw new Error('Missing pinned resource origin');
+const ocrMirror = pinned.match(/OCR_MIRROR_BASE: &str = "(https:[^"]+)"/)?.[1];
+if (!ocrMirror) throw new Error('Missing pinned OCR mirror');
+const resourceMirror = pinned.match(/RESOURCE_MIRROR_BASE: &str = "(https:[^"]+)"/)?.[1];
+if (!resourceMirror) throw new Error('Missing resource mirror');
 const sources = [...pinned.matchAll(/const (\w+_URL): &str =\s*"(https:[^"]+)"/g)].map(([, name, url]) => ({ name, url }));
 for (const model of ['base', 'small', 'medium']) {
   sources.push({ name: `whisper-${model}`, url: `${origin}/models/whisper/ggml-${model}.bin` });
+  sources.push({ name: `whisper-mirror-${model}`, url: `${resourceMirror}/models/whisper/ggml-${model}.bin` });
 }
+sources.push({ name: 'TRANSLATION_ENGINE_MIRROR_URL', url: `${resourceMirror}/translation/4.0.33/mtranserver.exe` });
 for (const record of records.data) {
   sources.push({ name: `translation-${record.name}`, url: `${origin}/translation/4.0.33/models/${record.attachment.filename}` });
+  sources.push({ name: `translation-mirror-${record.name}`, url: `${resourceMirror}/translation/4.0.33/models/${record.attachment.filename}` });
 }
 for (const file of ocr.files) {
   const path = `models/ocr/pp-ocrv5-mobile/${ocrVersion}/${file.name}`;
   const expected = [file.bytes, file.sha256];
   sources.push({ name: `ocr-${file.name}`, url: `${origin}/${path}`, expected });
+  sources.push({ name: `ocr-mirror-${file.name}`, url: `${ocrMirror}/${path}`, expected });
 }
-if (sources.length !== 4 + 3 + records.data.length + ocr.files.length ||
-    sources.some(source => new URL(source.url).origin !== "https://toolknit-downloads-u1ll6equ.cdn.7caiyun.com")) {
+const expectedOrigin = name => /mirror/i.test(name) ? 'https://hqyx.website' : origin;
+if (sources.length !== 8 + 6 + 2 * records.data.length + 2 * ocr.files.length ||
+    sources.some(source => new URL(source.url).origin !== expectedOrigin(source.name))) {
   throw new Error('Invalid resource source list');
 }
 const proxy = process.argv.find(arg => arg.startsWith('--proxy='))?.slice(8);
@@ -68,14 +77,14 @@ async function worker() {
 await Promise.all([worker(), worker(), worker()]);
 const verified = [];
 if (process.argv.includes('--verify-small') || process.argv.includes('--verify-office') || process.argv.includes('--verify-ocr')) {
-  const directory = await mkdtemp(join(tmpdir(), 'toolknit-source-audit-'));
+  const directory = await mkdtemp(join(testTempDir(), 'toolknit-source-audit-'));
   try {
     const ffmpegBytes = Number(dependencies.match(/FFMPEG_ARCHIVE_BYTES: u64 = ([\d_]+)/)[1].replaceAll('_', ''));
     const ffmpegHash = dependencies.match(/FFMPEG_ARCHIVE_SHA256: &str =\s*"([a-f\d]+)"/)[1];
     const officeBytes = Number(dependencies.match(/LIBREOFFICE_ARCHIVE_BYTES: u64 = ([\d_]+)/)[1].replaceAll('_', ''));
     const officeHash = dependencies.match(/LIBREOFFICE_ARCHIVE_SHA256: &str =\s*"([a-f\d]+)"/)[1];
     const bodySources = sources.filter(s =>
-      (process.argv.includes('--verify-small') && ['FFMPEG_URL', 'MATTING_URL', 'whisper-base'].includes(s.name))
+      (process.argv.includes('--verify-small') && ['FFMPEG_URL', 'FFMPEG_MIRROR_URL', 'MATTING_URL', 'whisper-base'].includes(s.name))
       || (process.argv.includes('--verify-office') && s.name.startsWith('LIBREOFFICE_'))
       || (process.argv.includes('--verify-ocr') && s.name.startsWith('ocr-')));
     for (const { name, url, expected: expectedFile } of bodySources) {
@@ -111,5 +120,5 @@ if (process.argv.includes('--verify-small') || process.argv.includes('--verify-o
 }
 console.log(JSON.stringify({ measuredAt: new Date().toISOString(), route: proxy ? 'local-proxy' : direct ? 'direct' : 'default', results, verified }, null, 2));
 
-if (results.some(result => result.failed || result.origin !== origin) ||
+if (results.some(result => result.failed || result.origin !== expectedOrigin(result.name)) ||
     verified.some(result => !result.verified)) process.exitCode = 1;

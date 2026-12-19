@@ -5,7 +5,7 @@ import { taskCenter } from '../../app/task-center.js';
 import { tauriCorePromise, loadTauriDialog } from '../../platform/tauri-runtime.js';
 import { writeUniqueBinaryFile } from '../../platform/binary-output.js';
 import { createLocalOcrRuntime } from '../../platform/local-ocr-runtime.js';
-import { captureError, capturePage, normalizedBox, openCapture, paintCanvas, releaseCanvas } from './media.js';
+import { captureError, capturePage, inputLimit, normalizedBox, openCapture, paintCanvas, releaseCanvas } from './media.js';
 
 export function positionBox(element, box) {
   Object.assign(element.style, {
@@ -20,8 +20,21 @@ export function appendBox(parent, box, style = '') {
   parent.append(element);
 }
 
-export function createCaptureWorkspace({ overlay, isTauri, chooseFile, invokeNative, getOutputDir,
-  ocrRuntime = createLocalOcrRuntime({ isTauri }), center = taskCenter }, toolId, setup) {
+export function createCaptureWorkspace(
+  {
+    overlay,
+    isTauri,
+    chooseFile,
+    invokeNative,
+    getOutputDir,
+    ocrRuntime = createLocalOcrRuntime({ isTauri }),
+    notify = message => globalThis.window?.showToast?.(message, { kind: 'error' }),
+    center = taskCenter
+  },
+  toolId,
+  setup,
+  { maxPdfBytes = inputLimit, pdfSizeErrorCode = 'size' } = {}
+) {
   const scope = createLifecycleScope();
   const q = part => overlay.querySelector('[data-part="' + part + '"]');
   const tr = (key, params) => t('home.capture.' + key, params);
@@ -51,7 +64,9 @@ export function createCaptureWorkspace({ overlay, isTauri, chooseFile, invokeNat
   function report(error) {
     const code = /(?:capture|ocr|ocr-edit):([a-z-]+)/.exec(String(error?.message || error))?.[1];
     const key = error?.name === 'AbortError' || code === 'cancelled' ? 'cancelled' : 'error.' + (code || 'failed');
-    notice(tr(key) === 'home.capture.' + key ? 'error.failed' : key, {}, key !== 'cancelled');
+    const resolvedKey = tr(key) === 'home.capture.' + key ? 'error.failed' : key;
+    notice(resolvedKey, {}, resolvedKey !== 'cancelled');
+    if (code === 'pdf-excel-size') notify(tr(resolvedKey), { kind: 'error' });
   }
   function clearOutput() {
     output = '';
@@ -162,7 +177,7 @@ export function createCaptureWorkspace({ overlay, isTauri, chooseFile, invokeNat
   async function importFile(file) {
     if (!file) return;
     await run('opening', async operation => {
-      const source = await openCapture(file, invoke, operation);
+      const source = await openCapture(file, invoke, operation, { maxPdfBytes, pdfSizeErrorCode });
       let view;
       try {
         view = await capturePage(source, 0, operation);

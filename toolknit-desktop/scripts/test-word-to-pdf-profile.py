@@ -8,6 +8,8 @@ from unittest.mock import patch
 from unittest.mock import Mock
 import subprocess
 
+from qa_workspace import test_temp_dir
+
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src-tauri/resources/office"))
 spec = importlib.util.spec_from_file_location("word_driver", Path(__file__).resolve().parents[1] / "src-tauri/resources/office/word-to-pdf.py")
 driver = importlib.util.module_from_spec(spec)
@@ -16,7 +18,7 @@ spec.loader.exec_module(driver)
 
 class CacheTests(unittest.TestCase):
     def setUp(self):
-        self.temp = tempfile.TemporaryDirectory(prefix="tk-word-cache-test-")
+        self.temp = tempfile.TemporaryDirectory(dir=test_temp_dir(), prefix="tk-word-cache-test-")
         self.root = Path(self.temp.name)
         self.profile = self.root / "profile"
         self.cache = self.root / "cache" / "runtime-id"
@@ -89,7 +91,7 @@ class SessionTests(unittest.TestCase):
         self.assertEqual(office.wait.call_count, 2)
 
     def test_partial_pdf_is_removed_and_errors_remain_stable(self):
-        with tempfile.TemporaryDirectory() as folder:
+        with tempfile.TemporaryDirectory(dir=test_temp_dir()) as folder:
             output = Path(folder) / "result.pdf"
             item = {"index": 5, "source": "sample.docx", "destination": str(output)}
             for error, expected in [(driver.WordError("invalid-document"), "invalid-document"), (RuntimeError("private contents"), "render-failed")]:

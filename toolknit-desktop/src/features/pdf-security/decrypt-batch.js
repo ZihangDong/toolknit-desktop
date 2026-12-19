@@ -1,7 +1,10 @@
 import { PDF_DECRYPT_LIMITS, assertPdfDecryptPassword, assertPdfDecryptSelection, getPdfDecryptErrorCode } from '../../pdf-decrypt-core.js';
 
 export const PDF_DECRYPT_MAX_FILES = 50;
-const ERROR_CODES = new Set(['invalid-password', 'input-too-large', 'too-many-pages', 'invalid-pdf', 'desktop-only', 'qpdf-unavailable', 'output-path', 'decryption-failed']);
+const ERROR_CODES = new Set([
+  'invalid-password', 'input-too-large', 'too-many-pages', 'invalid-pdf', 'desktop-only',
+  'qpdf-unavailable', 'output-path', 'output-invalid', 'decryption-failed'
+]);
 
 export function decryptErrorCode(error) {
   const code = getPdfDecryptErrorCode(error);

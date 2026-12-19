@@ -1,13 +1,13 @@
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
-import { mkdir, readFile, readdir, stat, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, readFile, readdir, rm, stat, writeFile } from 'node:fs/promises';
 import path from 'node:path';
-import { tmpdir } from 'node:os';
 import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
 import { PDFDocument } from 'pdf-lib';
 import { compressPdfFile } from '../cli/lib/pdf-runtime.mjs';
 import { compressionFixtures } from './lib/pdf-compress-fixtures.mjs';
+import { testTempDir } from './lib/test-workspace.mjs';
 
 const root = path.resolve('tmp/pdf-compress-redesign/samples');
 await mkdir(root, { recursive: true });
@@ -19,7 +19,6 @@ await writeFile(tiny, fixtures.tiny);
 const hash = bytes => createHash('sha256').update(bytes).digest('hex');
 const originalHash = hash(fixtures.image);
 const execute = promisify(execFile);
-const beforeCaches = new Set((await readdir(tmpdir())).filter(name => name.startsWith('toolknit-pdf-compress-')));
 const report = [];
 const run = async (label, args, options) => {
   const output = path.join(root, `${label}-${Date.now()}.pdf`);
@@ -46,6 +45,10 @@ const run = async (label, args, options) => {
   } else await assert.rejects(stat(output), { code: 'ENOENT' });
   return result;
 };
+const cacheRoot = await mkdtemp(path.join(testTempDir(), 'pdf-compress-cache-'));
+process.env.TMPDIR = cacheRoot;
+process.env.TMP = cacheRoot;
+process.env.TEMP = cacheRoot;
 try {
   const raster = await run('raster', { mode: 'raster', level: 'high' });
   assert.equal(raster.status, 'compressed');
@@ -82,6 +85,9 @@ try {
   await assert.rejects(stat(cancelledPath), { code: 'ENOENT' });
   assert.equal(hash(await readFile(input)), originalHash, 'original data is never changed');
   assert.deepEqual((await readdir(root)).filter(name => name.endsWith('.toolknit.tmp')), []);
-  assert.deepEqual((await readdir(tmpdir())).filter(name => name.startsWith('toolknit-pdf-compress-') && !beforeCaches.has(name)), []);
+  assert.deepEqual((await readdir(cacheRoot)).filter(name => name.startsWith('toolknit-pdf-compress-')), []);
   console.log('Real PDF raster/target/no-gain/already-compliant/geometry/cancellation and disk-cache checks passed.');
-} finally { await writeFile(path.join(root, 'report.json'), JSON.stringify(report, null, 2)); }
+} finally {
+  await rm(cacheRoot, { recursive: true, force: true });
+  await writeFile(path.join(root, 'report.json'), JSON.stringify(report, null, 2));
+}

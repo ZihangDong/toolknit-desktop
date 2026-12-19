@@ -10,6 +10,15 @@
         content: 'RATE';
       }
 
+      html:root[data-theme] .interest-calc-v2 .pdf-merge-v2-poster .pdf-merge-v2-title {
+        white-space: normal;
+        overflow-wrap: anywhere;
+      }
+
+      .interest-calc-v2 .interest-calc-mode-field {
+        grid-column: 1 / -1;
+      }
+
       .interest-calc-v2-body {
         grid-template-columns: minmax(286px, 356px) minmax(0, 1fr);
       }
@@ -58,6 +67,27 @@
         min-height: 46px;
       }
 
+      .interest-calc-v2 .interest-calc-assumptions,
+      .interest-calc-v2 .interest-calc-error {
+        grid-column: 1 / -1;
+        margin: 0;
+        color: var(--ink);
+        font-size: 13px;
+        line-height: 1.6;
+        overflow-wrap: anywhere;
+      }
+
+      .interest-calc-v2 .interest-calc-error {
+        padding: 10px 12px;
+        border: 1px solid currentColor;
+        border-radius: 8px;
+      }
+
+      .interest-calc-v2 input[aria-invalid="true"] {
+        outline: 2px solid var(--ink);
+        outline-offset: 2px;
+      }
+
       .interest-calc-v2 #interestCalcFreqField {
         grid-column: 1 / -1;
       }
@@ -77,6 +107,8 @@
 
       .interest-calc-v2 .mortgage-calc-result-content {
         min-height: 0;
+        grid-template-rows: auto auto minmax(300px, 1fr);
+        align-content: start;
       }
 
       .interest-calc-v2 .mortgage-calc-cards {
@@ -85,10 +117,78 @@
 
       .interest-calc-v2 .mortgage-calc-card {
         min-height: 118px;
+        container-type: inline-size;
+      }
+
+      .interest-calc-v2 .mortgage-calc-card:first-child {
+        --interest-result-max-size: 48px;
+      }
+
+      html:root[data-theme] .interest-calc-v2 .mortgage-calc-card .mortgage-calc-card-value {
+        font-size: clamp(14px, calc(135cqi / var(--interest-value-length, 12)), var(--interest-result-max-size, 32px));
+        white-space: nowrap;
+        word-break: normal;
       }
 
       .interest-calc-v2 .mortgage-calc-schedule-table {
         min-height: 0;
+      }
+
+      .interest-calc-v2 .mortgage-calc-schedule-section {
+        min-height: 300px;
+        grid-template-rows: auto minmax(150px, 1fr) auto;
+      }
+
+      .interest-calc-v2 .interest-calc-export-bar,
+      .interest-calc-v2 .interest-calc-pager {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        flex-wrap: wrap;
+        gap: 10px;
+        color: var(--ink);
+        font-size: 13px;
+        line-height: 1.5;
+      }
+
+      .interest-calc-v2 .interest-calc-pager[hidden] {
+        display: none;
+      }
+
+      .interest-calc-v2 #interestCalcExportStatus {
+        min-width: 0;
+        overflow-wrap: anywhere;
+      }
+
+      .interest-calc-v2 .interest-calc-page-buttons {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 6px;
+      }
+
+      .interest-calc-v2 .interest-calc-action {
+        min-height: 36px;
+        padding: 7px 10px;
+        border: 1px solid var(--line-strong);
+        border-radius: 8px;
+        background: var(--tk-inset);
+        color: var(--ink);
+        font: inherit;
+        cursor: pointer;
+      }
+
+      .interest-calc-v2 .interest-calc-action:disabled {
+        opacity: 0.5;
+        cursor: default;
+      }
+
+      .interest-calc-v2 .interest-calc-action:hover:not(:disabled) {
+        border-color: var(--ink);
+      }
+
+      .interest-calc-v2 .interest-calc-action:focus-visible {
+        outline: 2px solid var(--ink);
+        outline-offset: 2px;
       }
 
       .interest-calc-v2 .mortgage-calc-schedule-body {

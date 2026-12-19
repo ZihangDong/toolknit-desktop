@@ -38,13 +38,13 @@ pub(crate) fn get_install_config() -> Result<InstallConfig, String> {
         }
     }
 
-    // Fallback: return defaults if install_config.json not found (e.g. running without installer)
+    // NSIS writes install_lang.txt. Older installers may also have JSON config.
     if config_file.is_none() {
         let default_path = dirs::document_dir()
             .map(|d| d.join("ToolKnit").to_string_lossy().to_string())
             .unwrap_or_default();
         return Ok(InstallConfig {
-            language: "zh".to_string(),
+            language: get_install_lang().unwrap_or_else(|_| "zh".to_string()),
             install_path: default_path,
         });
     }

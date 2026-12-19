@@ -5,7 +5,9 @@ Set-Location -LiteralPath $appRoot
 $binary = Get-ChildItem -LiteralPath (Join-Path $appRoot 'src-tauri/target/debug/deps') -Filter 'toolknit_desktop_lib-*.exe' |
   Sort-Object LastWriteTime -Descending | Select-Object -First 1
 if (!$binary) { throw 'Run cargo test --manifest-path src-tauri/Cargo.toml --lib --no-run first.' }
-$fixtureRoot = Join-Path ([IO.Path]::GetTempPath()) ('ToolKnit-search-special-' + [guid]::NewGuid().ToString('N'))
+$testTemp = Join-Path $appRoot 'tmp/test-runs'
+New-Item -ItemType Directory -Force -Path $testTemp | Out-Null
+$fixtureRoot = Join-Path $testTemp ('ToolKnit-search-special-' + [guid]::NewGuid().ToString('N'))
 New-Item -ItemType Directory -Path $fixtureRoot | Out-Null
 Copy-Item -LiteralPath $binary.FullName -Destination (Join-Path $fixtureRoot 'search-tests.exe')
 $serviceScript = @'
@@ -34,7 +36,7 @@ if ($WholeMachine -and $serviceExit -eq 0) {
 @{ measuredAt=[DateTime]::UtcNow.ToString('o'); context='same account, filtered non-elevated medium-integrity token'; serviceExit=$serviceExit; wholeMachineExit=$wholeExit; remoteSmb='not tested' } |
   ConvertTo-Json | Set-Content -LiteralPath (Join-Path $target 'report.json') -Encoding UTF8
 $resolvedFixture = (Resolve-Path -LiteralPath $fixtureRoot).Path
-$resolvedTemp = [IO.Path]::GetFullPath([IO.Path]::GetTempPath()).TrimEnd('\') + '\'
+$resolvedTemp = (Resolve-Path -LiteralPath $testTemp).Path.TrimEnd('\') + '\'
 if (!$resolvedFixture.StartsWith($resolvedTemp, [StringComparison]::OrdinalIgnoreCase) -or
     !(Split-Path -Leaf $resolvedFixture).StartsWith('ToolKnit-search-special-')) { throw 'Unexpected test cleanup path' }
 Remove-Item -LiteralPath $resolvedFixture -Recurse -Force

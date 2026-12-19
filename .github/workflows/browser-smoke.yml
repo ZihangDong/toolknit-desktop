@@ -1,0 +1,70 @@
+name: Production browser gates
+
+on:
+  workflow_call:
+    inputs:
+      ref:
+        type: string
+        required: false
+        default: ''
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  browser:
+    name: Critical browser paths and performance budgets
+    runs-on: windows-latest
+    timeout-minutes: 30
+    defaults:
+      run:
+        working-directory: toolknit-desktop
+    env:
+      TOOLKNIT_SMOKE_OUTPUT: tmp/test-runs/ci-browser-smoke
+      TOOLKNIT_TEST_FFMPEG: tmp/test-runs/ci-browser-smoke/fixtures/ffmpeg.exe
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+        with:
+          ref: ${{ inputs.ref || github.ref }}
+      - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: toolknit-desktop/package-lock.json
+      - name: Install locked dependencies and Chromium
+        run: |
+          npm ci
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          npx --no-install playwright install chromium
+      - name: Prepare locked browser video fixture dependency
+        shell: pwsh
+        run: |
+          $fixtureRoot = Join-Path $PWD 'tmp/test-runs/ci-browser-smoke/fixtures'
+          New-Item -ItemType Directory -Path $fixtureRoot -Force | Out-Null
+          $archive = Join-Path $fixtureRoot 'ffmpeg.gz'
+          Invoke-WebRequest -Uri 'https://github.com/eugeneware/ffmpeg-static/releases/download/b6.1.1/ffmpeg-win32-x64.gz' -OutFile $archive -MaximumRetryCount 3
+          if ((Get-FileHash -LiteralPath $archive -Algorithm SHA256).Hash.ToLowerInvariant() -ne '8883a3dffbd0a16cf4ef95206ea05283f78908dbfb118f73c83f4951dcc06d77') { throw 'FFmpeg archive integrity check failed' }
+          $source = [IO.File]::OpenRead($archive)
+          $gzip = [IO.Compression.GZipStream]::new($source, [IO.Compression.CompressionMode]::Decompress)
+          $destination = [IO.File]::Create((Join-Path $PWD $env:TOOLKNIT_TEST_FFMPEG))
+          try { $gzip.CopyTo($destination) } finally { $destination.Dispose(); $gzip.Dispose(); $source.Dispose() }
+      - name: Build production and verify browser gates
+        run: npm run test:browser-smoke
+      - name: Upload reports, logs and screenshots
+        if: always()
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7
+        with:
+          name: production-browser-gates
+          path: |
+            toolknit-desktop/tmp/test-runs/ci-browser-smoke/**/*.json
+            toolknit-desktop/tmp/test-runs/ci-browser-smoke/**/*.log
+            toolknit-desktop/tmp/test-runs/ci-browser-smoke/**/*.png
+            toolknit-desktop/tmp/test-runs/ci-browser-smoke/**/*.jpg
+            toolknit-desktop/tmp/test-runs/ci-browser-smoke/**/*.jpeg
+            toolknit-desktop/tmp/test-runs/ci-browser-smoke/**/*.webp
+            !toolknit-desktop/tmp/test-runs/ci-browser-smoke/dist/**
+            !toolknit-desktop/tmp/test-runs/ci-browser-smoke/fixtures/**
+            !toolknit-desktop/tmp/test-runs/ci-browser-smoke/**/vite-cache/**
+          retention-days: 7
+          if-no-files-found: warn

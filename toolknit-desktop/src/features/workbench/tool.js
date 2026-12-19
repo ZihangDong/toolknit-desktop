@@ -34,5 +34,9 @@ export function initDocumentWorkbenchTool(context){
   const handlers=Object.assign({},...Array.from(controllers.values(),controller=>controller.actions));bindActions(overlay,handlers,message,events.signal);
   applyCopy(overlay,getLang());context.refreshIcons?.();
   const unsubscribe=onLangChange(()=>{applyCopy(overlay,getLang());for(const controller of controllers.values())controller.language?.();});
-  return {open(id){applyCopy(overlay,getLang());modal.open();show(id);q(`[data-wb-tab="${tab}"]`).focus({preventScroll:true});},close,dispose(){unsubscribe();events.abort();modal.dispose();}};
+  return {open(id){applyCopy(overlay,getLang());modal.open();show(id);q(`[data-wb-tab="${tab}"]`).focus({preventScroll:true});},
+    async openRecording(path, id) {
+      if (tab === 'subtitle-workbench') await controllers.get(tab).openRecording(path, id);
+    },
+    close,dispose(){unsubscribe();events.abort();modal.dispose();}};
 }

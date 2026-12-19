@@ -5,6 +5,8 @@ import unittest
 import tempfile
 import zipfile
 
+from qa_workspace import test_temp_dir
+
 OFFICE = Path(__file__).resolve().parents[1] / "src-tauri/resources/office"
 sys.path.insert(0, str(OFFICE))
 from types import SimpleNamespace
@@ -237,7 +239,7 @@ class TypographyTests(unittest.TestCase):
         return str(path)
 
     def test_document_compression_is_recovered_and_applied_once(self):
-        with tempfile.TemporaryDirectory() as folder:
+        with tempfile.TemporaryDirectory(dir=test_temp_dir()) as folder:
             source = self.document(folder, "compressPunctuation")
             settings = Properties(CharacterCompressionType=0)
             document = SimpleNamespace(createInstance=lambda service: settings)
@@ -248,14 +250,14 @@ class TypographyTests(unittest.TestCase):
                 self.assertEqual(layout.source_character_compression(self.document(folder, value)), expected)
 
     def test_paragraph_or_style_typography_is_not_replaced_by_global_switch(self):
-        with tempfile.TemporaryDirectory() as folder:
+        with tempfile.TemporaryDirectory(dir=test_temp_dir()) as folder:
             for override in ("kinsoku", "wordWrap", "overflowPunct", "topLinePunct"):
                 for local, style in [(f"<w:{override}/>", ""), ("", f"<w:{override}/>")]:
                     source = self.document(folder, "compressPunctuation", local, style)
                     self.assertIsNone(layout.source_character_compression(source))
 
     def test_invalid_xml_and_missing_settings_leave_typography_untouched(self):
-        with tempfile.TemporaryDirectory() as folder:
+        with tempfile.TemporaryDirectory(dir=test_temp_dir()) as folder:
             path = Path(folder) / "sample.docx"
             with zipfile.ZipFile(path, "w") as archive:
                 archive.writestr("word/document.xml", "<document/>")
@@ -272,7 +274,7 @@ class TypographyTests(unittest.TestCase):
         doc, _ = model([body])
         settings = Properties(CharacterCompressionType=0)
         doc.createInstance = lambda service: settings
-        with tempfile.TemporaryDirectory() as folder:
+        with tempfile.TemporaryDirectory(dir=test_temp_dir()) as folder:
             source = self.document(folder, "compressPunctuation")
             original = Path(source).read_bytes()
             changes = layout.apply_docx_layout_compatibility(doc, source, fake_uno())
@@ -359,7 +361,7 @@ class FontBindingTests(unittest.TestCase):
         self.assertEqual(quote.find(ns + "rPr/" + ns + "rFonts").get(ns + "eastAsiaTheme"), "minorHAnsi")
 
     def test_font_only_import_copy_preserves_source_and_other_parts_on_failure(self):
-        with tempfile.TemporaryDirectory() as folder:
+        with tempfile.TemporaryDirectory(dir=test_temp_dir()) as folder:
             source = Path(folder) / "input.docx"
             body = self.document('<w:r><w:rPr><w:rFonts w:hAnsi="Western" w:eastAsia="Asian"/></w:rPr><w:t>甲“乙”</w:t></w:r>')
             with zipfile.ZipFile(source, "w") as archive:
@@ -407,7 +409,7 @@ class ImportStyleTests(unittest.TestCase):
         self.assertIsNone(layout.distinct_style_names(rewritten))
 
     def test_import_copy_keeps_other_parts_and_is_removed_on_failure(self):
-        with tempfile.TemporaryDirectory() as folder:
+        with tempfile.TemporaryDirectory(dir=test_temp_dir()) as folder:
             source = Path(folder) / "input.docx"
             body = b'<document>cached content, fields and drawings</document>'
             media = bytes(range(256))
@@ -430,7 +432,7 @@ class ImportStyleTests(unittest.TestCase):
             self.assertEqual(source.read_bytes(), original)
 
     def test_unambiguous_and_legacy_documents_need_no_copy(self):
-        with tempfile.TemporaryDirectory() as folder:
+        with tempfile.TemporaryDirectory(dir=test_temp_dir()) as folder:
             source = Path(folder) / "input.docx"
             with zipfile.ZipFile(source, "w") as archive:
                 archive.writestr("word/styles.xml", f'<w:styles xmlns:w="{layout.WORD_XML[1:-1]}"/>')

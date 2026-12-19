@@ -492,8 +492,10 @@ pub(super) fn bootstrap(app: &tauri::AppHandle) {
                             vec![path.clone()],
                             rule.output.clone(),
                             rule.format.clone(),
+                            None,
                         )
                         .await
+                        .map_err(String::from)
                         .and_then(|result| {
                             if result.fail_count > 0 {
                                 Err(result.errors.join("\n"))
@@ -506,8 +508,10 @@ pub(super) fn bootstrap(app: &tauri::AppHandle) {
                             vec![path.clone()],
                             rule.output.clone(),
                             rule.quality.clone(),
+                            None,
                         )
                         .await
+                        .map_err(String::from)
                         .and_then(|result| {
                             if result.fail_count > 0 {
                                 Err(result.errors.join("\n"))
@@ -577,7 +581,7 @@ mod tests {
     use super::*;
     #[test]
     fn baseline_and_copy_are_non_destructive() {
-        let root = std::env::temp_dir().join(format!("toolknit-folder-{}", next_id()));
+        let root = crate::test_temp_dir().join(format!("toolknit-folder-{}", next_id()));
         let input = root.join("in");
         let output = root.join("out");
         std::fs::create_dir_all(&input).unwrap();
@@ -618,7 +622,7 @@ mod tests {
     }
     #[test]
     fn only_new_stable_fingerprints_run_once() {
-        let root = std::env::temp_dir().join(format!("toolknit-folder-stability-{}", next_id()));
+        let root = crate::test_temp_dir().join(format!("toolknit-folder-stability-{}", next_id()));
         let input = root.join("in");
         let output = root.join("out");
         std::fs::create_dir_all(&input).unwrap();

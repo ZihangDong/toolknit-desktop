@@ -1,3 +1,4 @@
+import { reportFeatureFailure } from '../../platform/feature-diagnostics.js';
 import { createLifecycleScope } from '../../app/tool-lifecycle.js';
 import { AiProviderError, AI_PROVIDER_LIMITS } from '../../ai-provider-core.js';
 import {
@@ -275,7 +276,7 @@ export function initAiTranslateTool({
       notify(copy('fileLoaded', { name: documentResult.name }));
     } catch (error) {
       if (runId !== readRunId || !isCurrent(token)) return;
-      console.error('AI translate document read failed:', error);
+      reportFeatureFailure('ai-translate', 'document-read', error);
       notify(documentErrorMessage(error));
     } finally {
       if (runId === readRunId && isCurrent(token)) overlay.classList.remove('is-reading-file');
@@ -301,7 +302,7 @@ export function initAiTranslateTool({
       }
     } catch (error) {
       if (!isCurrent(token)) return;
-      console.error('AI translate file picker failed:', error);
+      reportFeatureFailure('ai-translate', 'file-open', error);
       notify(copy('readFailed'));
     }
   }
@@ -386,7 +387,9 @@ export function initAiTranslateTool({
   }
 
   function reportRequestError(error, controller, timedOut) {
-    console.error('[AI Translate] Error:', error);
+    if (!controller.signal.aborted || timedOut || error?.code === 'timeout') {
+      reportFeatureFailure('ai-translate', 'ai-request', timedOut || error?.code === 'timeout' ? 'ai-translate:request-timeout' : error);
+    }
     if (controller.signal.aborted || error?.code === 'timeout') {
       if (timedOut || error?.code === 'timeout') alert(copy('requestTimeout'));
     } else if (error instanceof AiTranslateError) {
@@ -484,7 +487,7 @@ export function initAiTranslateTool({
       dropCard,
       isTauri,
       onFile: loadDocument,
-      onError: error => console.error('AI translate drag registration failed:', error)
+      onError: error => reportFeatureFailure('ai-translate', 'drag-register', error)
     });
   }
 

@@ -1,6 +1,5 @@
 import MarkdownIt from 'markdown-it';
 import taskLists from 'markdown-it-task-lists';
-import katex from 'katex';
 
 export const MARKDOWN_DRAFT_KEY = 'toolknit.markdown.draft.v1';
 
@@ -25,29 +24,16 @@ export const DEFAULT_MARKDOWN = `# ToolKnit Markdown 文档
 | 本地草稿 | 可用 | 不会上传文档内容 |
 | 离线导出 | 可用 | Markdown 或精美 HTML |
 
-## Mermaid 示例
-
-\`\`\`mermaid
-flowchart LR
-  A[写作] --> B[预览]
-  B --> C[导出]
-\`\`\`
-
-## 数学公式
-
-行内公式：$E = mc^2$
-
-块级公式：
-
-$$
-f(x) = \\int_{-\\infty}^{\\infty} \\hat f(\\xi)e^{2\\pi i\\xi x} d\\xi
-$$
-
 ---
 
 继续写下你的内容。`;
 
 function installMathRules(md, output = 'htmlAndMathml') {
+  let mathRenderer = null;
+  md.setMathRenderer = renderer => { mathRenderer = renderer; };
+  const renderMath = (content, displayMode = false) => mathRenderer
+    ? mathRenderer.renderToString(content, { throwOnError: false, output, displayMode })
+    : md.utils.escapeHtml(`${displayMode ? '$$' : '$'}${content}${displayMode ? '$$' : '$'}`);
   md.inline.ruler.after('escape', 'math_inline', (state, silent) => {
     if (state.src[state.pos] !== '$' || state.src[state.pos + 1] === '$') return false;
     const end = state.src.indexOf('$', state.pos + 1);
@@ -74,8 +60,8 @@ function installMathRules(md, output = 'htmlAndMathml') {
     state.line = next + 1;
     return true;
   });
-  md.renderer.rules.math_inline = (tokens, index) => katex.renderToString(tokens[index].content, { throwOnError: false, output });
-  md.renderer.rules.math_block = (tokens, index) => `<div class="md-math-block">${katex.renderToString(tokens[index].content, { displayMode: true, throwOnError: false, output })}</div>`;
+  md.renderer.rules.math_inline = (tokens, index) => renderMath(tokens[index].content);
+  md.renderer.rules.math_block = (tokens, index) => `<div class="md-math-block">${renderMath(tokens[index].content, true)}</div>`;
 }
 
 export function createMarkdownRenderer(output = 'htmlAndMathml') {
@@ -94,6 +80,12 @@ export function createMarkdownRenderer(output = 'htmlAndMathml') {
   md.renderer.rules.table_close = () => '</table></div>\n';
   installMathRules(md, output);
   return md;
+}
+
+/** Inspect parsed tokens so escaped dollars/code fences cannot trigger math downloads. */
+export function markdownNeedsMath(tokens) {
+  return tokens.some(token => token.type === 'math_inline' || token.type === 'math_block'
+    || (token.children && markdownNeedsMath(token.children)));
 }
 
 /** Removes metadata comments from rendered output while keeping them in the source. */

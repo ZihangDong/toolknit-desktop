@@ -606,7 +606,7 @@ pub(super) fn enumerate_dxgi_adapters() -> Vec<DxgiAdapterInfo> {
     let factory: IDXGIFactory1 = match unsafe { CreateDXGIFactory1() } {
         Ok(factory) => factory,
         Err(error) => {
-            log::warn!("DXGI adapter enumeration is unavailable: {}", error);
+            log::warn!("error_id=TK-SYS-006 stage=display-adapter-enumeration reason=dxgi-unavailable hresult={:#010x}", error.code().0 as u32);
             return Vec::new();
         }
     };

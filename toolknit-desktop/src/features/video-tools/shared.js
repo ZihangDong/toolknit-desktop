@@ -1,3 +1,4 @@
+import { reportFeatureFailure } from '../../platform/feature-diagnostics.js';
 import { loadTauriWebview, tauriCorePromise } from '../../platform/tauri-runtime.js';
 import { createPreviewRequest } from './preview-request.js';
 
@@ -66,7 +67,7 @@ async function runQueuedVideoPreview(state, { notify = () => {}, invoke = null }
     if (request.token === state.token && !state.errorShown) {
       state.errorShown = true;
       notify('无法生成视频预览帧，仍可继续导出。');
-      console.warn('Video preview frame failed:', error);
+      reportFeatureFailure('video-tools', 'preview-frame', error);
     }
   } finally {
     state.inFlight = false;

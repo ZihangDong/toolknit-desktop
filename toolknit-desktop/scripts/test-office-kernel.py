@@ -7,6 +7,8 @@ import tempfile
 import unittest
 from unittest.mock import patch
 
+from qa_workspace import test_temp_dir
+
 ROOT = Path(__file__).resolve().parents[1] / "office-kernel"
 sys.path.insert(0, str(ROOT))
 import kernel
@@ -20,7 +22,7 @@ class KernelPreparationTests(unittest.TestCase):
         self.assertFalse(lock["releaseGate"]["visualFidelityApproved"])
 
     def test_prepare_is_idempotent_and_conflicts_do_not_reset_user_changes(self):
-        with tempfile.TemporaryDirectory() as folder:
+        with tempfile.TemporaryDirectory(dir=test_temp_dir()) as folder:
             work = Path(folder)
             source, package = work / "src", work / "package"
             source.mkdir()
@@ -51,7 +53,7 @@ class KernelPreparationTests(unittest.TestCase):
             self.assertEqual(file.read_text(), "unrelated user edit\n")
 
     def test_receipt_does_not_turn_configured_or_stale_build_into_a_pass(self):
-        with tempfile.TemporaryDirectory() as folder:
+        with tempfile.TemporaryDirectory(dir=test_temp_dir()) as folder:
             work = Path(folder)
             (work / "build").mkdir()
             lock = {"kernelId": "test", "upstream": {"commit": "a" * 40}, "patches": [],
@@ -74,7 +76,7 @@ class KernelPreparationTests(unittest.TestCase):
                 self.assertFalse(kernel.status(work, lock)["nativeImportCppunitPassed"])
 
     def test_overlapping_patch_stack_preserves_user_index_and_applies_once(self):
-        with tempfile.TemporaryDirectory() as folder:
+        with tempfile.TemporaryDirectory(dir=test_temp_dir()) as folder:
             work = Path(folder)
             source, package = work / "src", work / "package"
             source.mkdir()
@@ -115,7 +117,7 @@ class KernelPreparationTests(unittest.TestCase):
                 self.assertEqual(kernel.run(["git", "diff", "--cached"], source), user_index)
 
     def test_unlocked_source_edit_invalidates_a_success_receipt(self):
-        with tempfile.TemporaryDirectory() as folder:
+        with tempfile.TemporaryDirectory(dir=test_temp_dir()) as folder:
             work = Path(folder)
             source = work / "src"
             source.mkdir()
@@ -139,7 +141,7 @@ class KernelPreparationTests(unittest.TestCase):
             self.assertFalse(kernel.status(work, lock)["nativeImportCppunitPassed"])
 
     def test_patch_tampering_is_rejected_before_git_is_invoked(self):
-        with tempfile.TemporaryDirectory() as folder:
+        with tempfile.TemporaryDirectory(dir=test_temp_dir()) as folder:
             root = Path(folder)
             (root / "change.patch").write_bytes(b"changed")
             (root / "kernel.lock.json").write_text(json.dumps({"patches": [
