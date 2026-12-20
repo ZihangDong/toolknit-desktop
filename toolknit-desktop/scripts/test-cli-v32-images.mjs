@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { mkdtemp, writeFile, readFile, rm, readdir } from 'node:fs/promises';
 import path from 'node:path';
-import os from 'node:os';
+import { testTempDir } from './lib/test-workspace.mjs';
 import sharp from 'sharp';
 import JSZip from 'jszip';
 import { PDFDocument } from 'pdf-lib';
@@ -10,7 +10,7 @@ import { withPdf } from '../cli/lib/pdf-headless.mjs';
 import { createCanvas } from '@napi-rs/canvas';
 import { decode as decodeBmp } from 'bmp-ts';
 
-const root = await mkdtemp(path.join(os.tmpdir(), 'toolknit-cli-images-'));
+const root = await mkdtemp(path.join(testTempDir(), 'toolknit-cli-images-'));
 const file = name => path.join(root, name);
 const call = (name, args, options) => executeTool(`toolknit_${name}`, args, options);
 try {

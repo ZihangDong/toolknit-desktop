@@ -1,0 +1,72 @@
+{
+  "basis": "2026-12-06 production build: static JS 592051 B, CSS 385715 B, HTML 167154 B; byte limits allow 10-15% growth. Three cold browser contexts per run, reduced motion, local production preview: independently accepted medians startup 763.5ms and first PDF editor 174.4ms; ceilings 2000/750ms allow Windows CI scheduling variation. Native calibration uses only four final isolated debug WebView2 runs: binary-native-liI1Ds, native-memory-budget-cpyLZA, native-memory-budget-AoLT8T, native-memory-budget-dk95mL. Every case uses a fresh process and a verified separate app/core/log/WebView profile directory beneath temporary storage; DevTools UI is disabled. Valid 24/150 MiB PDF observations include native input read/hash and real WebView IPC. Maxima and actual growth margins are listed below; thresholds are unchanged. Growth margin means (limit / observedMaximum - 1) * 100. Process sampling targets 50ms, but Get-Process overhead and scheduling can lengthen intervals and short transients may be missed. Lifetime peaks remain diagnostic and are never summed as a simultaneous peak.",
+  "nativeCalibration": {
+    "date": "2026-12-06",
+    "sampleIntervalTargetMs": 50,
+    "runs": [
+      "tmp/test-runs/seven-items-runtime-20261206/binary-native-liI1Ds/report.json",
+      "tmp/test-runs/native-memory-budget-cpyLZA/binary-native-TFayvR/report.json",
+      "tmp/test-runs/native-memory-budget-AoLT8T/binary-native-nchuvL/report.json",
+      "tmp/test-runs/native-memory-budget-dk95mL/binary-native-3P9DKn/report.json"
+    ],
+    "observedMaxima": [
+      {
+        "name": "24MiB",
+        "peakSampledNativeWorkingSetBytes": 227803136,
+        "peakSampledWebviewWorkingSetBytes": 549654528,
+        "peakSampledWebviewPrivateBytes": 474615808,
+        "readAndConvertMs": 151.7,
+        "growthMarginPercent": {
+          "peakSampledNativeWorkingSetBytes": 31.7,
+          "peakSampledWebviewWorkingSetBytes": 91.0,
+          "peakSampledWebviewPrivateBytes": 100.2,
+          "readAndConvertMs": 888.8
+        }
+      },
+      {
+        "name": "150MiB",
+        "peakSampledNativeWorkingSetBytes": 1298403328,
+        "peakSampledWebviewWorkingSetBytes": 1382686720,
+        "peakSampledWebviewPrivateBytes": 1195147264,
+        "readAndConvertMs": 1109.3,
+        "growthMarginPercent": {
+          "peakSampledNativeWorkingSetBytes": 30.9,
+          "peakSampledWebviewWorkingSetBytes": 51.9,
+          "peakSampledWebviewPrivateBytes": 59.0,
+          "readAndConvertMs": 350.7
+        }
+      }
+    ]
+  },
+  "startup": {
+    "javascriptBytes": 680000,
+    "cssBytes": 425000,
+    "htmlBytes": 185000,
+    "totalBytes": 1280000
+  },
+  "browser": {
+    "startupMs": 2000,
+    "firstToolMs": 750,
+    "startupFontBytes": 250000
+  },
+  "native": [
+    {
+      "name": "24MiB",
+      "minimumInputBytes": 24000000,
+      "maximumInputBytes": 26000000,
+      "peakSampledNativeWorkingSetBytes": 300000000,
+      "peakSampledWebviewWorkingSetBytes": 1050000000,
+      "peakSampledWebviewPrivateBytes": 950000000,
+      "readAndConvertMs": 1500
+    },
+    {
+      "name": "150MiB",
+      "minimumInputBytes": 150000000,
+      "maximumInputBytes": 160000000,
+      "peakSampledNativeWorkingSetBytes": 1700000000,
+      "peakSampledWebviewWorkingSetBytes": 2100000000,
+      "peakSampledWebviewPrivateBytes": 1900000000,
+      "readAndConvertMs": 5000
+    }
+  ]
+}

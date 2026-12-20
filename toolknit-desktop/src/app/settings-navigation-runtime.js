@@ -1,3 +1,4 @@
+import { reportFeatureFailure } from '../platform/feature-diagnostics.js';
 import { createLifecycleScope } from './tool-lifecycle.js';
 
 /** Route Settings shortcuts and keep Escape ahead of suspended tool listeners. */
@@ -7,7 +8,7 @@ export function createSettingsNavigationRuntime({
   settingsOverlay,
   getActivePage = () => null,
   onClose = () => {},
-  onError = error => console.error('Settings navigation failed:', error)
+  onError = error => reportFeatureFailure('settings-navigation', 'navigate', error)
 } = {}) {
   const scope = createLifecycleScope({ onError });
   const shortcuts = settingsOverlay?.querySelector('.settings-v2-poster-list');

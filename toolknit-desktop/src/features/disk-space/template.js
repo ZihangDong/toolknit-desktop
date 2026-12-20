@@ -1,7 +1,7 @@
 import { toolTopbarMarkup } from '../../shared/tool-page-shell.js';
 const tr=key=>`data-i18n="home.diskSpace.${key}"`,button=(id,key,extra='')=>`<button id="diskSpace${id}" type="button" ${extra} ${tr(key)}></button>`;
 export default `<div id="diskSpaceOverlay" class="disk-space-tool pdf-merge-overlay pdf-merge-v2 tool-page-v2-overlay" role="dialog" aria-modal="true" aria-labelledby="diskSpaceTitle" aria-hidden="true" inert>
-${toolTopbarMarkup({tag:'DISK SPACE · TOOL PAGE 3.4',closeAttr:'data-disk-space-close'})}
+${toolTopbarMarkup({tag:'DISK SPACE · TOOL PAGE 3.5',closeAttr:'data-disk-space-close'})}
 <main class="disk-space-layout"><header class="disk-space-header"><div><h1 id="diskSpaceTitle" ${tr('title')}></h1><p class="disk-space-muted" ${tr('intro')}></p></div><div class="disk-space-actions">${button('Choose','choose','data-primary')}${button('Rescan','rescan')}${button('Cancel','cancel','hidden aria-describedby="diskSpaceRemovalWarning"')}${button('Clear','clear')}</div></header>
 <div class="disk-space-status"><p id="diskSpaceStatus" role="status" aria-live="polite"></p><p id="diskSpaceProgress" hidden></p><p id="diskSpaceScanningPath" class="disk-space-muted" hidden></p><p id="diskSpaceRemovalWarning" hidden ${tr('removalWarning')}></p></div>
 <p id="diskSpaceMethod" class="disk-space-muted" ${tr('method')}></p>

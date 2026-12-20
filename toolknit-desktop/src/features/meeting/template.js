@@ -2,7 +2,7 @@ import { toolTopbarMarkup } from '../../shared/tool-page-shell.js';
 const tr = key => `data-i18n="home.meeting.${key}"`;
 const button = (id, key, icon, extra = '') => `<button id="meeting${id}" type="button" ${extra}>${icon ? `<i data-lucide="${icon}" aria-hidden="true"></i>` : ''}<span ${tr(key)}></span></button>`;
 export default `<div id="meetingOverlay" class="meeting-tool pdf-merge-overlay pdf-merge-v2 tool-page-v2-overlay" role="dialog" aria-modal="true" aria-labelledby="meetingTitle" aria-hidden="true" inert>
-${toolTopbarMarkup({ tag: 'MEETING · TOOL PAGE 3.4', closeAttr: 'data-meeting-close' })}
+${toolTopbarMarkup({ tag: 'MEETING · TOOL PAGE 3.5', closeAttr: 'data-meeting-close' })}
 <main class="meeting-layout"><section class="meeting-controls" aria-labelledby="meetingTitle">
   <h1 id="meetingTitle" ${tr('title')}></h1><p class="meeting-muted" ${tr('intro')}></p>
   ${button('JumpEditor', 'jumpEditor', 'notebook-text', 'class="meeting-mobile-link"')}

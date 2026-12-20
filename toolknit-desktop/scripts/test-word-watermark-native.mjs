@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { mkdir, mkdtemp, readFile, writeFile, copyFile, readdir, rm } from 'node:fs/promises';
 import path from 'node:path';
-import os from 'node:os';
+import { testTempDir } from './lib/test-workspace.mjs';
 import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
 import { createHash } from 'node:crypto';
@@ -68,7 +68,7 @@ const controller=new AbortController(); const cancelled=await word_to_pdf({input
 assert.equal(cancelled.outputs.length,1);assert.equal(cancelled.files[1].status,'cancelled');await inspect(cancelled.outputs[0].output_path,[1,2,3],'cancelled-kept');checks.push('cancelling after first publication retains exactly that stamped PDF and reports remaining items cancelled');
 const fontBytes=new Uint8Array(await readFile('public/assets/fonts/NotoSansSC-Regular.ttf'));
 const layer=await createWordWatermark(textSettings,{fontBytes}), imageLayer=await createWordWatermark({type:'image',pages:'2',angle:-45,opacity:0.5},{imageBytes:new Uint8Array(await readFile(png))});
-const nativeRoot=await mkdtemp(path.join(os.tmpdir(),'toolknit-watermark-native-'));const requests=path.join(root,'native-requests.json');
+const nativeRoot=await mkdtemp(path.join(testTempDir(),'toolknit-watermark-native-'));const requests=path.join(root,'native-requests.json');
 await writeFile(requests,JSON.stringify([{inputs:[source,short],watermark:{pdfBase64:Buffer.from(layer.bytes).toString('base64'),pages:'1,3'}},{inputs:[source],refresh:true,watermark:{pdfBase64:Buffer.from(imageLayer.bytes).toString('base64'),pages:'2'}}]));
 const native=await run('cargo',['test','--manifest-path','src-tauri/Cargo.toml','word_watermark_real_runtime_qa','--lib','--','--ignored','--test-threads=1'],{env:{...process.env,TOOLKNIT_WORD_WATERMARK_REQUESTS:requests,TOOLKNIT_WORD_WATERMARK_OUTPUT:nativeRoot},windowsHide:true,timeout:300000,maxBuffer:4*1024*1024});
 await writeFile(path.join(root,'native-tests.log'),native.stdout+native.stderr);const nativeReport=JSON.parse(await readFile(path.join(nativeRoot,'report.json'),'utf8'));
@@ -77,7 +77,7 @@ await writeFile(path.join(root,'native-report.json'),JSON.stringify(nativeReport
 await inspect(nativeReport[0].files[0].outputPath,[1,3],'rust-text');await inspect(nativeReport[1].files[0].outputPath,[2],'rust-image',true);
 assert.match(nativeReport[0].files[1].error,/watermark-pages/);assert.equal(nativeReport[1].files[0].fieldUpdate.enabled,true);checks.push('actual Rust batch stamps text/image before publication, isolates page-range failures and composes with internal field refresh');
 assert.equal(hash(await readFile(source)),sourceHash);assert.equal(hash(await readFile(zip)),zipHash); checks.push('source DOCX and ZIP hashes unchanged');
-assert.ok(path.resolve(nativeRoot).startsWith(path.resolve(os.tmpdir())+path.sep) && path.basename(nativeRoot).startsWith('toolknit-watermark-native-'));
+assert.ok(path.resolve(nativeRoot).startsWith(path.resolve(testTempDir())+path.sep) && path.basename(nativeRoot).startsWith('toolknit-watermark-native-'));
 await rm(nativeRoot,{recursive:true,force:true});
 const evidence={root,checks,outputs,sourceUnchanged:true,zipUnchanged:true};await writeFile(path.join(root,'report.json'),JSON.stringify(evidence,null,2));await writeFile(path.join(base,'report.json'),JSON.stringify(evidence,null,2));
 console.log(`Word watermark: ${checks.length} real acceptance groups, ${outputs.length} independently inspected PDFs.`);

@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { execFileSync, spawn } from 'node:child_process';
 import { mkdir, mkdtemp, readFile, rm, writeFile, copyFile } from 'node:fs/promises';
-import os from 'node:os';
+import { testTempDir } from './lib/test-workspace.mjs';
 import path from 'node:path';
 import { PDFDocument, StandardFonts } from 'pdf-lib';
 import JSZip from 'jszip';
@@ -62,7 +62,7 @@ function runMcp(entry, cwd, requests) {
   });
 }
 
-const tempRoot = await mkdtemp(path.join(os.tmpdir(), 'toolknit-current-cli-'));
+const tempRoot = await mkdtemp(path.join(testTempDir(), 'toolknit-current-cli-'));
 const snapshot = path.join(tempRoot, 'source', 'toolknit-desktop'), consumer = path.join(tempRoot, 'consumer');
 try {
   const gitRoot = run('git', ['rev-parse', '--show-toplevel'], projectRoot).trim();
@@ -179,7 +179,7 @@ try {
   }
   console.log(`Current-source npm package passed: ${pack.filename}; ${pack.size} bytes; ${TOOL_DEFINITIONS.length} MCP tools; installed CLI DOCX and MCP image PDF verified.`);
 } finally {
-  assert.equal(path.dirname(tempRoot), path.resolve(os.tmpdir()));
+  assert.equal(path.dirname(tempRoot), path.resolve(testTempDir()));
   assert.ok(path.basename(tempRoot).startsWith('toolknit-current-cli-'));
   await rm(tempRoot, { recursive: true, force: true, maxRetries: 3, retryDelay: 250 });
 }

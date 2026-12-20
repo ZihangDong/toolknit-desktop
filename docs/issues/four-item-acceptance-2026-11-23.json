@@ -1,0 +1,506 @@
+{
+  "at": "2026-11-23T08:32:25.507Z",
+  "timezone": "Asia/Shanghai",
+  "status": "partial; new-source installed acceptance and current OCR/PDF scope passed; remote SMB continuity remains open",
+  "published": false,
+  "committed": false,
+  "installer": {
+    "path": "toolknit-desktop/src-tauri/target/release/bundle/nsis/ToolKnit Four Item Acceptance_3.4.0_x64-setup.exe",
+    "bytes": 219053185,
+    "sha256": "a6790895e612fd061d2febe1bcd2516ad6b27ea016c02d12874bd64781005507",
+    "installedAppSha256": "ee44feeaa6574edf519bae909f5c8fccb9d90bd13e68393548567b5ae272b71f",
+    "identity": "com.toolknit.fouritemacceptance",
+    "cleanStandardUsers": 2,
+    "cleanups": [
+      {
+        "at": "2026-11-23T08:22:04.3989899Z",
+        "temporaryProfileRemoved": true
+      },
+      {
+        "temporaryProfileRemoved": true,
+        "at": "2026-11-23T08:27:10.9674507Z"
+      }
+    ]
+  },
+  "fileSearch": {
+    "status": "partial",
+    "change": {
+      "scanFrameTimeoutSeconds": {
+        "before": 8,
+        "after": 30
+      },
+      "failureRetrySeconds": {
+        "before": 30,
+        "after": 5
+      },
+      "interactiveAndCancellationDeadlines": "unchanged",
+      "tradeoff": "A longer scan deadline can delay reporting a share offline."
+    },
+    "regression": {
+      "passed": 55,
+      "ignored": 10
+    },
+    "baselineForced": {
+      "evidence": "toolknit-desktop/tmp/search-special/smb-stress.log",
+      "status": "passed",
+      "changes": [
+        {
+          "operation": "create",
+          "ms": 3009
+        },
+        {
+          "operation": "rename",
+          "ms": 2608
+        },
+        {
+          "operation": "delete",
+          "ms": 1807
+        },
+        {
+          "operation": "create",
+          "ms": 5217
+        },
+        {
+          "operation": "rename",
+          "ms": 3110
+        },
+        {
+          "operation": "delete",
+          "ms": 3610
+        },
+        {
+          "operation": "create",
+          "ms": 1806
+        },
+        {
+          "operation": "rename",
+          "ms": 4612
+        },
+        {
+          "operation": "delete",
+          "ms": 2307
+        },
+        {
+          "operation": "create",
+          "ms": 3510
+        },
+        {
+          "operation": "rename",
+          "ms": 2206
+        },
+        {
+          "operation": "delete",
+          "ms": 2107
+        },
+        {
+          "operation": "create",
+          "ms": 3710
+        },
+        {
+          "operation": "rename",
+          "ms": 6525
+        },
+        {
+          "operation": "delete",
+          "ms": 2006
+        },
+        {
+          "operation": "create",
+          "ms": 2105
+        },
+        {
+          "operation": "rename",
+          "ms": 43747
+        },
+        {
+          "operation": "delete",
+          "ms": 1303
+        },
+        {
+          "operation": "create",
+          "ms": 1906
+        },
+        {
+          "operation": "rename",
+          "ms": 6521
+        },
+        {
+          "operation": "delete",
+          "ms": 1405
+        },
+        {
+          "operation": "create",
+          "ms": 3311
+        },
+        {
+          "operation": "rename",
+          "ms": 4816
+        },
+        {
+          "operation": "delete",
+          "ms": 1404
+        },
+        {
+          "operation": "create",
+          "ms": 7422
+        },
+        {
+          "operation": "rename",
+          "ms": 5518
+        },
+        {
+          "operation": "delete",
+          "ms": 41941
+        },
+        {
+          "operation": "create",
+          "ms": 2108
+        },
+        {
+          "operation": "rename",
+          "ms": 3111
+        },
+        {
+          "operation": "delete",
+          "ms": 2912
+        }
+      ],
+      "successfulScanMaxMs": 7161,
+      "scanFailures": [
+        {
+          "ms": 11446,
+          "result": "Err(\"file-search:scope-timeout\")"
+        },
+        {
+          "ms": 9732,
+          "result": "Err(\"file-search:scope-timeout\")"
+        }
+      ],
+      "maxMutationMs": 29457
+    },
+    "fixedForced": {
+      "evidence": "toolknit-desktop/tmp/search-special/smb-fixed-stress.log",
+      "status": "passed",
+      "changes": [
+        {
+          "operation": "create",
+          "ms": 5320
+        },
+        {
+          "operation": "rename",
+          "ms": 3487
+        },
+        {
+          "operation": "delete",
+          "ms": 3714
+        },
+        {
+          "operation": "create",
+          "ms": 4816
+        },
+        {
+          "operation": "rename",
+          "ms": 3912
+        },
+        {
+          "operation": "delete",
+          "ms": 1369
+        },
+        {
+          "operation": "create",
+          "ms": 6725
+        },
+        {
+          "operation": "rename",
+          "ms": 3011
+        },
+        {
+          "operation": "delete",
+          "ms": 1505
+        },
+        {
+          "operation": "create",
+          "ms": 3612
+        },
+        {
+          "operation": "rename",
+          "ms": 2106
+        },
+        {
+          "operation": "delete",
+          "ms": 1405
+        },
+        {
+          "operation": "create",
+          "ms": 3611
+        },
+        {
+          "operation": "rename",
+          "ms": 4316
+        },
+        {
+          "operation": "delete",
+          "ms": 3412
+        },
+        {
+          "operation": "create",
+          "ms": 2508
+        },
+        {
+          "operation": "rename",
+          "ms": 4417
+        },
+        {
+          "operation": "delete",
+          "ms": 1404
+        },
+        {
+          "operation": "create",
+          "ms": 11639
+        },
+        {
+          "operation": "rename",
+          "ms": 2610
+        },
+        {
+          "operation": "delete",
+          "ms": 4615
+        },
+        {
+          "operation": "create",
+          "ms": 3411
+        },
+        {
+          "operation": "rename",
+          "ms": 2408
+        },
+        {
+          "operation": "delete",
+          "ms": 2910
+        },
+        {
+          "operation": "create",
+          "ms": 2708
+        },
+        {
+          "operation": "rename",
+          "ms": 12044
+        },
+        {
+          "operation": "delete",
+          "ms": 1404
+        },
+        {
+          "operation": "create",
+          "ms": 4012
+        },
+        {
+          "operation": "rename",
+          "ms": 2106
+        },
+        {
+          "operation": "delete",
+          "ms": 4513
+        }
+      ],
+      "successfulScanMaxMs": 11894,
+      "scanFailures": [],
+      "maxMutationMs": 8496
+    },
+    "periodicFailure": {
+      "evidence": "toolknit-desktop/tmp/search-special/smb-final-periodic.log",
+      "status": "failed",
+      "changes": [],
+      "successfulScanMaxMs": 3949,
+      "scanFailures": [
+        {
+          "ms": 36279,
+          "result": "Err(\"file-search:scope-timeout\")"
+        },
+        {
+          "ms": 6705,
+          "result": "Err(\"file-search:cancelled\")"
+        }
+      ],
+      "maxMutationMs": 2515
+    },
+    "periodicRetry": {
+      "evidence": "toolknit-desktop/tmp/search-special/smb-final-periodic-retry.log",
+      "status": "passed",
+      "changes": [
+        {
+          "operation": "create",
+          "ms": 30699
+        },
+        {
+          "operation": "rename",
+          "ms": 35818
+        },
+        {
+          "operation": "delete",
+          "ms": 30702
+        },
+        {
+          "operation": "create",
+          "ms": 32002
+        },
+        {
+          "operation": "rename",
+          "ms": 31900
+        },
+        {
+          "operation": "delete",
+          "ms": 31501
+        }
+      ],
+      "successfulScanMaxMs": 7522,
+      "scanFailures": [],
+      "maxMutationMs": 2357
+    },
+    "portProbeFailureObserved": true,
+    "remaining": [
+      "server/network intermittent unreachability and longer SMB metadata stalls",
+      "new-deadline outage/recovery continuity"
+    ]
+  },
+  "dependencies": {
+    "task": "TK-001",
+    "cleanProfile": true,
+    "primaryFault": "process-only loopback proxy rejects primary HTTPS CONNECT with 503; mirror bypasses proxy",
+    "observedPrimaryFailures": 13,
+    "downloads": {
+      "matting": {
+        "seconds": 103.049,
+        "passed": true,
+        "inference": "actual CPU; RGBA output"
+      },
+      "whisper": {
+        "seconds": 304.938,
+        "passed": true,
+        "model": "Base",
+        "bytes": 147951465
+      },
+      "translation": {
+        "seconds": 366.738,
+        "passed": true,
+        "downloadBytes": 201647315,
+        "decompressedFiles": 7,
+        "bidirectionalInference": true
+      },
+      "libreoffice": {
+        "seconds": 492.122,
+        "passed": true,
+        "archiveBytes": 372948992,
+        "managedExtraction": true,
+        "statusApiPreferredBundled": true,
+        "independentManagedProbe": true
+      }
+    },
+    "independentChecks": [
+      "Installed application exposes the real Tauri runtime",
+      "Installed translation decompressed hash matches lex.50.50.enzh.s2t.bin.zst",
+      "Installed translation decompressed hash matches model.enzh.intgemm.alphas.bin.zst",
+      "Installed translation decompressed hash matches srcvocab.enzh.spm.zst",
+      "Installed translation decompressed hash matches trgvocab.enzh.spm.zst",
+      "Installed translation decompressed hash matches lex.50.50.zhen.s2t.bin.zst",
+      "Installed translation decompressed hash matches model.zhen.intgemm.alphas.bin.zst",
+      "Installed translation decompressed hash matches vocab.zhen.spm.zst",
+      "Installed translation engine matches its pinned size and SHA-256",
+      "Translation installation completed its built-in bidirectional inference smoke test",
+      "Managed LibreOffice exists independently of the bundled office kernel",
+      "Extracted managed LibreOffice completes an independent version probe"
+    ],
+    "whisperFix": {
+      "issue": "old Whisper folder relied on system CRT/OpenMP DLLs inaccessible to the fresh standard user",
+      "files": 4,
+      "manifest": "toolknit-desktop/src-tauri/resources/whisper/msvc-runtime.json",
+      "finalInstalledChecks": [
+        "Installed application exposes the real Tauri runtime",
+        "Final NSIS installs pinned app-local msvcp140.dll",
+        "Final NSIS installs pinned app-local vcruntime140.dll",
+        "Final NSIS installs pinned app-local vcruntime140_1.dll",
+        "Final NSIS installs pinned app-local vcomp140.dll",
+        "Final NSIS starts with an empty model cache",
+        "Unmodified final NSIS payload transcribes speech under a second fresh standard user"
+      ],
+      "fixtureReuse": "run-1 public fallback download, pinned hash, copied as an explicit test fixture; this phase does not repeat the network download",
+      "actualFinalInference": true
+    },
+    "remaining": [
+      "Whisper Small/Medium full installed downloads and inference not repeated"
+    ]
+  },
+  "ocrPdf": {
+    "checks": [
+      "Installed application exposes the real Tauri runtime",
+      "Installed background sampling preserves every stamp/table pixel and matches the independent reference",
+      "Installed undo restores every source pixel",
+      "Installed editor loads a local TTF",
+      "Installed editor rejects missing local-font glyphs",
+      "Installed searchable PDF preserves logical vertical reading order",
+      "Installed PDF text coordinates follow the vertical layout",
+      "Installed editor releases local fonts on close",
+      "Source image remains unchanged",
+      "Installed scanned PDF transfers into the image repair editor",
+      "Installed scanned repair exports the expected sampled/stamp/table pixels",
+      "Installed scanned repair saves a new raster PDF through native file output",
+      "Installed filter-chains shows a removal difference",
+      "Installed filter-chains exports correctly through native file output",
+      "Installed inherited-forms shows a removal difference",
+      "Installed inherited-forms exports correctly through native file output",
+      "Installed CalGray-false shows a removal difference",
+      "Installed CalGray-false exports correctly through native file output",
+      "Installed CalGray-true shows a removal difference",
+      "Installed CalGray-true exports correctly through native file output",
+      "Installed CalRGB-false shows a removal difference",
+      "Installed CalRGB-false exports correctly through native file output",
+      "Installed CalRGB-true shows a removal difference",
+      "Installed CalRGB-true exports correctly through native file output",
+      "Installed nonisolated shows a removal difference",
+      "Installed nonisolated exports correctly through native file output",
+      "Installed stamp-popup shows a removal difference",
+      "Installed stamp-popup exports correctly through native file output",
+      "Installed stamp-states shows a removal difference",
+      "Installed stamp-states exports correctly through native file output"
+    ],
+    "errors": [],
+    "render": {
+      "pixelChecks": 31,
+      "pdfjsComparisons": 31,
+      "qpdfChecks": 7,
+      "nativeChecksSkipped": false
+    },
+    "sourceSelection": "synthetic fixtures through HTML file input in the installed real WebView2",
+    "nativeOutput": true,
+    "remainingOcr": [
+      "automatic arbitrary-texture repair",
+      "vertical punctuation shaping",
+      "automatic original font identification/matching",
+      "OTF not separately rerun in this installer"
+    ],
+    "remainingPdf": [
+      "complex nonisolated transparency groups",
+      "ICC/named custom color spaces",
+      "locked/reply-linked stamps"
+    ]
+  },
+  "gates": {
+    "securityRelease": 2253,
+    "whisperPeImportTables": 13,
+    "appLocalRuntimeDependencies": 4,
+    "artifactAudit": {
+      "public": 20,
+      "built": 590,
+      "nativeResources": 4730
+    },
+    "nativeLoaderAudit": "passed; 30 imports",
+    "fileSearchContract": "passed",
+    "dependencyContract": "passed",
+    "transcriptionContract": "passed"
+  },
+  "localEvidence": [
+    "toolknit-desktop/tmp/four-item-acceptance-2026-11-23/run-1",
+    "toolknit-desktop/tmp/four-item-acceptance-2026-11-23/run-2",
+    "toolknit-desktop/tmp/search-special"
+  ]
+}

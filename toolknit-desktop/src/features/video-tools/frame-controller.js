@@ -1,8 +1,10 @@
+import { reportFeatureFailure } from '../../platform/feature-diagnostics.js';
 import { createPreviewPlayback } from './preview-playback.js';
 import { createPreviewRequest } from './preview-request.js';
 import { createLifecycleScope } from '../../app/tool-lifecycle.js';
 import { onLangChange } from '../../i18n.js';
-import { loadTauriDialog, tauriCorePromise, tauriEventPromise } from '../../platform/tauri-runtime.js';
+import { tauriCorePromise, tauriEventPromise } from '../../platform/tauri-runtime.js';
+import { createSessionFilePicker } from '../../shared/session-file-picker.js';
 import { formatFileSize } from '../../shared/file-size.js';
 import { frameTimeLabel, normalizeVideoFrameFormat, normalizeVideoFrameTimestamp, validateVideoFrameInput } from '../../video-frame-core.js';
 import {
@@ -61,7 +63,7 @@ export function createVideoFrameController({
   const successTime = byId('videoFrameSuccessTime');
   const successPath = byId('videoFrameSuccessPath');
   const plasmaBackground = byId('videoFramePlasmaBg');
-  const lifecycle = createLifecycleScope({ onError: error => console.error('[Video Frame] cleanup:', error) });
+  const lifecycle = createLifecycleScope({ onError: error => reportFeatureFailure('video-frame', 'dispose', error) });
   let session = null;
   let plasma = null;
   let nativeDropUnlisten = null;
@@ -72,11 +74,18 @@ export function createVideoFrameController({
   let outputFormat = 'png';
   let processing = false;
   let operationId = 0;
+  let nativeOperation = null;
   let outputPath = '';
   const previewQueue = createPreviewQueue();
   let disposed = false;
 
   const current = owner => Boolean(owner && owner === session && !disposed && overlay.classList.contains('visible'));
+  const selectFile = createSessionFilePicker({
+    isTauri,
+    getSession: () => session,
+    isCurrent: current,
+    canPick: () => !processing
+  });
   const maxMs = () => Math.max(0, Math.round(duration * 1000));
 
   function setProgress(value, message = t('home.videoFrame.processing'), visible = true) {
@@ -161,6 +170,7 @@ export function createVideoFrameController({
       const { invoke } = await tauriCorePromise;
       const nextFile = localVideoFile(path);
       validateVideoFrameInput(nextFile);
+      if (!current(owner) || request !== operationId) return;
       const probe = await invoke('probe_video', { inputPath: path });
       const nextDuration = Number(probe?.duration);
       if (!Number.isFinite(nextDuration) || nextDuration <= 0) throw new Error('无法读取视频时长。');
@@ -187,14 +197,13 @@ export function createVideoFrameController({
     }
   }
 
-  async function chooseFile() {
-    if (!isTauri || processing) { notify(t('home.videoFrame.desktopOnly')); return; }
-    const owner = session;
-    try {
-      const { open } = await loadTauriDialog();
-      const selected = await open({ multiple: false, filters: [{ name: 'Video', extensions: VIDEO_EXTENSIONS }] });
-      if (current(owner) && typeof selected === 'string') await loadFile(selected);
-    } catch (error) { console.error('[Video Frame] file picker failed:', error); }
+  function chooseFile() {
+    if (!isTauri) { notify(t('home.videoFrame.desktopOnly')); return; }
+    return selectFile({
+      nativeOptions: { multiple: false, filters: [{ name: 'Video', extensions: VIDEO_EXTENSIONS }] },
+      onSelected: selected => typeof selected === 'string' ? loadFile(selected) : undefined,
+      onError: error => reportFeatureFailure('video-frame', 'file-open', error)
+    });
   }
 
   async function playPreview() {
@@ -230,6 +239,7 @@ export function createVideoFrameController({
     let release = null;
     try {
       const [{ invoke }, { listen }] = await Promise.all([tauriCorePromise, tauriEventPromise]);
+      if (!current(owner) || request !== operationId) return;
       const outputDir = await getOutputDir('Videos');
       if (!current(owner) || request !== operationId) return;
       const rawUnlisten = await listen('video-frame-progress', event => {
@@ -237,10 +247,12 @@ export function createVideoFrameController({
         const value = Math.max(0, Math.min(1, Number(event?.payload?.progress) || 0));
         setProgress(Math.max(8, value * 100), event?.payload?.phase === 'publish' ? '正在发布图片...' : '正在定位并导出帧...');
       });
-      release = session?.use ? session.use(rawUnlisten) : rawUnlisten;
-      if (!current(owner) || request !== operationId) { release?.(); return; }
-      const result = await invoke('extract_video_frame', { inputPath: file.path, outputDir, timestampMs, format: normalizeVideoFrameFormat(outputFormat) });
-      release?.();
+      release = owner.use(rawUnlisten);
+      if (!current(owner) || request !== operationId) return;
+      const taskId = crypto.randomUUID();
+      nativeOperation = { request, taskId };
+      const result = await invoke('extract_video_frame', { inputPath: file.path, outputDir, timestampMs, format: normalizeVideoFrameFormat(outputFormat), taskId });
+      if (nativeOperation?.request === request) nativeOperation = null;
       if (!current(owner) || request !== operationId) return;
       outputPath = result?.output_path || result?.outputPath || '';
       successMeta && (successMeta.textContent = file.name);
@@ -248,19 +260,21 @@ export function createVideoFrameController({
       successTime && (successTime.textContent = frameTimeLabel(result?.timestamp_ms ?? timestampMs));
       successPath && (successPath.textContent = displayFilesystemPath(outputPath));
       setProgress(100);
-      session?.timeout(() => { if (current(owner) && request === operationId) { processing = false; setProgress(0, undefined, false); success?.classList.add('visible'); } }, 240);
+      owner.timeout(() => { if (current(owner) && request === operationId) { processing = false; setProgress(0, undefined, false); success?.classList.add('visible'); } }, 240);
     } catch (error) {
-      release?.();
       if (current(owner) && request === operationId) { processing = false; setProgress(0, undefined, false); notify(error?.message || '导出失败。'); }
+    } finally {
+      if (nativeOperation?.request === request) nativeOperation = null;
+      release?.();
     }
   }
 
   function cancel() {
+    const taskId = nativeOperation?.request === operationId ? nativeOperation.taskId : null;
     operationId += 1;
-    const wasProcessing = processing;
     processing = false;
     setProgress(0, undefined, false);
-    if (isTauri && wasProcessing) void tauriCorePromise.then(({ invoke }) => invoke('cancel_convert', { toolknitTaskTool: 'video-frame' })).catch(() => {});
+    if (taskId) void tauriCorePromise.then(({ invoke }) => invoke('cancel_convert', { taskId })).catch(() => {});
   }
 
   function bindActions() {
@@ -337,7 +351,6 @@ export function createVideoFrameController({
   }
 
   function close() {
-    operationId += 1;
     cancel();
     session?.dispose();
     session = null;
@@ -362,7 +375,7 @@ export function createVideoFrameController({
     onVisibility: visible => setDropVisible(overlay, dropZone, visible),
     onDrop: path => { void loadFile(path); },
     onUnsupported: () => notify('请拖入支持的视频文件。')
-  }).then(unlisten => { if (!disposed) nativeDropUnlisten = unlisten; else unlisten?.(); }).catch(error => console.warn('[Video Frame] native drop unavailable:', error));
+  }).then(unlisten => { if (!disposed) nativeDropUnlisten = unlisten; else unlisten?.(); }).catch(error => reportFeatureFailure('video-frame', 'drag-register', error));
 
   return {
     open,

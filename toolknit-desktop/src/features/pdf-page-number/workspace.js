@@ -1,3 +1,4 @@
+import { reportFeatureFailure } from '../../platform/feature-diagnostics.js';
 import { matchesShortcut } from '../../app/shortcuts.js';
 import { createLifecycleScope } from '../../app/tool-lifecycle.js';
 import { createPreviewViewport } from '../../shared/preview-viewport.js';
@@ -484,7 +485,7 @@ export function createPdfPageNumberWorkspace({
       }
     } catch (error) {
       if (request !== previewRequest || isCancellation(error)) return;
-      console.error('[PDF Page Number] preview failed:', error);
+      reportFeatureFailure('pdf-page-number', 'preview', error);
       if (previewStatus) previewStatus.textContent = text('home.pdfPageNumber.previewFailed');
     } finally {
       if (previewTask === task) previewTask = null;

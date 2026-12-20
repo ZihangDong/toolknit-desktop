@@ -1,4 +1,4 @@
-import { createIcons, icons } from 'lucide';
+import { createIcons, icons } from '../../shared/icons.js';
 import { audioExtractTemplate } from './template.js';
 import { createAudioExtractController } from './controller.js';
 import './audio-extract.css';

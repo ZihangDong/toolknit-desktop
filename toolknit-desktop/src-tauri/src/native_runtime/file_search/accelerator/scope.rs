@@ -65,12 +65,18 @@ impl Scope {
         }
         Ok(Self(result, super::super::scope_policy::Policy::default()))
     }
-    pub fn policy(mut self, spec: Option<super::super::scope_policy::Spec>) -> Result<Self, String> {
-        self.1 = super::super::scope_policy::Policy::from_spec(spec)?; Ok(self)
+    pub fn policy(
+        mut self,
+        spec: Option<super::super::scope_policy::Spec>,
+    ) -> Result<Self, String> {
+        self.1 = super::super::scope_policy::Policy::from_spec(spec)?;
+        Ok(self)
     }
     pub fn contains(&self, path: &[u16]) -> bool {
         self.0.iter().any(|root| within(path, root))
-            && !self.1.excludes(std::path::Path::new(&std::ffi::OsString::from_wide(path)))
+            && !self
+                .1
+                .excludes(std::path::Path::new(&std::ffi::OsString::from_wide(path)))
     }
     pub fn ancestor(&self, path: &[u16]) -> bool {
         self.0.iter().any(|root| within(root, path))

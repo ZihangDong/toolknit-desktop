@@ -121,9 +121,9 @@ document.getElementById('qa-run').onclick = async () => {
     assert(overlay.classList.contains('visible'), 'failed reveal retains the page');
     controller.close(); await controller.open(); await until(() => callbacks.size === 1);
     assert(!overlay.inert, 'reopen restores interaction and one subscription');
-    setLangWithoutFade('en'); await delay(50);
+    await setLangWithoutFade('en');
     assert(q('Title').textContent === 'Quick file search', 'English strings render');
-    setLangWithoutFade('zh');
+    await setLangWithoutFade('zh');
     const savedQuery=q('Query').value,savedExtension=ext.value,savedSort=sort.value;
     q('Float').checked=true;q('Float').dispatchEvent(new Event('change',{bubbles:true}));
     await until(()=>!q('CapsuleGuide').hidden&&!q('UseWindow').disabled);
@@ -133,7 +133,7 @@ document.getElementById('qa-run').onclick = async () => {
     assert(calls.filter(v=>v==='search').length===whileCapsule,'capsule state and index ticks cannot query the hidden main workspace');
     windowState.expanded=false;windowState.hidden=true;callbacks.forEach(cb=>cb());await delay(50);
     assert(!q('CapsuleGuide').hidden,'collapsed or temporarily hidden capsule keeps its selected mode');
-    setLangWithoutFade('en');await delay(30);assert(q('UseWindow').textContent.includes('Switch to window'),'guide supports English');setLangWithoutFade('zh');
+    await setLangWithoutFade('en');assert(q('UseWindow').textContent.includes('Switch to window'),'guide supports English');await setLangWithoutFade('zh');
     q('UseWindow').click();await until(()=>!q('Workbench').hidden&&!q('Float').checked&&q('Results').querySelector('[data-fs-reveal]:not(:disabled)'));
     assert(q('Query').value===savedQuery&&ext.value===savedExtension&&sort.value===savedSort,'switching back restores the main query and filters');
     q('Results').querySelector('[data-fs-row]').click();

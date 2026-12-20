@@ -65,7 +65,7 @@ export function createExcelToPdfController({
   let lastOutputDir = '';
   let disposed = false;
   let operationSequence = 0;
-  let nativeStarted = false;
+  let nativeTaskId = null;
 
   const invoke = async (command, args) => {
     const api = await tauriCorePromise;
@@ -256,7 +256,7 @@ export function createExcelToPdfController({
     }
     processing = true;
     cancelling = false;
-    nativeStarted = false;
+    nativeTaskId = null;
     const operation = ++operationSequence;
     renderFiles();
     overlay.querySelectorAll('[data-setting-value], [data-excel-action="upload"], [data-excel-action="clear"], [data-remove-file]')
@@ -293,10 +293,11 @@ export function createExcelToPdfController({
       releaseProgress = owner.use(unlisten);
       const outputDir = await getOutputDir?.('Excel_To_PDF');
       if (!isOpenSession(owner) || cancelling || operation !== operationSequence) return;
-      nativeStarted = true;
+      const taskId = nativeTaskId = crypto.randomUUID();
       const result = await invoke('convert_excel_to_pdf', {
         inputPaths,
         outputDir,
+        taskId,
         options: {
           sheetRange: settings.sheets,
           orientation: settings.orientation,
@@ -317,7 +318,7 @@ export function createExcelToPdfController({
       if (operation === operationSequence) {
         processing = false;
         cancelling = false;
-        nativeStarted = false;
+        nativeTaskId = null;
       }
       if (isOpenSession(owner) && operation === operationSequence) {
         setProgress(0, copy('processing'), false);
@@ -376,6 +377,11 @@ export function createExcelToPdfController({
       return false;
     }
     const owner = session;
+    if (nativeTaskId && !cancelling) {
+      const taskId = nativeTaskId;
+      void invoke('cancel_convert', { taskId }).catch(() => {});
+    }
+    nativeTaskId = null;
     session = null;
     operationSequence += 1;
     owner.dispose();
@@ -392,10 +398,6 @@ export function createExcelToPdfController({
 
   function dispose() {
     if (disposed) return;
-    if (nativeStarted && !cancelling) {
-      cancelling = true;
-      void invoke('cancel_convert', { toolknitTaskTool: 'excel-to-pdf' }).catch(() => {});
-    }
     close({ force: true });
     disposed = true;
     lifecycle.dispose();
@@ -434,7 +436,7 @@ export function createExcelToPdfController({
     else if (action === 'cancel' && processing && !cancelling) {
       cancelling = true;
       setProgress(Number.parseFloat(progressBar.style.width) || 0, copy('cancelling'));
-      if (nativeStarted) void invoke('cancel_convert', { toolknitTaskTool: 'excel-to-pdf' }).catch(() => {});
+      if (nativeTaskId) void invoke('cancel_convert', { taskId: nativeTaskId }).catch(() => {});
     } else if (action === 'success-ok') {
       hideSuccess({ restoreFocus: true });
     } else if (action === 'open-output' && lastOutputDir) {

@@ -2,11 +2,11 @@ import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
 import { mkdtemp, readFile, writeFile, readdir, rm, link } from 'node:fs/promises';
 import path from 'node:path';
-import os from 'node:os';
+import { testTempDir } from './lib/test-workspace.mjs';
 import { downloadVerifiedModel } from '../cli/lib/model-download.mjs';
 import { transcriptionModelSource } from '../cli/lib/transcription-runtime.mjs';
 
-const root = await mkdtemp(path.join(os.tmpdir(), 'toolknit-model-contract-'));
+const root = await mkdtemp(path.join(testTempDir(), 'toolknit-model-contract-'));
 const bytes = Buffer.from('Only a local deterministic model fixture.'), model = { display_name: 'Fixture', bytes: bytes.length, sha256: createHash('sha256').update(bytes).digest('hex') };
 const source = { name: 'official', url: 'https://example.invalid/model' };
 const file = name => path.join(root, name);

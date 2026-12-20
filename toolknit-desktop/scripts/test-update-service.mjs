@@ -104,21 +104,66 @@ assert.equal((await createUpdateService({ storage: oldCache, fetchImpl }).check(
 
 const opened = [];
 const dialogs = [];
+const notices = [];
+const versionLabel = { dataset: {} };
 const button = { disabled: false };
 const runtime = createUpdateRuntime({
   fallbackVersion: '3.1.0', updateService: service, compareVersions, checkButton: button,
+  statusElement: versionLabel, translate: (key, args) => [key, args?.version].join(' '),
+  notify: message => notices.push(message),
   getDialogController: () => ({ open: value => dialogs.push(value) }),
   openExternalUrl: async url => { opened.push(url); return true; }
 });
 await runtime.runCheck();
 assert.equal(runtime.getState().kind, 'available');
+assert.deepEqual(notices, ['settings.versionAvailable 3.10.0']);
+assert.equal(versionLabel.textContent, 'settings.versionCurrent 3.1.0');
+assert.equal(dialogs.length, 0, 'a check only shows a toast until the user opens the update');
+runtime.openAvailableUpdate();
 assert.equal(dialogs[0].currentVersion, '3.1.0');
 assert.equal(button.disabled, false);
 await runtime.openReleasePage();
 assert.deepEqual(opened, [UPDATE_DOWNLOAD_PAGE]);
-const silent = createUpdateRuntime({ fallbackVersion: '3.1.0', updateService: bothFail, compareVersions });
+// A previously offered tag is invalid as soon as another check starts.
+let failNext = false;
+const staleDialogs = [];
+const retry = createUpdateRuntime({
+  fallbackVersion: '3.1.0', compareVersions,
+  updateService: { async check() {
+    if (failNext) throw new Error('offline');
+    return { release: { version: '3.10.0' } };
+  } },
+  getDialogController: () => ({ open: value => staleDialogs.push(value) })
+});
+await retry.runCheck();
+failNext = true;
+const failedCheck = retry.runCheck({ showUpdate: false });
+retry.openAvailableUpdate();
+await failedCheck;
+retry.openAvailableUpdate();
+assert.equal(retry.getState().kind, 'error');
+assert.deepEqual(staleDialogs, [], 'checking and failed states must reject stale updates');
+failNext = false;
+await retry.runCheck();
+retry.openAvailableUpdate();
+assert.equal(staleDialogs.length, 1, 'a successful retry can be opened');
+
+const silent = createUpdateRuntime({ fallbackVersion: '3.1.0', updateService: bothFail, compareVersions,
+  notify: message => notices.push(message) });
 assert.equal(await silent.runCheck({ showUpdate: false }), null);
 assert.equal(silent.getState().kind, 'error');
+assert.equal(notices.length, 1);
+await silent.runCheck();
+assert.equal(notices.at(-1), 'settings.versionUpdateFailed');
+const current = createUpdateRuntime({
+  isTauri: true, loadAppVersion: async () => '3.10.0', fallbackVersion: '3.1.0',
+  updateService: service, compareVersions, statusElement: versionLabel,
+  translate: (key, args) => [key, args?.version].join(' '), notify: message => notices.push(message)
+});
+await current.runCheck();
+assert.equal(notices.at(-1), 'settings.versionUpToDate 3.10.0');
+current.setState('staged', '3.11.0');
+assert.equal(versionLabel.textContent, 'settings.versionCurrent 3.10.0');
 
 const doc = new EventTarget();
 doc.hidden = true;
@@ -126,7 +171,9 @@ const win = new EventTarget();
 let automaticCalls = 0;
 let automaticDialogs = 0;
 let resolveAutomatic;
+const automaticState = { kind: 'available', version: '3.2.0' };
 const automaticRuntime = {
+  getState: () => automaticState,
   runCheck: () => {
     automaticCalls++;
     return new Promise(resolve => { resolveAutomatic = resolve; });
@@ -170,4 +217,67 @@ await flush();
 assert.equal(automaticDialogs, 1, 'Disposed windows reject late responses');
 win.dispatchEvent(new Event('online'));
 assert.equal(automaticCalls, 3, 'Automatic check listeners are removed at pagehide');
+let silentDownloads = 0;
+let silentDialogs = 0;
+let silentState = { kind: 'available', version: '3.4.0' };
+const silentDocument = new EventTarget();
+silentDocument.hidden = false;
+const silentWindow = new EventTarget();
+const stopSilent = scheduleAutomaticUpdateCheck({
+  enabled: true,
+  silent: true,
+  runtime: {
+    runCheck: async () => ({ release: { version: '3.4.0' } }),
+    getState: () => silentState,
+    getLocalAppVersion: async () => '3.1.0',
+    service: { shouldPrompt: () => true },
+    setState: (kind, version) => { silentState = { kind, version }; }
+  },
+  document: silentDocument,
+  window: silentWindow,
+  delayMs: 0,
+  getDialogController: () => ({
+    open: () => silentDialogs++,
+    downloadInBackground: async () => { silentDownloads++; return true; }
+  })
+});
+await flush();
+assert.equal(silentDownloads, 1, 'Silent mode downloads an available update in the background');
+assert.equal(silentDialogs, 0, 'Silent mode does not open the update dialog');
+assert.deepEqual(silentState, { kind: 'staged', version: '3.4.0' }, 'A staged update is reflected in settings');
+stopSilent();
+for (const scenario of ['disable-pending', 'disable-ready', 'manual-newer', 'manual-same']) {
+  const started = Promise.withResolvers(), download = Promise.withResolvers();
+  const status = { dataset: {} }, updateButton = {};
+  let version = '3.4.0';
+  const updates = createUpdateRuntime({
+    isTauri: true, fallbackVersion: '3.1.0', compareVersions, statusElement: status, updateButton,
+    updateService: { check: async () => ({ release: { version } }), shouldPrompt: () => true }
+  });
+  const stop = scheduleAutomaticUpdateCheck({
+    ...automaticOptions, runtime: updates, silent: true,
+    getDialogController: () => ({ downloadInBackground: () => { started.resolve(); return download.promise; } })
+  });
+  await started.promise;
+  if (scenario === 'disable-ready') {
+    download.resolve(true);
+    await flush();
+    assert.equal(status.dataset.kind, 'staged');
+    assert.equal(updateButton.hidden, true);
+  }
+  if (scenario.startsWith('disable')) {
+    stop();
+    updates.clearStaged();
+    assert.equal(status.dataset.kind, 'available');
+    assert.equal(updateButton.hidden, false);
+  }
+  if (scenario !== 'disable-ready') {
+    if (scenario !== 'manual-same') version = '3.5.0';
+    await updates.runCheck();
+    download.resolve(true);
+    await flush();
+  }
+  assert.deepEqual(updates.getState(), { kind: 'available', version }, scenario);
+  stop();
+}
 console.log('Update contracts passed: dual tags, stable semver, bounds, timeout, concurrency, cache and download destination.');

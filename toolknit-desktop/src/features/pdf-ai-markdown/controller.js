@@ -1,3 +1,4 @@
+import { readLimitedBinaryFile } from '../../platform/binary-input.js';
 import { applyTranslations, getLang, onLangChange, t } from '../../i18n.js';
 import { createLifecycleScope } from '../../app/tool-lifecycle.js';
 import { loadTauriDialog, loadTauriWebview, tauriCorePromise } from '../../platform/tauri-runtime.js';
@@ -128,7 +129,7 @@ export function createPdfAiMarkdownController({
     setState('loading'); render();
     try {
       const bytes = normalizeBytes(isTauri && file.path
-        ? await (await tauriCorePromise).invoke('read_file_bytes_limited', { path: file.path, maxBytes: PDF_AI_MARKDOWN_LIMITS.maxDocumentBytes })
+        ? await readLimitedBinaryFile((await tauriCorePromise).invoke, { path: file.path, maxBytes: PDF_AI_MARKDOWN_LIMITS.maxDocumentBytes })
         : await file.arrayBuffer());
       if (!current(owner)) return;
       if (bytes.byteLength > PDF_AI_MARKDOWN_LIMITS.maxDocumentBytes) throw conversionError('file-too-large');

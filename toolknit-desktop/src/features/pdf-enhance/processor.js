@@ -1,3 +1,4 @@
+import { readLimitedBinaryFile } from '../../platform/binary-input.js';
 import pdfWorkerUrl from 'pdfjs-dist/legacy/build/pdf.worker.mjs?url';
 import { pdfjsDocumentOptions, destroyPdfDocument } from '../../shared/pdfjs-options.js';
 import { tauriCorePromise } from '../../platform/tauri-runtime.js';
@@ -88,7 +89,7 @@ export function createPdfEnhanceProcessor({
   async function readFile(file) {
     if (isTauri && file?.path) {
       const invoke = await getInvoke();
-      return asUint8Array(await invoke('read_file_bytes', { path: file.path }));
+      return asUint8Array(await readLimitedBinaryFile(invoke, { path: file.path, maxBytes: PDF_ENHANCE_LIMITS.maxInputBytes }));
     }
     return new Uint8Array(await file.arrayBuffer());
   }

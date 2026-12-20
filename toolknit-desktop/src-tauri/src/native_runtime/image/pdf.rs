@@ -893,11 +893,12 @@ pub(crate) async fn export_pdf_to_images(
         .clone()
         .unwrap_or_else(|| "desktop".to_string());
     let job_guard = PdfToImageJobGuard::register(job_id.clone())?;
-    let _guard = begin_conversion().map_err(|_| "pdf-to-image:busy".to_string())?;
+    let conversion_guard = begin_conversion().map_err(|_| "pdf-to-image:busy".to_string())?;
     let cleanup_session_id = request.session_id.clone();
-    let cancelled = std::sync::Arc::clone(&job_guard.cancelled);
-    let worker = tokio::task::spawn_blocking(move || {
-        export_pdf_to_images_blocking(request, &cancelled, |phase, current, total, percent| {
+    tokio::task::spawn_blocking(move || {
+        let _conversion_guard = conversion_guard;
+        let job_guard = job_guard;
+        let result = export_pdf_to_images_blocking(request, &job_guard.cancelled, |phase, current, total, percent| {
             let _ = app_handle.emit(
                 "pdf-to-image-progress",
                 serde_json::json!({
@@ -908,10 +909,10 @@ pub(crate) async fn export_pdf_to_images(
                     "percent": percent
                 }),
             );
-        })
+        });
+        let _ = remove_pdf_to_image_session(&cleanup_session_id);
+        result
     })
     .await
-    .map_err(|error| format!("pdf-to-image:worker-failed:{error}"));
-    let _ = remove_pdf_to_image_session(&cleanup_session_id);
-    worker?
+    .map_err(|error| format!("pdf-to-image:worker-failed:{error}"))?
 }

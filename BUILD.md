@@ -2,7 +2,7 @@
 
 本文档面向希望从源码运行或构建 ToolKnit 桌面端的开发者。
 
-当前 V3.3 桌面端自有代码（含 PDF 转 Word 引擎）采用 [MIT 许可](LICENSE)，允许按许可编译、测试、修改与分发。请保留版权与许可声明；第三方组件按 [NOTICE](NOTICE) 中的各自许可使用。
+桌面端自有代码（含 PDF 转 Word 引擎）采用 MIT 许可，按该许可编译、测试、修改与分发时请保留版权与许可声明。第三方组件与历史授权适用各自条款。 [LICENSE](LICENSE) · [NOTICE](NOTICE)
 
 ## 环境要求
 
@@ -48,11 +48,9 @@ npm run cli -- help
 npm run cli -- help pdf split
 ```
 
-MCP/Agent 说明见：
-
-- [toolknit-desktop/docs/cli-agent.md](toolknit-desktop/docs/cli-agent.md)
-- [toolknit-desktop/docs/agent-guide.zh-CN.md](toolknit-desktop/docs/agent-guide.zh-CN.md)
-- [toolknit-desktop/docs/agent-guide.en.md](toolknit-desktop/docs/agent-guide.en.md)
+- [CLI / MCP 使用说明](toolknit-desktop/cli/README.md)
+- [中文 Agent 手册](toolknit-desktop/cli/guides/agent-guide.zh-CN.md)
+- [English Agent Guide](toolknit-desktop/cli/guides/agent-guide.en.md)
 
 ## 生产构建
 
@@ -60,7 +58,7 @@ MCP/Agent 说明见：
 Set-Location toolknit-desktop\toolknit-desktop
 npm ci
 npm run build
-npm run build:release-package
+npm run build:release-package -- --bundles nsis
 npm run test:native-loader
 ```
 
@@ -69,7 +67,9 @@ Windows 构建后检查实际 EXE 的普通与延迟导入，防止文件搜索�
 构建产物位于：
 
 - 可执行文件：`toolknit-desktop/src-tauri/target/release/toolknit-desktop.exe`
-- NSIS 安装包：`toolknit-desktop/src-tauri/target/release/bundle/nsis/`
+- 通用 NSIS 安装包：`toolknit-desktop/src-tauri/target/release/bundle/nsis/toolknit-desktop_VERSION_x64-setup.exe`，支持选择当前用户或所有用户安装。
+
+准备正式发布时，从内层 `toolknit-desktop/` 运行 `./scripts/bundle-current-user-installer.ps1`，用同次构建的可执行文件生成 `toolknit-desktop_VERSION_x64-current-user-setup.exe`。两个包都输出至 `src-tauri/target/release/bundle/nsis/`。发布门禁分别验收两个包并写入各自的 SHA-256 文件。 [正式安装包验收](toolknit-desktop/docs/RELEASE_INSTALLER_GATE.zh-CN.md) · [发布维护](docs/desktop-update.md#发布维护)
 
 ## FFmpeg 与离线模型
 

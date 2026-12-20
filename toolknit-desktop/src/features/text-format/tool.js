@@ -1,3 +1,4 @@
+import { reportFeatureFailure } from '../../platform/feature-diagnostics.js';
 import { createLifecycleScope } from '../../app/tool-lifecycle.js';
 import { onLangChange, t } from '../../i18n.js';
 import { bindTextDocumentDrop } from '../../shared/text-document-drop.js';
@@ -125,7 +126,7 @@ export function initTextFormatTool({
       });
       if (selected) await loadDocument({ path: selected, name: String(selected).split(/[/\\]/).pop() });
     } catch (error) {
-      console.error('Text format file picker failed:', error);
+      reportFeatureFailure('text-format', 'file-open', error);
       notify(copy('readFailed'));
     }
   }
@@ -145,7 +146,7 @@ export function initTextFormatTool({
       } else if (error instanceof RangeError) {
         notify(copy('inputTooLong', { max: TEXT_FORMAT_LIMITS.maxInputChars }));
       } else {
-        console.error('[Text Format] Processing error:', error);
+        reportFeatureFailure('text-format', 'format', error);
       }
     }
   }
@@ -215,7 +216,7 @@ export function initTextFormatTool({
     dropCard,
     isTauri,
     onFile: loadDocument,
-    onError: error => console.error('Text format drag registration failed:', error)
+    onError: error => reportFeatureFailure('text-format', 'drag-register', error)
   });
 
   const api = {

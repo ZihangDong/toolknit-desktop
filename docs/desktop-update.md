@@ -1,8 +1,42 @@
-# ToolKnit Desktop 3.4.0
+# ToolKnit Desktop 3.5.0
 
-发布日期为 2026-11-30。轻量安装包更新于 2026-12-01。Windows x64 正式版，关闭 F12 / DevTools。
+3.5.0 是 Windows x64 发布候选版。当前稳定下载仍为 [3.4.0](#toolknit-desktop-340)。
 
-## V3.4 正式版记录
+## V3.5 候选版记录
+
+- 12 个分类、95 项工具。
+- **PDF 转 Excel**。直接提取原生文字表格，或使用本地 OCR 识别扫描表格，逐格校对后导出工作簿。
+- **屏幕录制**。可录制显示器、窗口或自选区域，选择系统声音、麦克风、摄像头和光标效果。支持暂停、批注、时间标记及异常中断恢复，录后可回看、裁剪、导出或送入字幕工作台。
+- **图像转 PDF**。导入后可直接拖动缩略图或排序把手换位。将指针停在长列表的上下边缘可连续滚动，松手后按新顺序导出页面。
+- **快捷键与运行诊断**。设置集中管理全局和应用内快捷键，可检查冲突并恢复默认。快速截图、录屏和运行诊断提供操作时间线与错误编号。开发者可在当前会话主动启用 F12。
+- **文件、任务和字幕**。快捷启动器可将文件交给兼容工具。任务中心恢复中断的图片转换、图片压缩、音频转换及视频转换。文档内容搜索增量维护索引。字幕工作台支持按文本选段试听和剪辑，并可把字幕烧录到视频。工具串联新增两条 PDF 预设。
+- **计息与日常工具**。计息支持小数期限、零利率、分页明细与完整 CSV 导出。加密工具补齐英文。大文件传输与错误提示、Markdown 公式和图表加载、启动和更新弹窗均有改进。
+- **稳定性修复**。恢复会议录音与纪要的本地草稿、批量重命名的事务记录和中断恢复，以及磁盘扫描停止期间的安全移除提示。
+
+## 安装与使用
+
+- 3.5.0 Windows x64 轻量安装包计划通过七彩云分发。安装包下载链接与 SHA-256 校验文件链接将在上传并核验后公布。
+- 从 3.5.0 开始，点击应用内更新即可下载、校验并自动安装，安装完成后确认重启。更新会保留原安装范围。为当前用户安装时无需管理员权限，为所有用户安装时按 Windows 提示确认管理员权限。更新弹窗仍提供打开官网的入口。使用 3.4.0 或更早版本的用户首次升级时，通过原有官网入口下载。
+- 系统要求为 Windows 10 1803（内部版本 17134）或更新的 x64 版本，包括 Windows 11。屏幕采集需要 Windows 10 2004 或更新版本。
+- 安装包可全程离线运行。若 ToolKnit 启动时提示缺少 Microsoft Edge WebView2 Runtime，请打开安装目录中的 `WebView2-Setup-Guide.txt`。在联网电脑下载与目标 Windows 架构匹配的 Evergreen 独立安装程序，复制到离线电脑运行，完成后重新打开 ToolKnit。[中英文 WebView2 安装指南](../toolknit-desktop/src-tauri/windows/WebView2-Setup-Guide.txt)
+- **卸载与数据清理**。卸载默认保留用户数据。勾选清理后可先预览范围，结果中可查看清理明细，失败项可以重试。录屏、批量转换或本地转写仍在运行时，可等待完成、停止并保存已完成的结果，或取消卸载。
+- 部分录制格式、媒体处理和其他可选功能使用按需安装的 FFmpeg、LibreOffice 或本地模型。
+- CLI / MCP 源码扩展至 78 项能力。npm CLI / MCP 3.3.0 已于 2026-11-15 发布，可独立安装。[npm 包](https://www.npmjs.com/package/@toolknit/cli/v/3.3.0)
+- 作者自有代码采用 MIT 许可。文件优先在本机处理，主动使用 AI 工具时会将所选内容发送到用户配置的服务。[完整更新日志](https://github.com/ZihangDong/toolknit-desktop/blob/main/changelog.md)
+
+### 发布维护
+
+1. 将通过安装验收的 `toolknit-desktop_VERSION_x64-setup.exe` 与 `toolknit-desktop_VERSION_x64-current-user-setup.exe` 附到上游 GitHub Release 草稿，并将同一份文件上传到七彩云的 `release/vVERSION/`。官网提供通用安装包，应用内更新按原安装范围选择安装包。可发布两份对应的 `.sha256` 文件。
+2. 在 `toolknit-desktop` 下运行 `node scripts/verify-update-distribution.mjs <通用安装包路径> <当前用户安装包路径>`，回下载两个七彩云安装包并核对大小和 SHA-256。校验通过后公开上游 GitHub Release。
+3. 以 `--published` 重跑命令，核对公开 GitHub Release 提供的两个安装包名称、大小和 SHA-256。GitHub 和 AtomGit 标签用于显示可用版本。应用内下载使用上游 GitHub 正式发布记录中的校验值和七彩云安装包。
+
+---
+
+## ToolKnit Desktop 3.4.0
+
+发布日期为 2026-11-30。Windows x64 正式版，关闭 F12 / DevTools。
+
+### V3.4 正式版记录
 
 - 12 个分类、92 项工具。新增会议录音与纪要、PDF 转 PPT、文档工作台和 Windows 系统设置，改进 AI PPT 草稿与 OCR 改字。
 
@@ -20,19 +54,18 @@
 - **系统设置**。在应用内调节音量和声道、鼠标速度和滚动、电源计划和睡眠。支持临时保持唤醒、调节受支持屏幕的亮度、预览分辨率和刷新率。显示模式预览超时会自动恢复。
 - **任务栏和主题**。Windows 11 可修改任务栏背景颜色与不透明度，退出 ToolKnit 时恢复系统默认外观。深浅主题共享布局，提供八套配色及自定义颜色，壁纸开关独立于主题。
 - **内存与后台进程**。关闭文件快速搜索时销毁相关悬浮窗口。截图查看器关闭时清理图像引用，关闭自定义壁纸时停止播放并释放媒体源。退出应用时回收任务栏辅助进程，结束磁盘扫描和工作台后台任务。
-- **细节修复**。修复快速切换工具时，旧页面的入场动画可能取消新导航的问题。优化截图查看器的 Esc 关闭及设置页在低高度窗口中的滚动。补齐任务栏外观的中英文帮助入口，修复重复文件移入回收站时 Windows 重复确认导致的卡顿。
+- **细节修复**。修复快速切换工具时，旧页面的入场动画可能取消新导航的问题。优化截图查看器的 Esc 关闭及设置页在低高度窗口中的滚动。
 
-## 下载与使用
+### 下载与使用
 
-- Windows x64 轻量安装包附 SHA-256 校验文件。FFmpeg、LibreOffice、本地翻译引擎和离线模型按需安装。[下载安装包](https://toolknit-downloads-u1ll6equ.cdn.7caiyun.com/release/v3.4.0/toolknit-desktop_3.4.0_x64-light-20261201-83a4e45-setup.exe) · [SHA-256](https://toolknit-downloads-u1ll6equ.cdn.7caiyun.com/release/v3.4.0/toolknit-desktop_3.4.0_x64-light-20261201-83a4e45-setup.exe.sha256)
-- 此候选包构建自提交 `83a4e455091c05b84d796988d489d60122be179f`，大小 61605575 字节，公开下载已通过 SHA-256 校验。FFmpeg、LibreOffice、OCR、Whisper、抠图模型和本地翻译资源仅从七彩云下载，失败后可重试。
+- Windows x64 轻量安装包附 SHA-256 校验文件。FFmpeg、LibreOffice、本地翻译引擎和离线模型按需安装。[下载安装包](https://toolknit-downloads-u1ll6equ.cdn.7caiyun.com/release/v3.4.0/toolknit-desktop_3.4.0_x64-light-20261130-r2-setup.exe) · [SHA-256](https://toolknit-downloads-u1ll6equ.cdn.7caiyun.com/release/v3.4.0/toolknit-desktop_3.4.0_x64-light-20261130-r2-setup.exe.sha256)
 - 适用于 Windows 10 1803（内部版本 17134）及以上 x64 系统，包括 Windows 11。缺少 WebView2 时需联网安装。安装包未进行 Authenticode 签名。
 - CLI / MCP 源码扩展至 78 项能力。npm CLI / MCP 3.3.0 已于 2026-11-15 发布，可独立安装。[npm 包](https://www.npmjs.com/package/@toolknit/cli/v/3.3.0)
 - 文件处理优先在本机完成。主动使用 AI 工具时，所选内容会发送到用户配置的模型服务。
 
-## 开源说明
+### 开源说明
 
-作者自有代码采用 MIT 许可，使用、修改和分发时须保留版权及许可声明。第三方组件各自适用原许可，Windows 11 任务栏外观的许可随包提供。[TranslucentTB 2026.4 源码](https://toolknit-downloads-u1ll6equ.cdn.7caiyun.com/release/v3.4.0/TranslucentTB-2026.4-source.zip) · [完整更新日志](../changelog.md)
+作者自有代码采用 MIT 许可，使用、修改和分发时须保留版权及许可声明。第三方组件各自适用原许可，Windows 11 任务栏外观的许可随包提供。[TranslucentTB 2026.4 源码](https://toolknit-downloads-u1ll6equ.cdn.7caiyun.com/release/v3.4.0/TranslucentTB-2026.4-source.zip) · [完整更新日志](https://github.com/ZihangDong/toolknit-desktop/blob/main/changelog.md)
 
 ---
 

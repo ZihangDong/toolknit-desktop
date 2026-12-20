@@ -1,6 +1,36 @@
 //! Registered auxiliary domains participate in capture without borrowed labels.
 use std::{collections::HashMap, sync::Mutex};
 use tauri::Manager;
+
+#[cfg(windows)]
+pub(crate) fn match_shared_webview_profile<'a>(
+    app: &tauri::AppHandle,
+    builder: tauri::WebviewWindowBuilder<'a, tauri::Wry, tauri::AppHandle>,
+) -> tauri::WebviewWindowBuilder<'a, tauri::Wry, tauri::AppHandle> {
+    // WebView2 applies this directory override to every window in the process.
+    // Controllers using the same profile need matching environment options.
+    if std::env::var_os("WEBVIEW2_USER_DATA_FOLDER").is_none() {
+        return builder;
+    }
+    let Some(main) = app
+        .config()
+        .app
+        .windows
+        .iter()
+        .find(|config| config.label == "main")
+    else {
+        return builder;
+    };
+    let builder = builder.browser_extensions_enabled(main.browser_extensions_enabled);
+    if let Some(args) = &main.additional_browser_args {
+        builder.additional_browser_args(args)
+    } else if let Some(proxy) = &main.proxy_url {
+        builder.proxy_url(proxy.clone())
+    } else {
+        builder
+    }
+}
+
 #[derive(Clone)]
 pub(crate) struct Group {
     pub labels: Vec<&'static str>,

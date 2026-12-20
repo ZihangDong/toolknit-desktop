@@ -289,7 +289,7 @@ mod tests {
     }
     #[test]
     fn image_export_keeps_complete_file_and_never_overwrites() {
-        let directory = std::env::temp_dir().join(format!(
+        let directory = crate::test_temp_dir().join(format!(
             "toolknit-drag-test-{}-{}",
             std::process::id(),
             super::super::types::now_ms()
@@ -340,7 +340,7 @@ mod tests {
     }
     #[test]
     fn cache_limits_preserve_recent_drafts_and_only_reclaim_owned_expired_files() {
-        let directory = std::env::temp_dir().join(format!(
+        let directory = crate::test_temp_dir().join(format!(
             "toolknit-drag-capacity-test-{}-{}",
             std::process::id(),
             super::super::types::now_ms()

@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
 import { copyFile, mkdir, mkdtemp, readFile, rm, stat } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
+import { repositoryTestTempDir } from './lib/test-workspace.mjs';
 import path from 'node:path';
 import { listSourceFiles } from './lib/source-inventory.mjs';
 
@@ -23,9 +23,8 @@ function audit(cwd) {
     }
   }
 }
-// Use a directory outside the checkout so Node cannot resolve missing packages
-// through an ancestor node_modules left by an earlier development session.
-const temporary = await mkdtemp(path.join(tmpdir(), 'toolknit-desktop-clean-'));
+// Use repository-level tmp so the snapshot cannot inherit the desktop checkout's node_modules.
+const temporary = await mkdtemp(path.join(repositoryTestTempDir(), 'toolknit-desktop-clean-'));
 const snapshot = path.join(temporary, 'source', 'toolknit-desktop');
 try {
   const repository = run('git', ['rev-parse', '--show-toplevel'], project).trim();

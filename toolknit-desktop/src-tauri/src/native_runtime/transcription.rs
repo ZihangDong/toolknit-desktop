@@ -374,7 +374,14 @@ async fn start_live_recognition(
         teleprompter_whisper::WhisperSession::load(&whisper_library, &model_path)
     })
     .await
-    .map_err(|_| "teleprompter:model-load-failed".to_string())??;
+    .map_err(|error| {
+        log::warn!(target: "toolknit::transcription", "error_id=TK-TRANS-001 stage=live-model-worker reason=worker-join panicked={} cancelled={}", error.is_panic(), error.is_cancelled());
+        "teleprompter:model-load-failed".to_string()
+    })?
+    .map_err(|error| {
+        log::warn!(target: "toolknit::transcription", "error_id=TK-TRANS-001 stage=live-model-load reason=engine-load-failed");
+        error
+    })?;
 
     let cancelled = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
     let mut current = state
@@ -446,7 +453,16 @@ async fn transcribe_live_audio(
         whisper.transcribe(samples, &language, &prompt, inference_cancelled)
     })
     .await
-    .map_err(|_| "teleprompter:recognition-failed".to_string())??;
+    .map_err(|error| {
+        log::warn!(target: "toolknit::transcription", "error_id=TK-TRANS-002 stage=live-recognize-worker reason=worker-join panicked={} cancelled={}", error.is_panic(), error.is_cancelled());
+        "teleprompter:recognition-failed".to_string()
+    })?
+    .map_err(|error| {
+        if !matches!(error.as_str(), "teleprompter:stopped" | "teleprompter:cancelled") {
+            log::warn!(target: "toolknit::transcription", "error_id=TK-TRANS-002 stage=live-recognize reason=inference-failed");
+        }
+        error
+    })?;
 
     let is_current = state
         .session
@@ -607,7 +623,7 @@ pub(super) async fn download_transcription_model(
 
     let partial = target.with_extension("bin.part");
     let client = reqwest::Client::builder()
-        .user_agent("ToolKnit/3.4.0 offline-model-manager")
+        .user_agent("ToolKnit/3.5.0 offline-model-manager")
         .https_only(true)
         .redirect(reqwest::redirect::Policy::none())
         .connect_timeout(std::time::Duration::from_secs(12))
@@ -633,7 +649,7 @@ pub(super) async fn download_transcription_model(
             return Err("dependency-download:cancelled".to_string());
         }
         // A failed stream may have extended the partial file. Read its size
-        // again for a clean retry so the Range header stays correct.
+        // again for every mirror attempt so the Range header stays correct.
         let mut resume_from = std::fs::metadata(&partial)
             .map(|metadata| metadata.len())
             .unwrap_or(0);
@@ -763,7 +779,9 @@ pub(super) async fn download_transcription_model(
         if actual_hash != model.sha256 {
             let _ = std::fs::remove_file(&partial);
             last_error = Some("dependency-download:verify".to_string());
-            if checksum_retries.insert(candidate) { retry = Some((candidate, url)); }
+            if checksum_retries.insert(candidate) {
+                retry = Some((candidate, url));
+            }
             continue;
         }
         if CANCEL_MODEL_DOWNLOAD.load(Ordering::SeqCst) {
@@ -1042,14 +1060,24 @@ pub(super) async fn run_transcription_command(
         process.creation_flags(0x08000000);
     }
     let child = process
+        .kill_on_drop(true)
         .spawn()
-        .map_err(|_| "transcription:engine-failed".to_string())?;
-    CURRENT_CHILD_ID.store(child.id().unwrap_or(0), Ordering::SeqCst);
+        .map_err(|error| {
+            log::warn!(target: "toolknit::transcription", "error_id=TK-TRANS-001 stage=cli-spawn reason=io io_kind={:?} os_code={:?}", error.kind(), error.raw_os_error());
+            "transcription:engine-failed".to_string()
+        })?;
+    let process = track_conversion_child(child.id());
     let output = child.wait_with_output().await;
-    CURRENT_CHILD_ID.store(0, Ordering::SeqCst);
-    let output = output.map_err(|_| "transcription:engine-failed".to_string())?;
+    drop(process);
+    let output = output.map_err(|error| {
+        log::warn!(target: "toolknit::transcription", "error_id=TK-TRANS-002 stage=cli-wait reason=io io_kind={:?} os_code={:?}", error.kind(), error.raw_os_error());
+        "transcription:engine-failed".to_string()
+    })?;
     if CANCEL_FLAG.load(Ordering::SeqCst) {
         return Err("transcription:cancelled".to_string());
+    }
+    if !output.status.success() {
+        log::warn!(target: "toolknit::transcription", "error_id=TK-TRANS-002 stage=cli-exit reason=process-exit exit_code={:?}", output.status.code());
     }
     Ok(output)
 }
@@ -1065,10 +1093,16 @@ pub(super) fn simplify_transcription_outputs(temp_dir: &std::path::Path) -> Resu
     for name in ["transcript.json", "transcript.srt", "transcript.txt"] {
         let path = temp_dir.join(name);
         let content = std::fs::read_to_string(&path)
-            .map_err(|error| format!("Cannot read transcription output: {error}"))?;
+            .map_err(|error| {
+                log::warn!(target: "toolknit::transcription", "error_id=TK-TRANS-003 stage=output-read reason=io io_kind={:?} os_code={:?}", error.kind(), error.raw_os_error());
+                format!("Cannot read transcription output: {error}")
+            })?;
         let simplified = if name.ends_with(".json") {
             let mut value: serde_json::Value = serde_json::from_str(&content)
-                .map_err(|_| "Invalid transcription JSON output".to_string())?;
+                .map_err(|_| {
+                    log::warn!(target: "toolknit::transcription", "error_id=TK-TRANS-003 stage=output-parse reason=invalid-json");
+                    "Invalid transcription JSON output".to_string()
+                })?;
             crate::chinese_text::simplify_transcription_json(&mut value);
             serde_json::to_string(&value)
                 .map_err(|_| "Cannot serialize transcription JSON output".to_string())?
@@ -1077,7 +1111,10 @@ pub(super) fn simplify_transcription_outputs(temp_dir: &std::path::Path) -> Resu
         };
         if simplified != content {
             std::fs::write(&path, simplified)
-                .map_err(|error| format!("Cannot update transcription output: {error}"))?;
+                .map_err(|error| {
+                    log::warn!(target: "toolknit::transcription", "error_id=TK-TRANS-003 stage=output-update reason=io io_kind={:?} os_code={:?}", error.kind(), error.raw_os_error());
+                    format!("Cannot update transcription output: {error}")
+                })?;
         }
     }
     Ok(())
@@ -1162,8 +1199,10 @@ pub(super) fn publish_transcription_outputs(
     let source_srt = temp_dir.join("transcript.srt");
     let source_txt = temp_dir.join("transcript.txt");
     if !source_json.is_file() || !source_srt.is_file() || !source_txt.is_file() {
+        log::warn!(target: "toolknit::transcription", "error_id=TK-TRANS-003 stage=output-publish reason=missing-output");
         return Err("transcription:engine-failed".to_string());
     }
+    let mut last_publish_error = None;
     for index in 0..10_000_u32 {
         let suffix = if index == 0 {
             String::new()
@@ -1176,19 +1215,27 @@ pub(super) fn publish_transcription_outputs(
         if json.exists() || srt.exists() || txt.exists() {
             continue;
         }
-        if publish_transcription_file(&source_json, &json).is_err() {
+        if let Err(error) = publish_transcription_file(&source_json, &json) {
+            last_publish_error = Some(error);
             continue;
         }
-        if publish_transcription_file(&source_srt, &srt).is_err() {
+        if let Err(error) = publish_transcription_file(&source_srt, &srt) {
+            last_publish_error = Some(error);
             let _ = std::fs::remove_file(&json);
             continue;
         }
-        if publish_transcription_file(&source_txt, &txt).is_err() {
+        if let Err(error) = publish_transcription_file(&source_txt, &txt) {
+            last_publish_error = Some(error);
             let _ = std::fs::remove_file(&json);
             let _ = std::fs::remove_file(&srt);
             continue;
         }
         return Ok((json, srt, txt));
+    }
+    if let Some(error) = last_publish_error {
+        log::warn!(target: "toolknit::transcription", "error_id=TK-TRANS-003 stage=output-publish reason=attempts-exhausted attempts=10000 io_kind={:?} os_code={:?}", error.kind(), error.raw_os_error());
+    } else {
+        log::warn!(target: "toolknit::transcription", "error_id=TK-TRANS-003 stage=output-publish reason=name-collisions attempts=10000");
     }
     Err("transcription:invalid-output".to_string())
 }

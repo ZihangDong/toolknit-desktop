@@ -1,17 +1,61 @@
-import en from './locales/en.json' with { type: 'json' };
-import zh from './locales/zh.json' with { type: 'json' };
 import { tauriCorePromise } from './platform/tauri-runtime.js';
+import { safeStorage } from './platform/safe-storage.js';
 
-const locales = { en, zh };
+const localeLoaders = {
+  en: () => import('./locales/en.json'),
+  zh: () => import('./locales/zh.json')
+};
+const locales = {};
+const pendingLocales = {};
 const STORAGE_KEY = 'toolknit-lang';
 const INSTALLER_LANG_KEY = 'toolknit-installer-lang';
+const auxiliaryWindow = globalThis.document?.documentElement?.hasAttribute?.('data-tk-auxiliary');
+const langChangeCallbacks = [];
+let langRequest = 0;
+let fadeTimer;
 
 function normalizeLang(lang) {
-  return lang && locales[lang] ? lang : 'zh';
+  return lang === 'en' ? 'en' : 'zh';
 }
 
-let currentLang = normalizeLang(localStorage.getItem(STORAGE_KEY));
-const langChangeCallbacks = [];
+function loadLocale(lang) {
+  return pendingLocales[lang] ??= localeLoaders[lang]().then(({ default: messages }) => {
+    locales[lang] = messages;
+  }).finally(() => { delete pendingLocales[lang]; });
+}
+
+async function resolveStartupLanguage() {
+  const saved = safeStorage.getItem(STORAGE_KEY);
+  if (auxiliaryWindow || !globalThis.window?.__TAURI_INTERNALS__) return normalizeLang(saved);
+
+  // Installer IPC must not leave the startup screen waiting indefinitely.
+  let timer;
+  try {
+    const config = await Promise.race([
+      tauriCorePromise.then(({ invoke }) => invoke('get_install_config')),
+      new Promise(resolve => { timer = setTimeout(resolve, 800); })
+    ]);
+    if (!config) return normalizeLang(saved);
+    const installerLang = normalizeLang(config.language);
+    const previousInstallerLang = safeStorage.getItem(INSTALLER_LANG_KEY);
+    safeStorage.setItem(INSTALLER_LANG_KEY, installerLang);
+    if (!saved || previousInstallerLang !== installerLang) {
+      safeStorage.setItem(STORAGE_KEY, installerLang);
+      return installerLang;
+    }
+  } catch { /* Keep the saved preference if installer settings are unavailable. */ }
+  finally { clearTimeout(timer); }
+  return normalizeLang(saved);
+}
+
+let currentLang = await resolveStartupLanguage();
+try {
+  await loadLocale(currentLang);
+} catch {
+  currentLang = currentLang === 'en' ? 'zh' : 'en';
+  await loadLocale(currentLang).catch(() => {});
+}
+if (globalThis.document?.body) applyDocumentLanguage();
 
 export function onLangChange(cb) {
   if (typeof cb !== 'function') return () => {};
@@ -20,45 +64,6 @@ export function onLangChange(cb) {
     const index = langChangeCallbacks.indexOf(cb);
     if (index >= 0) langChangeCallbacks.splice(index, 1);
   };
-}
-
-// On launch, check if installer language changed (reinstall with different language)
-// If so, apply the new installer language. Otherwise respect user's saved preference.
-const checkInstallLang = () => {
-  if (document.documentElement.hasAttribute('data-tk-auxiliary')) return;
-  tauriCorePromise.then(({ invoke }) => {
-    invoke('get_install_config')
-      .then((config) => {
-        const lang = config.language || 'zh';
-        const normalized = normalizeLang(lang);
-        const saved = localStorage.getItem(STORAGE_KEY);
-        const prevInstallerLang = localStorage.getItem(INSTALLER_LANG_KEY);
-        // Apply installer language if:
-        // 1. No saved preference (first launch), OR
-        // 2. Installer language changed since last launch (reinstall with different language), OR
-        // 3. No previous installer lang recorded (upgraded from old version)
-        if (!saved || !prevInstallerLang || prevInstallerLang !== normalized) {
-          currentLang = normalized;
-          localStorage.setItem(STORAGE_KEY, normalized);
-        }
-        // Always record the current installer language
-        localStorage.setItem(INSTALLER_LANG_KEY, normalized);
-        // Apply if we changed currentLang above
-        if (currentLang !== normalizeLang(saved)) {
-          document.documentElement.lang = currentLang === 'zh' ? 'zh-CN' : 'en';
-          document.body.classList.toggle('lang-zh', currentLang === 'zh');
-          applyTranslations();
-          langChangeCallbacks.forEach(cb => { try { cb(); } catch (e) {} });
-          if (window.__refreshMarquee) window.__refreshMarquee();
-        }
-      })
-      .catch(() => {});
-  });
-};
-if (document.readyState === 'loading') {
-  document.addEventListener('DOMContentLoaded', checkInstallLang);
-} else {
-  checkInstallLang();
 }
 
 function get(obj, path) {
@@ -77,37 +82,48 @@ export function getLang() {
   return currentLang;
 }
 
-export function setLang(lang) {
+export async function setLang(lang) {
   const normalized = normalizeLang(lang);
-  if (normalized === currentLang) return;
   const body = document.body;
+  const request = ++langRequest;
+  body.classList.remove('fade-out');
+  if (!locales[normalized]) await loadLocale(normalized).catch(() => {});
+  if (request !== langRequest || !locales[normalized] || normalized === currentLang) return;
+  clearTimeout(fadeTimer);
+  body.classList.remove('fade-in');
   body.classList.add('fade-out');
-  setTimeout(() => {
-    setLangInternal(normalized);
-    body.classList.remove('fade-out');
-    body.classList.add('fade-in');
-    setTimeout(() => {
-      body.classList.remove('fade-in');
-    }, 300);
-  }, 300);
+  await new Promise(resolve => setTimeout(resolve, 300));
+  if (request !== langRequest) return;
+  setLangInternal(normalized);
+  body.classList.remove('fade-out');
+  body.classList.add('fade-in');
+  fadeTimer = setTimeout(() => body.classList.remove('fade-in'), 300);
 }
 
 export function setLangWithoutFade(lang) {
   const normalized = normalizeLang(lang);
-  if (normalized === currentLang) return;
-  setLangInternal(normalized);
+  const request = ++langRequest;
+  document.body.classList.remove('fade-out');
+  const apply = () => {
+    if (request === langRequest && normalized !== currentLang) setLangInternal(normalized);
+  };
+  if (locales[normalized]) return apply();
+  return loadLocale(normalized).then(apply, () => {});
+}
+
+function applyDocumentLanguage() {
+  document.documentElement.lang = currentLang === 'zh' ? 'zh-CN' : 'en';
+  document.body.classList.toggle('lang-zh', currentLang === 'zh');
 }
 
 function setLangInternal(lang) {
-  const normalized = normalizeLang(lang);
-  currentLang = normalized;
-  localStorage.setItem(STORAGE_KEY, normalized);
-  document.documentElement.lang = normalized === 'zh' ? 'zh-CN' : 'en';
-  document.body.classList.toggle('lang-zh', normalized === 'zh');
+  currentLang = lang;
+  safeStorage.setItem(STORAGE_KEY, lang);
+  applyDocumentLanguage();
   applyTranslations();
   // Update system tray menu language
-  if (!document.documentElement.hasAttribute('data-tk-auxiliary')) tauriCorePromise.then(({ invoke }) => {
-    invoke('set_tray_lang', { lang: normalized }).catch(() => {});
+  if (!auxiliaryWindow && window.__TAURI_INTERNALS__) tauriCorePromise.then(({ invoke }) => {
+    invoke('set_tray_lang', { lang }).catch(() => {});
   }).catch(() => {});
   // Fire registered callbacks
   langChangeCallbacks.forEach(cb => { try { cb(); } catch (e) {} });
@@ -116,13 +132,7 @@ function setLangInternal(lang) {
 }
 
 export function toggleLang() {
-  setLang(currentLang === 'zh' ? 'en' : 'zh');
-}
-
-// Initialize body class on load
-if (typeof document !== 'undefined') {
-  document.body.classList.toggle('lang-zh', currentLang === 'zh');
-  document.documentElement.lang = currentLang === 'zh' ? 'zh-CN' : 'en';
+  return setLang(currentLang === 'zh' ? 'en' : 'zh');
 }
 
 export function applyTranslations(root = document) {

@@ -113,6 +113,7 @@ export function createImagePdfController({ overlay, isTauri = false, getOutputDi
       });
     }
     bindPointerSortableFileList({ scope: listScope, container: q('Pages'), items: pages, rowSelector: ':scope > .image-pdf-page',
+      dragFromSelector: '.image-pdf-page-select', dropOnRow: true, continuousAutoScroll: true,
       isLocked: () => Boolean(operation), render: () => { renderList(); refreshPreview(); }, guardNativeDrop: ms => { dropGuard = performance.now() + ms; } });
     observer = new IntersectionObserver(events => {
       for (const event of events) if (event.isIntersecting) {

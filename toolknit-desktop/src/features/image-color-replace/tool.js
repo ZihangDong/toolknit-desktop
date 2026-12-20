@@ -1,4 +1,4 @@
-import { createIcons, icons } from 'lucide';
+import { createIcons, icons } from '../../shared/icons.js';
 import { bindToolPageChrome, mountToolPageBackground } from '../../shared/tool-page-shell.js';
 import { createImageColorReplaceController } from './controller.js';
 import { imageColorReplaceTemplate } from './template.js';

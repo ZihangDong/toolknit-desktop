@@ -169,7 +169,10 @@ struct WhisperApi {
 
 impl WhisperApi {
     fn load(path: &Path) -> Result<Self, String> {
-        unsafe fn load_library(path: &Path) -> Result<libloading::Library, String> {
+        unsafe fn load_library(
+            path: &Path,
+            stage: &'static str,
+        ) -> Result<libloading::Library, String> {
             #[cfg(target_os = "windows")]
             {
                 use libloading::os::windows::{
@@ -182,13 +185,19 @@ impl WhisperApi {
                     )
                 }
                 .map(Into::into)
-                .map_err(|error| format!("teleprompter:engine-load-failed:{error}"));
+                .map_err(|error| {
+                    log::warn!(target: "toolknit::transcription", "error_id=TK-TRANS-001 stage={stage} reason=library-load");
+                    format!("teleprompter:engine-load-failed:{error}")
+                });
             }
 
             #[cfg(not(target_os = "windows"))]
             unsafe {
                 libloading::Library::new(path)
-                    .map_err(|error| format!("teleprompter:engine-load-failed:{error}"))
+                    .map_err(|error| {
+                        log::warn!(target: "toolknit::transcription", "error_id=TK-TRANS-001 stage={stage} reason=library-load");
+                        format!("teleprompter:engine-load-failed:{error}")
+                    })
             }
         }
 
@@ -203,18 +212,21 @@ impl WhisperApi {
             "libggml.so"
         };
         let backend_path = resource_directory.join(backend_name);
-        let backend_library = unsafe { load_library(&backend_path) }?;
+        let backend_library = unsafe { load_library(&backend_path, "whisper-backend-load") }?;
         type LoadAllBackends = unsafe extern "C" fn(*const c_char);
         let load_all_backends: LoadAllBackends = unsafe {
             *backend_library
                 .get::<LoadAllBackends>(b"ggml_backend_load_all_from_path\0")
-                .map_err(|error| format!("teleprompter:engine-symbol-missing:{error}"))?
+                .map_err(|error| {
+                    log::warn!(target: "toolknit::transcription", "error_id=TK-TRANS-001 stage=whisper-backend-symbol reason=symbol-missing");
+                    format!("teleprompter:engine-symbol-missing:{error}")
+                })?
         };
         let backend_directory = CString::new(resource_directory.to_string_lossy().as_bytes())
             .map_err(|_| "teleprompter:engine-path-invalid".to_string())?;
         unsafe { load_all_backends(backend_directory.as_ptr()) };
 
-        let library = unsafe { load_library(path) }?;
+        let library = unsafe { load_library(path, "whisper-library-load") }?;
 
         unsafe fn load_symbol<T: Copy>(
             library: &libloading::Library,
@@ -222,7 +234,10 @@ impl WhisperApi {
         ) -> Result<T, String> {
             unsafe { library.get::<T>(name) }
                 .map(|symbol| *symbol)
-                .map_err(|error| format!("teleprompter:engine-symbol-missing:{error}"))
+                .map_err(|error| {
+                    log::warn!(target: "toolknit::transcription", "error_id=TK-TRANS-001 stage=whisper-library-symbol reason=symbol-missing");
+                    format!("teleprompter:engine-symbol-missing:{error}")
+                })
         }
 
         unsafe {
@@ -233,6 +248,7 @@ impl WhisperApi {
             }
             let actual_version = CStr::from_ptr(version_pointer).to_string_lossy();
             if actual_version.trim() != SUPPORTED_WHISPER_VERSION {
+                log::warn!(target: "toolknit::transcription", "error_id=TK-TRANS-001 stage=whisper-library-version reason=version-mismatch");
                 return Err(format!(
                     "teleprompter:engine-version-mismatch:{}",
                     actual_version.trim()
@@ -338,10 +354,12 @@ impl WhisperSession {
             (api.init_context)(model_path.as_ptr(), params)
         };
         if context.is_null() {
+            log::warn!(target: "toolknit::transcription", "error_id=TK-TRANS-001 stage=whisper-model-context reason=null-context");
             return Err("teleprompter:model-load-failed".to_string());
         }
         let state = unsafe { (api.init_state)(context) };
         if state.is_null() {
+            log::warn!(target: "toolknit::transcription", "error_id=TK-TRANS-001 stage=whisper-model-state reason=null-state");
             unsafe { (api.free_context)(context) };
             return Err("teleprompter:model-load-failed".to_string());
         }
@@ -429,6 +447,7 @@ impl WhisperSession {
                 return Err("teleprompter:stopped".to_string());
             }
             if status != 0 {
+                log::warn!(target: "toolknit::transcription", "error_id=TK-TRANS-002 stage=whisper-recognize reason=engine-status code={status}");
                 return Err(format!("teleprompter:recognition-failed:{status}"));
             }
 

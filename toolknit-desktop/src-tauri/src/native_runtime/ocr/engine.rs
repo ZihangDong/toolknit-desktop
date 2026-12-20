@@ -37,16 +37,28 @@ pub(super) struct Engine {
     dictionary: Vec<String>,
 }
 
+fn log_inference_error(stage: &'static str, code: &str) {
+    let cause = match code {
+        "ocr:model-input" => "input-tensor",
+        "ocr:model-output" => "output-tensor",
+        "ocr:model-shape" => "model-shape",
+        "ocr:inference" => "onnx-inference",
+        _ => "postprocess",
+    };
+    log::warn!(target: "toolknit::ocr", "error_id=TK-OCR-002 stage={stage} reason={cause}");
+}
+
 fn checkpoint(cancel: &AtomicBool, started: Instant) -> Result<(), String> {
     if cancel.load(Ordering::Relaxed) {
         return Err("ocr:cancelled".into());
     }
     if started.elapsed() > Duration::from_secs(120) {
+        log::warn!(target: "toolknit::ocr", "error_id=TK-OCR-002 stage=recognize-checkpoint reason=timeout timeout_ms=120000");
         return Err("ocr:timeout".into());
     }
     Ok(())
 }
-fn session(path: &Path) -> Result<Session, String> {
+fn session(path: &Path, stage: &'static str) -> Result<Session, String> {
     Session::builder()
         .and_then(|builder| builder.with_optimization_level(GraphOptimizationLevel::Level3))
         .and_then(|builder| builder.with_intra_threads(2))
@@ -57,7 +69,10 @@ fn session(path: &Path) -> Result<Session, String> {
                 .error_on_failure()])
         })
         .and_then(|builder| builder.commit_from_file(path))
-        .map_err(|_| "ocr:model-load".into())
+        .map_err(|_| {
+            log::warn!(target: "toolknit::ocr", "error_id=TK-OCR-001 stage={stage} reason=onnx-session-load");
+            "ocr:model-load".into()
+        })
 }
 fn tensor(image: &RgbImage, height: u32, width: u32, detector: bool) -> Array4<f32> {
     let mut array = Array4::zeros((1, 3, height as usize, width as usize));
@@ -129,21 +144,31 @@ fn decode(bytes: &[u8]) -> Result<RgbImage, String> {
 
 impl Engine {
     pub(super) fn open(directory: &Path) -> Result<Self, String> {
-        crate::platform::onnx_runtime::prepare().map_err(|_| "ocr:runtime-unavailable")?;
+        crate::platform::onnx_runtime::prepare().map_err(|_| {
+            log::warn!(target: "toolknit::ocr", "error_id=TK-OCR-001 stage=runtime-prepare reason=runtime-unavailable");
+            "ocr:runtime-unavailable"
+        })?;
         let dictionary: Vec<String> = serde_json::from_slice(
-            &std::fs::read(directory.join("dictionary.json")).map_err(|_| "ocr:not-installed")?,
+            &std::fs::read(directory.join("dictionary.json")).map_err(|error| {
+                log::warn!(target: "toolknit::ocr", "error_id=TK-OCR-001 stage=dictionary-read reason=io io_kind={:?} os_code={:?}", error.kind(), error.raw_os_error());
+                "ocr:not-installed"
+            })?,
         )
-        .map_err(|_| "ocr:model-dictionary")?;
+        .map_err(|_| {
+            log::warn!(target: "toolknit::ocr", "error_id=TK-OCR-001 stage=dictionary-parse reason=invalid-json");
+            "ocr:model-dictionary"
+        })?;
         if dictionary.len() < 100
             || dictionary.len() > 40000
             || dictionary[0] != ""
             || dictionary.iter().any(|c| c.len() > 32)
         {
+            log::warn!(target: "toolknit::ocr", "error_id=TK-OCR-001 stage=dictionary-validate reason=invalid-dictionary");
             return Err("ocr:model-dictionary".into());
         }
         Ok(Self {
-            detector: session(&directory.join("det.onnx"))?,
-            recognizer: session(&directory.join("rec.onnx"))?,
+            detector: session(&directory.join("det.onnx"), "detector-load")?,
+            recognizer: session(&directory.join("rec.onnx"), "recognizer-load")?,
             dictionary,
         })
     }
@@ -265,7 +290,10 @@ impl Engine {
                 (0, 0, width, height)
             };
             let part = image::imageops::crop_imm(&image, x, y, w, h).to_image();
-            for mut found in self.detect(&part)? {
+            for mut found in self.detect(&part).map_err(|error| {
+                log_inference_error("detector", &error);
+                error
+            })? {
                 // Overlap supplies a complete copy in the adjacent tile. Drop
                 // clipped edge fragments before recognition/deduplication.
                 let (left, top, right, bottom) = core::bounds(&found.quad);
@@ -299,7 +327,13 @@ impl Engine {
         let mut characters = 0;
         for found in detections {
             checkpoint(cancel, started)?;
-            if let Some(line) = self.recognize_line(&image, &found, lines.len())? {
+            if let Some(line) =
+                self.recognize_line(&image, &found, lines.len())
+                    .map_err(|error| {
+                        log_inference_error("recognizer", &error);
+                        error
+                    })?
+            {
                 characters += line.text.chars().count();
                 if characters > 100000 {
                     return Err("ocr:too-complex".into());

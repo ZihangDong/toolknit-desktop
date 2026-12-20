@@ -1,17 +1,24 @@
 import { SUPPORT_JOURNAL_ENTRIES } from '../support-journal-data.js';
+import { CURRENT_SERIES } from './release-series.js';
 import { createLifecycleScope } from './tool-lifecycle.js';
 import { createModalSession } from './modal-runtime.js';
 import { saveDonationQr } from './donation-qr-runtime.js';
-import { t } from '../i18n.js';
+import { getLang, t } from '../i18n.js';
+import donationTemplate from './templates/donation.html?raw';
+import { mountTrustedTemplate } from './trusted-template-runtime.js';
 
 const JOURNAL_DURATION_MS = 15_000;
 
-export function createDonationController({ openExternalUrl, isTauri = false, notify = () => {} } = {}) {
-  const overlay = document.getElementById('donationOverlay');
-  if (!overlay) return { open() {}, close() {}, dispose() {} };
+export function createDonationController({ openExternalUrl, isTauri = false, notify = () => {}, prepareOverlay = () => {} } = {}) {
+  const overlay = document.getElementById('donationOverlay') || mountTrustedTemplate(donationTemplate)[0];
+  if (!overlay) throw new Error('Missing support page');
+  prepareOverlay(overlay);
 
   const dialog = overlay.querySelector('.donation-dialog');
   const scroll = overlay.querySelector('.donation-scroll');
+  const desktopTools = overlay.querySelector('#donationDesktopTools');
+  overlay.querySelector('.home-v2-brand-version').textContent = CURRENT_SERIES;
+  overlay.querySelector('#donationJournalCount').textContent = String(SUPPORT_JOURNAL_ENTRIES.length);
   const reader = document.getElementById('donationJournalReader');
   const date = document.getElementById('donationJournalDate');
   const count = document.getElementById('donationJournalReaderCount');
@@ -50,7 +57,7 @@ export function createDonationController({ openExternalUrl, isTauri = false, not
     progress?.style.setProperty('width', '0%');
     reader?.classList.remove('is-paused', 'is-entering', 'is-leaving');
     reader?.setAttribute('aria-pressed', 'false');
-    if (hint) hint.textContent = '点击文字暂停 · 再次点击继续播放';
+    if (hint) hint.textContent = t('home.supportPage.journalPause');
   };
 
   const shuffle = () => {
@@ -118,7 +125,7 @@ export function createDonationController({ openExternalUrl, isTauri = false, not
     if (raf !== null) window.cancelAnimationFrame(raf);
     timer = null;
     raf = null;
-    if (hint) hint.textContent = '已暂停 · 再次点击继续播放';
+    if (hint) hint.textContent = t('home.supportPage.journalResume');
   };
 
   const resume = () => {
@@ -127,7 +134,7 @@ export function createDonationController({ openExternalUrl, isTauri = false, not
     startedAt = performance.now() - elapsed;
     reader?.classList.remove('is-paused');
     reader?.setAttribute('aria-pressed', 'false');
-    if (hint) hint.textContent = '点击文字暂停 · 再次点击继续播放';
+    if (hint) hint.textContent = t('home.supportPage.journalPause');
     timer = window.setTimeout(() => {
       timer = null;
       scheduleNext();
@@ -140,7 +147,8 @@ export function createDonationController({ openExternalUrl, isTauri = false, not
     if (!reader || !SUPPORT_JOURNAL_ENTRIES.length) return;
     clearPlayback();
     shuffle();
-    if (status) status.textContent = `${SUPPORT_JOURNAL_ENTRIES.length} 篇开发者手记 · 随机循环播放`;
+    reader.setAttribute('aria-label', t('home.supportPage.journalPause'));
+    if (status) status.textContent = t('home.supportPage.journalStatus', { count: SUPPORT_JOURNAL_ENTRIES.length });
     scheduleNext();
     raf = window.requestAnimationFrame(progressTick);
   };
@@ -148,6 +156,9 @@ export function createDonationController({ openExternalUrl, isTauri = false, not
   const open = ({ background } = {}) => {
     if (lifecycle.disposed || overlay.classList.contains('visible')) return;
     const page = background || document.activeElement?.closest('[id$="Overlay"], [id$="Workspace"], [id$="Dialog"]') || document.querySelector('.app');
+    desktopTools.textContent = String(document.querySelectorAll(
+      '.content-section:not([data-category="home"]) .audio-list-item:not([data-availability="planned"])'
+    ).length);
     currentBackground = page;
     previousZIndex = overlay.style.zIndex;
     const backgroundZ = Number.parseInt(page ? getComputedStyle(page).zIndex : '0', 10) || 0;
@@ -209,7 +220,11 @@ export function createDonationController({ openExternalUrl, isTauri = false, not
     }
   }));
   overlay.querySelectorAll('[data-donation-link]').forEach(button => lifecycle.event(button, 'click', () => {
-    const urls = { changelog: 'https://toolknit.com/changelog.html', github: 'https://github.com/ZihangDong/toolknit-desktop' };
+    const site = getLang() === 'zh' ? 'https://toolknit.com/zh/' : 'https://toolknit.com/';
+    const urls = {
+      changelog: 'https://toolknit.com/changelog.html', github: 'https://github.com/ZihangDong/toolknit-desktop',
+      plans: site, terms: site + 'terms.html#paid-plans', privacy: site + 'privacy.html#supporter-payments'
+    };
     const url = urls[button.dataset.donationLink];
     if (url) void openExternalUrl?.(url);
   }));

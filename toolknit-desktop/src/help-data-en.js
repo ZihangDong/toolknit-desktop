@@ -1,3 +1,6 @@
+import { seriesHeading } from './app/release-series.js';
+import { t } from './i18n.js';
+
 export const HELP_CONTENT_EN = {
   'pdf-object-remove': { title: "PDF watermark / object removal", html: `<div class="help-doc"><h2>PDF watermark / object removal</h2><p>Analyze local PDF page content streams for separable text objects, image drawing invocations, separable text and images inside Forms, and independent stamp annotations. The list does not classify watermark semantics; ordinary body content may also appear. Inspect each object before marking it.</p><ol><li>Choose a PDF, page and object. Font-encoded text without a safe Unicode label uses an explicit fallback; inspect it using the blue changed-area bounds.</li><li>Inspection removes only the focused object for comparison and cannot be exported. Mark confirmed objects, or find exact matches in a page range. Instructions, resource identity and entry state must match. Identical words at another position, shared images with different transforms and differing contexts are not fuzzy matches.</li><li>Undo / redo applies to the removal list. Regenerate its preview after changes, then check body content across pages before export. Selections survive page changes. Blue bounds enclose actual pixel differences on the current page; they are not automatically detected watermarks.</li><li>Desktop output uses unique names under PDF_Objects with reveal support; browsers download the PDF. Task Center stores status and output paths, not document text or the object list. Cancellation and failed loads/saves retain usable state. Final native publication waits for completion.</li></ol><h3>Supported first-version content</h3><p>Text removal rewrites showing operators in a complete BT…ET text object while retaining font, spacing and leading state. A text object mixing body text and a watermark cannot be split by word. Image removal targets the selected Do invocation without deleting a shared image globally. Inline images with clear boundaries can use raw samples, a single Flate, ASCIIHex or ASCII85 filter, or either ASCII filter followed by Flate. Supported Forms may be nested up to four levels. Removal applies to each selected invocation. Explicitly isolated DeviceGray / DeviceRGB / DeviceCMYK / CalGray / CalRGB transparency groups support inner object edits while retaining group properties. Some non-isolated groups are editable per invocation. Other complex groups, optional content, structurally tagged Forms, text clipping and external ActualText semantics are skipped. Page and Form content streams support no filter, Flate, RunLength, LZW and up to four filter stages with ASCIIHex / ASCII85 wrappers and a final compression stage. Flate / LZW support bounded PNG / TIFF prediction. Forms without a resource dictionary inherit each caller resource context; edited clones receive explicit resources. Unsupported pages are retained while supported pages remain editable. Page count, rotation, crop boxes and unselected content are retained without rasterizing the PDF.</p><p>Limits: 24 MiB, 100 pages, 50,000 indirect objects, 1000 candidates; 8 MiB decoded content per page / 32 MiB total; 100,000 operators per page / 500,000 per document; four Form recursion levels; four million preview pixels; 120 seconds per worker request; 64 MiB output. Decrypt encrypted input first. Old resources, unreferenced streams or metadata may remain, so this is not confidential redaction. Use Repair watermark in scanned image to transfer the original PDF into the image editor: up to 20 pages, rasterized at 144 DPI, with manual clean-background sampling. Obscured text cannot be reconstructed automatically. Independent stamps with an explicit normal state and valid rollover / down appearances can be removed; exact matching includes those alternate identities. An exclusive closed popup can be removed with its stamp. Locked, hidden, replied-to or ambiguously linked stamps are retained. Text objects that mix body text with a watermark are treated as one object.</p></div>` },
 
@@ -32,13 +35,17 @@ export const HELP_CONTENT_EN = {
   'image-to-pdf': {
     title: 'Images to PDF',
     html: `<div class="help-doc"><h2>Images to PDF</h2><p>Combine images into one PDF, with optional scanned appearance. Processing stays local and requires no AI, Office or extra model.</p>
-      <h3>Inputs and order</h3><p>JPG, PNG, BMP, WebP, GIF and TIFF are supported. Inputs are naturally sorted by name; later additions append without changing your order. Drag the page handle, or focus it and press Up/Down, to reorder. Rotate or delete the selected page. GIF and animated WebP use the first frame; the desktop app expands multi-page TIFF. Unreadable files must be removed before export so pages are not silently omitted.</p>
+      <h3>Inputs and order</h3><p>JPG, PNG, BMP, WebP, GIF and TIFF are supported. Inputs are naturally sorted by name. Later additions go at the end of the list. Drag a thumbnail or its handle as soon as the images are imported. Hold the pointer at the top or bottom edge to keep a long list scrolling. Export follows the list order. You can also focus a handle and press Up or Down to reorder, or rotate or delete the selected page. GIF and animated WebP use the first frame. The desktop app expands multi-page TIFF. Unreadable files must be removed before export so pages are not silently omitted.</p>
       <h3>Page size and appearance</h3><p>A4 follows image orientation or uses portrait or landscape. Images are centered without cropping, with 0, 8 or 15 mm margins. Original size reads valid physical resolution from PNG, JPEG, WebP, BMP and TIFF, falling back to 96 DPI. Transparent areas become white. Choose High, Balanced or Small quality; source resolution still limits detail. Color and Grayscale preserve the image; Scanned adds subtle paper color, noise and skew while retaining all edges. Results are image-only PDFs without OCR text.</p>
       <h3>Output and limits</h3><p>Desktop output uses a unique name under Image_PDF in the configured output directory. Open the PDF or reveal it in its folder after saving. Limits: 100 pages, 64 MiB per input, 256 MiB total, 40 million pixels per image, 32768 pixels per side, and 100 MiB output. Cancellation retains previously added images; final publication cannot be reversed. Browsers do not decode TIFF and export through browser downloads.</p></div>`
   },
   'pdf-to-word': {
     title: 'PDF to Word',
     html: `<div class="help-doc"><h2>PDF to Word</h2><p>Convert PDF to editable DOCX while preserving page positions. Processing stays on this computer. No AI key is needed; scanned pages require the optional local OCR models. Originals stay unchanged and files are saved under PDF_Word with unique names.</p><h3>Workflow</h3><ol class="help-steps"><li>Upload one PDF and enter its opening password if required. Single-page documents start directly.</li><li>For multiple pages, convert all or choose pages. The readonly selector has a large preview on the left and page selection on the right. Select, clear, invert or append ranges. Choose at least one page. Going back clears the upload.</li><li>On completion, edit the document, reveal it in its folder or close. Closing resets the converter and keeps the saved Word file.</li></ol><h3>Continue editing</h3><p>Edit document transfers the converted structure into the PDF editor's Word document mode and clears the converter. Select text or images to edit, delete or replace. Undo, redo and reset are available. Font sizing is automatic; independent fonts, colors and styles are preserved. Export remains DOCX and creates a separate result. This mode accepts the current conversion session, not arbitrary external DOCX files.</p><h3>Scans and complex content</h3><p>Scanned and mixed pages use optional local PP-OCRv5 models. Text and ruled tables receive additional geometry and font calibration. Reliable native formulas can become editable equations; simple scanned identities have strict confidence gates. Complex two-dimensional formulas, handwriting, vertical text, blur, artwork and unsupported tables may remain images. Verify the output in a real document reader; successful conversion does not guarantee perfect fidelity.</p><h3>Limits and safety</h3><p>Input and output are each limited to 64 MiB. Sources may contain up to 300 pages; convert at most 100 pages per operation. The maximum original paper side is 1584 pt. Native conversion has a ten-minute budget; scans receive a bounded page-based allowance, excluding dependency setup time. Cancelling clears unfinished work while completed files remain. Hidden or covered content is not deliberately restored. Desktop AI layout and A4 reflow controls have been removed; existing explicit CLI/MCP options remain compatible. The conversion engine has separate licensing terms.</p></div>`
+  },
+  'pdf-to-excel': {
+    title: 'PDF to Excel',
+    html: `<div class="help-doc"><h2>PDF to Excel</h2><p>Extract PDF text and tables by page, with each processed page becoming a worksheet. Text-based PDFs use positioned text. Scanned pages use local OCR. Review and edit the extracted cells before exporting an XLSX workbook. Files stay on this device. Each PDF can be up to 50 MiB and 40 pages.</p><ol class="help-steps"><li>Open a PDF and select a page containing a table.</li><li>Choose Extract this page. For a scan, select the full table area first.</li><li>Review the cells or paste a block of cells from Excel.</li><li>Extract each page you need, then choose Export Excel.</li></ol><p>Scanned tables can be split using clear borders or repeated text alignment. Irregular layouts or unstable column alignment may be grouped into one column and can be corrected in the preview.</p></div>`
   },
   'recording-mode': {
     title: 'One-click Recording Mode',
@@ -76,8 +83,8 @@ export const HELP_CONTENT_EN = {
     title: 'Overview',
     html: `<div class="help-doc">
       <h2>ToolKnit Overview</h2>
-      <p>ToolKnit 3.4 is a <strong>local-first</strong> Windows toolbox with 92 desktop tools across 12 categories and 78 CLI / MCP capabilities for IDE agents. Basic file processing stays local. AI tools send the necessary content to your selected provider when you invoke them.</p>
-      <p>The V3.4 Windows x64 stable release adds a shared layout for light and dark modes, eight palettes, custom theme colors, independent wallpaper controls, and an updated Settings layout. The CLI and MCP are distributed separately through npm.</p>
+      <p>ToolKnit 3.5 is a <strong>local-first</strong> Windows toolbox with 95 desktop tools across 12 categories and 78 CLI / MCP capabilities for IDE agents. Basic file processing stays local. AI tools send the necessary content to your selected provider when you invoke them.</p>
+      <p>V3.5 for Windows x64 adds screen recording, shortcut management, and diagnostics. It also improves page reordering in Images to PDF. The CLI and MCP are distributed separately through npm.</p>
 
       <h3>Tool Categories</h3>
       <div class="help-tool-grid">
@@ -124,6 +131,7 @@ export const HELP_CONTENT_EN = {
       </ul>
 
       <h3>Installation Steps</h3>
+      <p>The V3.5 installer runs entirely offline.</p>
       <ol class="help-steps">
         <li>Download the ToolKnit installer (<code>.exe</code> setup program)</li>
         <li>Double-click the installer and choose the installation path</li>
@@ -132,10 +140,11 @@ export const HELP_CONTENT_EN = {
       </ol>
 
       <h3>First Launch</h3>
+      <p>If ToolKnit reports a missing Microsoft Edge WebView2 Runtime, select Open local guide or open <code>WebView2-Setup-Guide.txt</code> in the installation folder. On a connected computer, download the Evergreen Standalone Installer for the target Windows architecture. Copy it to this PC, run it, then reopen ToolKnit.</p>
       <p>No optional component is forced on first launch. Related tools prompt for an on-demand install: FFmpeg is about 14 MB, the recommended Whisper Small model about 465 MB, and the LibreOffice download about 207 MB. After download reaches 100%, verification, extraction, or installation may still be running.</p>
 
       <div class="help-note">
-        <p>FFmpeg, Whisper, and LibreOffice download on demand from 7Caiyun and are verified locally. Check your connection and retry if the download fails. LibreOffice powers Word to PDF, Excel to PDF, PPT to PDF, and PPT to Image. A rare offline Windows installation without WebView2 must go online once to install Microsoft Edge WebView2 Runtime.</p>
+        <p>FFmpeg, Whisper, and LibreOffice download on demand from 7Caiyun and are verified locally. ToolKnit tries the FFmpeg mirror if the primary source is unavailable. LibreOffice powers Word to PDF, Excel to PDF, PPT to PDF, and PPT to Image.</p>
       </div>
     </div>`
   },
@@ -192,9 +201,18 @@ export const HELP_CONTENT_EN = {
 
   'update': {
     title: 'Version Updates',
-    html: `<div class="help-doc">
+    get html() { return `<div class="help-doc">
       <h2>Version Updates</h2>
-      <h3>V3.4 stable release</h3>
+      <h3>${seriesHeading('3.5', t)}</h3>
+      <ul>
+        <li><strong>Screen recording.</strong> Record a display, window, or custom area with optional system sound, microphone, and camera. Pause, preview, trim, and export recordings, revisit recording history, and recover interrupted captures.</li>
+        <li><strong>Images to PDF.</strong> Drag a thumbnail or its handle to reorder pages after importing. Hold the pointer at the top or bottom edge to keep a long list scrolling. Export follows the list order.</li>
+        <li><strong>Settings and diagnostics.</strong> View and manage keyboard shortcuts in one place. Developer Options provides a session-only F12 toggle, diagnostics, lookup by ID, and report copying.</li>
+        <li><strong>File and media workspaces.</strong> Quick Launcher can hand files off to compatible tools. Task Center can recover four kinds of interrupted batch conversions. Document Search maintains an incremental index, Subtitle Workbench can cut media using transcript selections, and Tool Workflows adds two PDF presets.</li>
+        <li><strong>Interest, crypto, and everyday use.</strong> The Interest Calculator supports fractional terms, zero rates, paged schedules, and full CSV export. Crypto tools now have English translations. Startup, task progress, the update dialog, and auxiliary windows have also been improved.</li>
+        <li><strong>Offline Windows setup.</strong> The installer runs entirely offline. If ToolKnit reports a missing WebView2 Runtime at launch, open the local <code>WebView2-Setup-Guide.txt</code> and follow the steps to install it manually.</li>
+      </ul>
+      <h3>${seriesHeading('3.4', t)}</h3>
       <ul>
         <li><strong>AI PPT drafts and keys.</strong> Model requests can wait up to 180 seconds. Decks of 12 slides or more use concise outlines. API keys are masked during entry and when reopening settings.</li>
         <li><strong>Word, PDF, and OCR.</strong> Word to PDF supports ZIP batches, internal field refresh, watermarking, encryption, and task recovery. PDF to PPT exports each selected page as an image slide. OCR text editing supports background sampling, vertical text, and searchable PDF export.</li>
@@ -202,10 +220,10 @@ export const HELP_CONTENT_EN = {
         <li><strong>Windows settings and appearance.</strong> Adjust sound, mouse, power, brightness, and display settings. Windows 11 supports taskbar color and opacity. Light and dark modes offer eight palettes and custom colors.</li>
         <li><strong>Memory and background processes.</strong> Disabling fast file search closes its floating windows. The screenshot viewer and wallpaper release their media when closed. Quitting cleans up the taskbar helper and background tasks. Fixed older animations interrupting a new tool navigation.</li>
       </ul>
-      <p>Settings shows the installed desktop version. The current release flow does not silently download or force-install updates in the background.</p>
+      <p>Settings shows the installed desktop version. Check for updates manually or enable silent updates to download in the background and install on exit.</p>
       <ol class="help-steps"><li>Check GitHub Releases or the project release page for the new installer and release notes.</li><li>Close the main window, then choose Exit from the ToolKnit tray menu.</li><li>Run the new installer to perform an in-place upgrade.</li><li>Restart ToolKnit and verify the version in Settings.</li></ol>
       <div class="help-note"><p>Desktop settings, downloaded FFmpeg, and offline models are stored in local app data. Whether they remain depends on whether you choose to clear app data during uninstall.</p></div>
-    </div>`
+    </div>`; }
   },
 
   'pdf-merge': {
@@ -699,6 +717,19 @@ toolknit ppt draft --outline-file outline.json --output-dir out --theme minimal-
     </div>`
   },
 
+  'logo-design': {
+    title: 'Logo Designer',
+    html: `<div class="help-doc">
+      <h2>Logo Designer</h2>
+      <ol class="help-steps">
+        <li>Enter a brand name and an optional tagline.</li>
+        <li>Choose a mark, layout, and primary color. The preview updates as you make changes. Choose the wordmark layout for text only.</li>
+        <li>Export SVG to continue editing in a vector editor, or export a 1600 × 600 pixel PNG.</li>
+      </ol>
+      <p>Drawing and export happen on this device.</p>
+    </div>`
+  },
+
   'icon-gen': {
     title: 'Icon Generator',
     html: `<div class="help-doc">
@@ -808,6 +839,11 @@ toolknit ppt draft --outline-file outline.json --output-dir out --theme minimal-
         <li>Export the extracted audio file</li>
       </ol>
     </div>`
+  },
+
+  'screen-recording': {
+    title: 'Screen Recording',
+    html: `<div class="help-doc"><h2>Screen Recording</h2><p>Record a display, app window, or custom region to a local MP4. Requires Windows 10 version 2004 or later.</p><h3>How to use</h3><ol class="help-steps"><li>Open Screen Recording in Video Tools and choose a source. For a custom region, drag within one display and confirm the selection.</li><li>Choose a save location. System sound and microphone are off by default and can be turned on independently. System sound includes other apps playing on the default Windows output device, even when recording a window or region.</li><li>Pause and resume during a recording. The exported video skips the picture and sound from the paused interval.</li><li>Select Stop and Save in the tool or stop recording from the system tray.</li></ol></div>`
   },
 
   'video-convert': {
@@ -1044,7 +1080,7 @@ toolknit ppt draft --outline-file outline.json --output-dir out --theme minimal-
       <p>After connecting ToolKnit CLI to an MCP-capable IDE, you can ask an Agent in plain language to process local files from the project. The Agent calls real ToolKnit tools; it does not need the desktop app to stay open and should not claim a result without a tool call.</p>
 
       <h3>Current scope</h3>
-      <div class="help-agent-scope"><p>V3.4 development source exposes <strong>78 capabilities</strong>, retaining Word to PDF and the V3.3 baseline. Source version 3.4.0 is unreleased; the current stable npm version is 3.3.0. The CLI runs independently of the desktop app.</p><ul>
+      <div class="help-agent-scope"><p>V3.5 development source exposes <strong>78 capabilities</strong>, retaining Word to PDF and the V3.3 baseline. Source version 3.5.0 is unreleased; the current stable npm version is 3.3.0. The CLI runs independently of the desktop app.</p><ul>
         <li><strong>PDF and Office</strong>: inspect, merge, split, rotate, encrypt/decrypt, compress, enhance, export images, convert to Word, extract text/Markdown, crop, number pages, create scan effects or blank PDFs, and render XLSX to PDF. Word defaults to local analysis; complex regions may remain images. Excel rendering needs LibreOffice.</li>
         <li><strong>PPT</strong>: PDF/image export, asset/text extraction, compression, AI outlines and editable drafts.</li>
         <li><strong>Images</strong>: PDF creation, format conversion, compression, crop/rotate/flip, color replacement, icon archives, palette extraction, stitching and color-space conversion.</li>
@@ -1224,7 +1260,7 @@ toolknit ppt draft --outline-file outline.json --output-dir out --theme minimal-
 
       <div class="help-faq-item">
         <div class="help-faq-q">Q: What if startup says WebView2 is missing?</div>
-        <div class="help-faq-a">A: Windows 10/11 normally includes WebView2. On a stripped-down or offline installation, connect once and install Microsoft Edge WebView2 Runtime before launching ToolKnit.</div>
+        <div class="help-faq-a">A: Select Open local guide in the startup prompt or open <code>WebView2-Setup-Guide.txt</code> from the installation folder. Download the Microsoft Edge WebView2 Evergreen Standalone Installer for this PC's Windows architecture on a connected computer. Copy it to this PC, run it, then reopen ToolKnit.</div>
       </div>
     </div>`
   },
@@ -1382,7 +1418,7 @@ toolknit ppt draft --outline-file outline.json --output-dir out --theme minimal-
 
   'developer-tools': {
     title: 'Developer Tools',
-    html: `<div class="help-doc"><h2>Developer Tools in 3.4</h2><p>These local-first tools load on demand and release Workers, canvases, and temporary jobs when closed.</p><h3>Markdown Document Editor</h3><p>GFM, task lists, Mermaid, math, outline navigation, draft recovery, and offline Markdown/HTML export are supported. Local images are organized into an assets folder during export.</p><h3>Smart Color Replacement</h3><p>Sample source and target colors, tune perceptual tolerance, feathering, luminance preservation, and 8-connected smart protection. Preview work runs in a Worker; Rust exports at original resolution.</p><h3>Hash &amp; Crypto</h3><p>Includes common hashes, HMAC, SM algorithms, AES file encryption, RSA, and SM2. Legacy algorithms are compatibility-only, and sensitive inputs are not persisted.</p></div>`
+    html: `<div class="help-doc"><h2>Developer Tools in 3.5</h2><p>These local-first tools load on demand and release Workers, canvases, and temporary jobs when closed.</p><h3>Markdown Document Editor</h3><p>GFM, task lists, Mermaid, math, outline navigation, draft recovery, and offline Markdown/HTML export are supported. Local images are organized into an assets folder during export.</p><h3>Smart Color Replacement</h3><p>Sample source and target colors, tune perceptual tolerance, feathering, luminance preservation, and 8-connected smart protection. Preview work runs in a Worker; Rust exports at original resolution.</p><h3>Hash &amp; Crypto</h3><p>Includes common hashes, HMAC, SM algorithms, AES file encryption, RSA, and SM2. Legacy algorithms are compatibility-only, and sensitive inputs are not persisted.</p></div>`
   },
   'taskbar-appearance': {
     title: 'Taskbar appearance',

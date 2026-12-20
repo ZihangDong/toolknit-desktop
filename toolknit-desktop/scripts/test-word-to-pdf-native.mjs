@@ -9,7 +9,7 @@ import {
   copyFile,
   rm,
 } from 'node:fs/promises';
-import os from 'node:os';
+import { testTempDir } from './lib/test-workspace.mjs';
 import { createHash } from 'node:crypto';
 import { pathToFileURL } from 'node:url';
 import path from 'node:path';
@@ -293,7 +293,7 @@ await assert.rejects(
   (e) => e.code === 'CANCELLED',
 );
 if (!process.argv.includes('--cli-only')) {
-  const output = await mkdtemp(path.join(os.tmpdir(), 'toolknit-word-native-'));
+  const output = await mkdtemp(path.join(testTempDir(), 'toolknit-word-native-'));
   const evidence = path.join(root, 'native');
   await mkdir(evidence, { recursive: true });
   await run(

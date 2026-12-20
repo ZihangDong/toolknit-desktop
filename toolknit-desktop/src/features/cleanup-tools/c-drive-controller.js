@@ -1,3 +1,4 @@
+import { reportFeatureFailure } from '../../platform/feature-diagnostics.js';
 import { createLifecycleScope } from '../../app/tool-lifecycle.js';
 import { createModalSession } from '../../app/modal-runtime.js';
 import { onLangChange as defaultOnLangChange, t as defaultTranslate } from '../../i18n.js';
@@ -287,7 +288,7 @@ async function cDriveCleanupStartScan() {
     cDriveCleanupSelect(cDriveCleanupSelectedTier);
   } catch (error) {
     if (runId !== cDriveCleanupScanRunId || !isCurrentOpen(owner)) return;
-    console.error('C-drive cleanup scan failed:', error);
+    reportFeatureFailure('c-drive-cleanup', 'scan', error);
     notify(cDriveCleanupAdminErrorMessage(error, 'home.cDriveCleanupPage.scanFailed'));
   }
 }
@@ -311,7 +312,7 @@ async function cDriveCleanupRunSelected() {
     await cDriveCleanupStartScan();
   } catch (error) {
     if (runId !== cDriveCleanupRunId || !isCurrentOpen(owner)) return;
-    console.error('C-drive cleanup run failed:', error);
+    reportFeatureFailure('c-drive-cleanup', 'cleanup', error);
     cDriveCleanupCloseConfirm();
     const code = cDriveCleanupErrorCode(error);
     if (code.includes('system-cleanup:admin-required')) {
@@ -386,7 +387,7 @@ bind(cDriveCleanupAdminRelaunch, 'click', async () => {
   } catch (error) {
     if (!isCurrentOpen(owner)) return;
     cDriveCleanupSetRelaunching(false);
-    console.error('Relaunch as admin failed:', error);
+    reportFeatureFailure('c-drive-cleanup', 'admin-relaunch', error);
     notify(cDriveCleanupAdminErrorMessage(error, 'home.cDriveCleanupPage.adminRelaunchFailed'));
   }
 });

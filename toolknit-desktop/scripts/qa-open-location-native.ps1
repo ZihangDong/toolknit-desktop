@@ -11,7 +11,7 @@ if (-not $locationExe.StartsWith($locationTarget, [StringComparison]::OrdinalIgn
 }
 $locationOutput = Join-Path $locationProject 'tmp/open-location-native'
 [IO.Directory]::CreateDirectory($locationOutput) | Out-Null
-$locationTemp = [IO.Path]::GetFullPath([IO.Path]::GetTempPath()).TrimEnd('\') + '\'
+$locationTemp = [IO.Path]::GetFullPath((Join-Path $locationProject 'tmp/test-runs')).TrimEnd('\') + '\'
 $locationRoot = [IO.Path]::GetFullPath((Join-Path $locationTemp ('toolknit-location-qa-' + [guid]::NewGuid().ToString('N'))))
 [IO.Directory]::CreateDirectory($locationRoot) | Out-Null
 $locationShell = New-Object -ComObject Shell.Application

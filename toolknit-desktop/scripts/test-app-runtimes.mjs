@@ -9,6 +9,30 @@ import { createAutostartRuntime } from '../src/app/autostart-runtime.js';
 import { bindGlobalToolPageChrome } from '../src/shared/tool-page-shell.js';
 import { createHelpCenterRuntime } from '../src/app/help-center-runtime.js';
 import { createSettingsNavigationRuntime } from '../src/app/settings-navigation-runtime.js';
+import { diagnoseInvoke } from '../src/platform/invoke-diagnostics.js';
+
+{
+  const reports = [];
+  const privateFailure = 'Cannot write C:\\private\\document.pdf';
+  const result = { files: [
+    { status: 'failed', error: 'word-render:temp-dir-create' },
+    { status: 'failed', error: 'word-render:output-publish' },
+    { status: 'failed', error: privateFailure },
+    { status: 'cancelled', error: 'word-render:cancelled' },
+  ] };
+  const diagnosticInvoke = diagnoseInvoke(async (command, args) => {
+    if (command === 'record_tool_failure') return reports.push(args);
+    if (command === 'convert_word_to_pdf') return result;
+    throw privateFailure;
+  }, () => true);
+  assert.equal(await diagnosticInvoke('convert_word_to_pdf', { password: 'secret' }), result);
+  await assert.rejects(diagnosticInvoke('save_file'), error => error === privateFailure);
+  assert.ok(reports.every(report => /^tk-[a-f0-9-]+$/.test(report.incidentId) && report.durationMs >= 0 && report.action === null));
+  assert.deepEqual(reports.map(({ incidentId, durationMs, action, ...report }) => report), [
+    { operation: 'convert_word_to_pdf', outcome: 'batch-failed', codes: ['word-render:temp-dir-create', 'word-render:output-publish', 'unclassified'] },
+    { operation: 'save_file', outcome: 'rejected', codes: ['unclassified'] },
+  ]);
+}
 
 class FakeElement extends EventTarget {
   constructor(id = '') {
@@ -114,6 +138,48 @@ const makeByIdRoot = ids => new FakeRoot(ids.map(id => new FakeElement(id)));
 const emptyRoot = new FakeRoot();
 const emptyAi = createAiSettingsRuntime({ root: emptyRoot, storage: null, aiKeyStore: null });
 emptyAi.dispose();
+{
+  const home = new FakeElement('githubStars');
+  const support = new FakeElement('donationGithubStars');
+  const views = new FakeElement('donationViews');
+  const root = new FakeRoot([home]);
+  const data = new Map();
+  let value = null;
+  let requests = 0;
+  const create = () => createExternalLinksRuntime({
+    root, storage: { getItem: key => data.get(key), setItem: (key, item) => data.set(key, item) },
+    windowRef: { fetch: async url => {
+      if (url.endsWith('project-stats.json')) return { ok: true, contentViewsMinimum: 6150000 };
+      requests++;
+      return { ok: true, stargazers_count: value };
+    } },
+    readResponseTextLimited: async response => JSON.stringify(response), onError() {}
+  });
+  const stats = create();
+  await stats.loadGithubActivity();
+  assert.equal(home.textContent, '--');
+  value = 0;
+  await Promise.all([stats.loadGithubActivity(true), stats.loadGithubActivity(true)]);
+  assert.equal(requests, 2);
+  assert.equal(home.textContent, '0');
+  root.elements.set(support.id, support);
+  root.elements.set(views.id, views);
+  await stats.loadGithubActivity();
+  assert.equal(support.textContent, '0');
+  assert.equal(views.textContent, '615万+');
+  assert.equal(requests, 2);
+  value = 2156;
+  await stats.loadGithubActivity(true);
+  assert.deepEqual([home.textContent, support.textContent], ['2156', '2156']);
+  stats.dispose();
+  value = '';
+  const offline = create();
+  await offline.loadGithubActivity();
+  assert.equal(support.textContent, '2156');
+  assert.ok(support.title);
+  offline.dispose();
+}
+
 const emptyLinks = createExternalLinksRuntime({ root: emptyRoot, storage: null, windowRef: { open() {} } });
 emptyLinks.dispose();
 const emptyHome = createHomeExplorerRuntime({ root: emptyRoot, storage: null });
@@ -139,7 +205,7 @@ links.dispose();
 // homepage links, including native failures and listener cleanup.
 for (const [linkKey, expectedUrl] of [
   ['ffmpegSource', 'https://github.com/ZihangDong/toolknit-ffmpeg-sources'],
-  ['niuniu', 'https://s2acf.fucksb.com/register?aff=28G79Z33FT63'],
+  ['niuniu', 'https://cf.cowxapi.com/register?aff=28G79Z33FT63'],
   ['doufu', 'https://doufuapi.com/register?aff=TWKCBH9RGLN3'],
   ['malian', 'https://www.mlai.online/register?aff=5Q2VVMD7YJVB']
 ]) {
@@ -527,6 +593,37 @@ for (const url of ['https://github.com/ZihangDong', 'https://github.com/hqyx2025
 await legalRuntime.closeLegalOverlay();
 legalRuntime.dispose();
 
+for (const [pageId, openPage, closePage, loadOption] of [
+  ['helpOverlay', 'openHelpOverlay', 'closeHelpOverlay', 'loadHelpContent'],
+  ['legalOverlay', 'openLegalOverlay', 'closeLegalOverlay', 'loadHelpStyles']
+]) {
+  const root = makeByIdRoot(['settingsOverlay', pageId]);
+  const settings = root.getElementById('settingsOverlay');
+  const overlay = root.getElementById(pageId);
+  settings.classList.add('visible');
+  let release;
+  const pending = new Promise(resolve => { release = resolve; });
+  const runtime = createHelpCenterRuntime({
+    root,
+    settingsOverlay: settings,
+    [loadOption]: () => pending,
+    onShowSettings: () => settings.classList.add('visible')
+  });
+  const oldPage = runtime[openPage]();
+  runtime.endSettingsSession();
+  settings.classList.remove('visible');
+  settings.classList.add('visible');
+  release();
+  await oldPage;
+  assert.equal(overlay.classList.contains('visible'), false, `${pageId} belongs to the retired Settings session`);
+  assert.equal(settings.classList.contains('visible'), true);
+  await runtime[openPage]();
+  assert.equal(overlay.classList.contains('visible'), true, 'a new request still opens the page');
+  await runtime[closePage]();
+  assert.equal(settings.classList.contains('visible'), true);
+  runtime.dispose();
+}
+
 // A homepage has no .visible class; modal close must restore its prior input state.
 {
 const modalDocument = new FakeRoot();
@@ -624,6 +721,72 @@ await transitionOpening;
 assert.equal(settingsClosed, 1);
 assert.equal(transitionRoot.getElementById('apiKeyOverlay').classList.contains('visible'), true);
 transitionAi.dispose();
+
+for (const { action, outcome, destination } of [
+  { action: 'clear', outcome: 'success', destination: 'reopened' },
+  { action: 'clear', outcome: 'success', destination: 'edited' },
+  { action: 'clear', outcome: 'success', destination: 'same' },
+  { action: 'clear', outcome: 'error', destination: 'reopened' },
+  { action: 'save', outcome: 'error', destination: 'reopened' },
+  { action: 'save', outcome: 'error', destination: 'same' }
+]) {
+  const root = makeByIdRoot(['apiKeyOverlay', 'apiKeyInput', 'apiKeyCustomUrl', 'apiKeyPrivateHttpSwitch',
+    'apiKeyCustomModel', 'apiKeyClear', 'apiKeySave', 'apiKeyStatus']);
+  const metadata = new Map([
+    ['ai_platform', 'custom'], ['ai_custom_url', 'https://example.invalid/v1/chat/completions'],
+    ['ai_custom_model', 'fixture-model'], ['ai_custom_allow_private_http', 'true']
+  ]);
+  let key = 'stored-fixture';
+  let finish;
+  let fail;
+  const pending = new Promise((resolve, reject) => { finish = resolve; fail = reject; });
+  const reports = [];
+  let changes = 0;
+  root.addEventListener('toolknit:ai-key-change', () => { changes++; });
+  const runtime = createAiSettingsRuntime({
+    root,
+    storage: {
+      getItem: name => metadata.get(name),
+      setItem: (name, value) => metadata.set(name, value),
+      removeItem: name => metadata.delete(name)
+    },
+    aiKeyStore: {
+      get: async () => key,
+      set: async value => { await pending; key = value; },
+      remove: async () => { await pending; key = ''; }
+    },
+    onError: error => reports.push(error)
+  });
+  await runtime.openApiKeySettings();
+  const button = root.getElementById(action === 'save' ? 'apiKeySave' : 'apiKeyClear');
+  const input = root.getElementById('apiKeyInput');
+  const status = root.getElementById('apiKeyStatus');
+  const privateHttp = root.getElementById('apiKeyPrivateHttpSwitch');
+  button.dispatchEvent(new Event('click'));
+  assert.equal(button.disabled, true);
+  if (destination === 'reopened') {
+    runtime.closeApiKeySettings();
+    await runtime.openApiKeySettings();
+  }
+  if (destination !== 'same') {
+    input.value = 'unsaved-fixture';
+    input.dispatchEvent(new Event('input'));
+  }
+  if (outcome === 'success') finish();
+  else fail(new Error('Fixture storage error'));
+  await new Promise(resolve => setImmediate(resolve));
+  const label = `${action} ${outcome} in a ${destination} form`;
+  const updatesForm = destination === 'same';
+  const cleared = action === 'clear' && outcome === 'success';
+  assert.equal(button.disabled, false, label);
+  assert.equal(changes, Number(cleared), label);
+  assert.equal(reports.length, Number(outcome === 'error'), label);
+  assert.equal(input.value, updatesForm ? (cleared ? '' : 'stored-fixture') : 'unsaved-fixture', label);
+  assert.equal(privateHttp.getAttribute('aria-checked'), cleared && updatesForm ? 'false' : 'true', label);
+  assert.equal(status.textContent, updatesForm ? (cleared ? 'apiKey.cleared' : 'apiKey.errStorage') : '', label);
+  assert.equal(metadata.has('ai_platform'), !cleared, label);
+  runtime.dispose();
+}
 
 // Startup state is native-owned: duplicate clicks, tray changes, errors and late teardown.
 const startupRoot = makeByIdRoot(['autostartToggle', 'autostartStatus']);

@@ -1,5 +1,6 @@
 import { applyTranslations, getLang, onLangChange, t } from '../../i18n.js';
 import { tauriCorePromise, loadTauriDialog, loadTauriWebview } from '../../platform/tauri-runtime.js';
+import { showIncidentReport } from '../../platform/capture-diagnostics.js';
 import { taskCenter as defaultTaskCenter } from '../../app/task-center.js';
 import { createModalSession } from '../../app/modal-runtime.js';
 import { buildRenamePlan } from './rename-core.js';
@@ -14,12 +15,14 @@ export function initProductivityTool({ overlay, isTauri = false, getOutputDir, r
   const qa = selector => [...overlay.querySelectorAll(selector)];
   const tr = key => t(`productivity.${key}`);
   const local = (zh, en) => getLang() === 'zh' ? zh : en;
-  const invoke = nativeInvoke || ((command, args) => tauriCorePromise.then(api => api.invoke(command, args)));
+  const invoke = nativeInvoke || ((...args) => tauriCorePromise.then(api => api.invoke(...args)));
   const renameForm = q('[data-rename-form]'), flowForm = q('[data-workflow-form]');
   const field = (form, name) => form.elements.namedItem(name);
   const button = action => q(`[data-action="${action}"]`);
-  let renameFiles = [], flowFiles = [], plan = [], tab = 'batch-rename', busyRename = false, undoCount = 0, recoveryCount = 0, recoveryError = '';
+  let renameFiles = [], flowFiles = [], plan = [], tab = 'batch-rename', busyRename = false, undoCount = 0;
+  let recoveryCount = 0, recoveryError = '', checkingRecovery = false, renameStatusRequest = 0;
   let customPresets = [], flowRunning = false, disposed = false, unlistenDrop;
+  const taskRows = new Map();
   function close() { if (busyRename) return false; modal.close(); return true; }
   const modal = createModalSession({ root: overlay, background: overlay.ownerDocument.querySelector('.app'),
     initialFocus: q('[data-productivity-tab]'), canClose: () => !busyRename, onClose: close });
@@ -51,6 +54,7 @@ export function initProductivityTool({ overlay, isTauri = false, getOutputDir, r
       if (button.dataset.productivityTab === id) button.setAttribute('aria-current', 'page'); else button.removeAttribute('aria-current');
     });
     qa('[data-productivity-panel]').forEach(panel => { panel.hidden = panel.dataset.productivityPanel !== id; });
+    if (id === 'batch-rename' && !busyRename) void refreshRenameStatus();
     renderTasks();
   }
   function renameOptions() {
@@ -74,10 +78,14 @@ export function initProductivityTool({ overlay, isTauri = false, getOutputDir, r
     q('[data-rename-empty]').hidden = renameFiles.length > 0;
     q('[data-rename-summary]').textContent = error || (renameFiles.length ? local(`${renameFiles.length} 个文件，${count} 个名称将修改`, `${renameFiles.length} files, ${count} names will change`) : '');
     q('[data-rename-summary]').classList.toggle('productivity-error', !!error || plan.some(row => row.error));
-    button('rename').disabled = busyRename || !isTauri || !count || !!error || !!recoveryError || !!recoveryCount || plan.some(row => row.error);
-    button('undo').disabled = busyRename || !isTauri || !undoCount || !!recoveryError || !!recoveryCount;
-    button('recover-rename').hidden = !recoveryCount;
-    button('recover-rename').disabled = busyRename;
+    const unavailable = busyRename || !isTauri || checkingRecovery || recoveryCount > 0 || !!recoveryError;
+    button('rename').disabled = unavailable || !count || !!error || plan.some(row => row.error);
+    button('undo').disabled = unavailable || !undoCount;
+    button('recover-rename').hidden = recoveryCount === 0;
+    button('recover-rename').disabled = busyRename || checkingRecovery || recoveryCount === 0;
+    const recoveryStatus = q('[data-rename-recovery-status]');
+    recoveryStatus.textContent = recoveryError || (recoveryCount ? tr('renameInterrupted') : '');
+    recoveryStatus.hidden = !recoveryStatus.textContent;
     for (const control of renameForm.elements) if (control.tagName !== 'BUTTON') control.disabled = busyRename;
     ['pick-rename', 'sort-rename', 'clear-rename'].forEach(name => { button(name).disabled = busyRename; });
   }
@@ -100,31 +108,44 @@ export function initProductivityTool({ overlay, isTauri = false, getOutputDir, r
     const selected = await open({ multiple: true, directory: false, ...(kind === 'flow' ? { filters: [{ name: tr('input'), extensions }] } : {}) });
     if (selected) addFiles((Array.isArray(selected) ? selected : [selected]).map(path => ({ path, name: basename(path), size: 0 })), kind);
   }
-  async function refreshUndo() {
-    if (!isTauri) return;
-    try { undoCount = await invoke('undo_batch_rename', { preview: true }); } catch { undoCount = 0; }
-    try {
-      recoveryCount = await invoke('recover_batch_rename', { preview: true });
-      recoveryError = '';
-    } catch (error) { recoveryError = String(error.message || error); }
-    if (!disposed && tab === 'batch-rename' && (recoveryCount || recoveryError)) {
-      message(recoveryError || tr('renameInterrupted'), true);
-    }
-    if (!disposed) renderRename();
+  async function refreshRenameStatus() {
+    if (!isTauri || disposed) return;
+    const request = ++renameStatusRequest;
+    checkingRecovery = true;
+    renderRename();
+    const [undo, recovery] = await Promise.allSettled([
+      invoke('undo_batch_rename', { preview: true }),
+      invoke('recover_batch_rename', { preview: true }),
+    ]);
+    if (disposed || request !== renameStatusRequest) return;
+    undoCount = undo.status === 'fulfilled' ? Number(undo.value) || 0 : 0;
+    recoveryCount = recovery.status === 'fulfilled' ? Number(recovery.value) || 0 : 0;
+    recoveryError = recovery.status === 'rejected' ? renameFailureText(recovery.reason) : '';
+    checkingRecovery = false;
+    renderRename();
+  }
+  function renameFailureText(error) {
+    const detail = String(error?.message || error);
+    if (detail === 'batch-rename:requires-ntfs') return tr('renameRequiresNtfs');
+    if (detail === 'batch-rename:legacy-undo') return tr('renameLegacyUndo');
+    if (detail === 'batch-rename:recovery-required') return tr('renameInterrupted');
+    return detail;
   }
   async function recoverRename() {
-    if (busyRename || !recoveryCount) return;
-    busyRename = true; renderRename();
+    if (button('recover-rename').disabled) return;
+    busyRename = true;
+    renderRename();
     try {
       await invoke('recover_batch_rename', { preview: false });
-      await refreshUndo();
-      message(tr('renameRecovered'));
-    } catch (error) { message(error.message || error, true); }
-    finally { busyRename = false; if (!disposed) renderRename(); }
-  }
-  function renameFailure(error) {
-    const detail = String(error.message || error);
-    message(detail === 'batch-rename:requires-ntfs' ? tr('renameRequiresNtfs') : detail, true);
+      renameFiles = [];
+      if (!disposed && tab === 'batch-rename') message(tr('renameRecovered'));
+    } catch (error) {
+      if (!disposed && tab === 'batch-rename') message(renameFailureText(error), true);
+    } finally {
+      await refreshRenameStatus();
+      busyRename = false;
+      if (!disposed) renderRename();
+    }
   }
   async function applyRename() {
     if (button('rename').disabled) return;
@@ -138,9 +159,8 @@ export function initProductivityTool({ overlay, isTauri = false, getOutputDir, r
       const outputs = plan.map(row => row.path.replace(/[^\\/]+$/, () => row.newName));
       task.finish({ outputs }); renameFiles = [];
       message(local('重命名完成，可撤销最近一次操作。', 'Files renamed. You can undo the most recent batch.'));
-      await refreshUndo();
-    } catch (error) { task.fail(error); await refreshUndo(); renameFailure(error); }
-    finally { busyRename = false; if (!disposed) renderRename(); }
+    } catch (error) { task.fail(error); message(renameFailureText(error), true); }
+    finally { await refreshRenameStatus(); busyRename = false; if (!disposed) renderRename(); }
   }
   async function undo() {
     if (button('undo').disabled) return;
@@ -149,30 +169,45 @@ export function initProductivityTool({ overlay, isTauri = false, getOutputDir, r
     try {
       const count = await invoke('undo_batch_rename', { preview: false }); task.finish();
       message(local(`已恢复 ${count} 个文件的原名称。`, `Restored ${count} original filenames.`));
-      renameFiles = []; await refreshUndo();
-    } catch (error) { task.fail(error); await refreshUndo(); renameFailure(error); }
-    finally { busyRename = false; if (!disposed) renderRename(); }
+      renameFiles = [];
+    } catch (error) { task.fail(error); message(renameFailureText(error), true); }
+    finally { await refreshRenameStatus(); busyRename = false; if (!disposed) renderRename(); }
   }
   function renderTasks() {
-    if (disposed) return;
+    if (disposed || tab !== 'task-center' || !overlay.classList.contains('visible')) return;
     const focusedId = document.activeElement?.dataset?.taskId, focusedCommand = document.activeElement?.dataset?.taskCommand;
     const filter = q('[data-task-filter]').value, search = q('[data-task-search]').value.toLowerCase();
     const all = taskCenter.list();
     q('[data-task-storage-warning]').hidden = taskCenter.persistenceAvailable?.() !== false;
     const tasks = all.filter(row => (filter === 'all' || filter === 'active' && ['queued', 'running', 'cancelling'].includes(row.state) || row.state === filter)
       && `${row.label} ${row.message}`.toLowerCase().includes(search));
-    const container = q('[data-task-rows]'); container.replaceChildren();
+    const container = q('[data-task-rows]');
+    const kept = new Set(tasks.map(task => task.id));
+    for (const [id, cached] of taskRows) if (!kept.has(id)) { cached.row.remove(); taskRows.delete(id); }
+    if (tasks.length) container.querySelector('.productivity-empty')?.remove();
     q('[data-task-summary]').textContent = local(`${all.filter(row => ['queued', 'running', 'cancelling'].includes(row.state)).length} 个任务处理中 · ${all.length} 条记录`, `${all.filter(row => ['queued', 'running', 'cancelling'].includes(row.state)).length} active · ${all.length} records`);
     if (!tasks.length) {
+      container.replaceChildren();
       const empty = node('div', undefined, 'productivity-empty');
       empty.append(node('h3', all.length ? tr('noMatches') : tr('noTasks')), node('p', tr('taskCoverage'))); container.append(empty);
     }
     for (const task of tasks) {
+      const signature = JSON.stringify({ ...task, progress: null, message: '', language: getLang() });
+      const cached = taskRows.get(task.id);
+      if (cached?.signature === signature) {
+        const progress = cached.row.querySelector('progress');
+        if (progress) { if (task.progress === null) progress.removeAttribute('value'); else progress.value = task.progress; }
+        const text = cached.row.querySelector('[data-task-message]');
+        text.textContent = task.message === 'interrupted' ? tr('interruptedHint') : task.message;
+        text.hidden = !task.message;
+        continue;
+      }
       const row = node('article', undefined, 'productivity-task'), identity = node('div'), state = node('div'), controls = node('div', undefined, 'productivity-task-actions');
       identity.append(node('strong', task.label));
       if (task.tool === 'word-to-pdf' && !task.recovery && ['succeeded', 'failed', 'cancelled', 'interrupted'].includes(task.state)) identity.append(node('p', tr('legacyWordHistory')));
       const time = node('time', new Date(task.createdAt).toLocaleString(getLang() === 'zh' ? 'zh-CN' : 'en-US')); time.dateTime = task.createdAt; identity.append(time);
-      if (task.message) identity.append(node('p', task.message === 'interrupted' ? tr('interruptedHint') : task.message));
+      const text = node('p', task.message === 'interrupted' ? tr('interruptedHint') : task.message);
+      text.dataset.taskMessage = ''; text.hidden = !task.message; identity.append(text);
       const status = node('span', tr(task.state), 'productivity-state'); status.dataset.state = task.state; state.append(status);
       if (['queued', 'running', 'cancelling'].includes(task.state)) {
         const progress = node('progress'); progress.max = 100; progress.setAttribute('aria-label', `${task.label} ${tr('progress')}`);
@@ -180,8 +215,21 @@ export function initProductivityTool({ overlay, isTauri = false, getOutputDir, r
         state.append(progress);
       }
       if (task.canCancel) controls.append(action(tr('cancel'), () => taskCenter.cancel(task.id)));
-      if (task.canRetry) controls.append(action(tr('retry'), () => taskCenter.retry(task.id)));
-      if (task.canRecover) {
+      if (isTauri && task.incidentId) {
+        const details = action(tr('taskIncident'), () => showIncidentReport(task.incidentId));
+        details.dataset.taskCommand = 'incident';
+        controls.append(details);
+      }
+      if (task.canRetry && !(task.canRecover && task.recovery?.kind === 'batch')) controls.append(action(tr('retry'), () => taskCenter.retry(task.id)));
+      if (task.canRecover && task.recovery?.kind === 'batch') {
+        const recover = action(local('检查并重试未完成文件','Check & retry unfinished files'), async () => {
+          try { await taskCenter.recover(task.id); }
+          catch (error) { message(error.message || error, true); }
+        }, !isTauri);
+        recover.dataset.taskRecovery = 'batch'; controls.append(recover);
+        identity.append(node('p',local(`已完成 ${task.recovery.files.filter(file=>file.status==='success').length} / ${task.recovery.files.length}；重试前检查源文件。`,
+          `${task.recovery.files.filter(file=>file.status==='success').length} / ${task.recovery.files.length} completed; sources are checked before retry.`)));
+      } else if (task.canRecover) {
         const recover = action(tr('recoverWord'), async () => {
         modal.close();
         try {
@@ -195,8 +243,16 @@ export function initProductivityTool({ overlay, isTauri = false, getOutputDir, r
         try { await invoke('open_path', { path: task.outputs[0] }); }
         catch { message(tr('outputMissing'), true); }
       }));
-      for (const control of controls.children) { control.dataset.taskId = task.id; control.dataset.taskCommand = control.textContent; }
-      row.append(identity, state, controls); container.append(row);
+      for (const control of controls.children) { control.dataset.taskId = task.id; control.dataset.taskCommand ||= control.textContent; }
+      row.append(identity, state, controls);
+      if (cached) cached.row.replaceWith(row);
+      taskRows.set(task.id, { row, signature });
+    }
+    let next = container.firstElementChild;
+    for (const task of tasks) {
+      const row = taskRows.get(task.id).row;
+      if (row !== next) container.insertBefore(row, next);
+      next = row.nextElementSibling;
     }
     if (focusedId) {
       const next = [...container.querySelectorAll('button')].find(control => control.dataset.taskId === focusedId && control.dataset.taskCommand === focusedCommand);
@@ -204,7 +260,7 @@ export function initProductivityTool({ overlay, isTauri = false, getOutputDir, r
     }
   }
   function flowOptions() {
-    return normalizeWorkflow({ input: field(flowForm, 'input').value, quality: field(flowForm, 'quality').value, number: field(flowForm, 'number').checked, start: Number(field(flowForm, 'start').value) });
+    return normalizeWorkflow({ input: field(flowForm, 'input').value, quality: field(flowForm, 'quality').value, number: field(flowForm, 'number').checked, start: Number(field(flowForm, 'start').value), grayscale: field(flowForm, 'grayscale').checked, reverse: field(flowForm, 'reverse').checked });
   }
   function renderPresets(selected = field(flowForm, 'preset').value || WORKFLOW_PRESETS[0].id) {
     field(flowForm, 'preset').replaceChildren(...[...WORKFLOW_PRESETS, ...customPresets].map(preset => {
@@ -218,15 +274,19 @@ export function initProductivityTool({ overlay, isTauri = false, getOutputDir, r
     if (!preset) return;
     field(flowForm, 'input').value = preset.input; field(flowForm, 'quality').value = preset.quality;
     field(flowForm, 'number').checked = preset.number; field(flowForm, 'start').value = preset.start;
+    field(flowForm, 'grayscale').checked = !!preset.grayscale; field(flowForm, 'reverse').checked = !!preset.reverse;
     button('delete-preset').disabled = !customPresets.some(value => value.id === preset.id);
     renderFlow();
   }
   function renderFlow() {
     const imageMode = field(flowForm, 'input').value === 'images';
     field(flowForm, 'quality').disabled = !imageMode;
+    field(flowForm, 'grayscale').disabled = !imageMode;
+    q('[data-flow-grayscale]').textContent = local('图片转为灰度', 'Convert images to grayscale');
+    q('[data-flow-reverse]').textContent = local('倒序排列全部页面', 'Reverse all pages');
     field(flowForm, 'start').disabled = !field(flowForm, 'number').checked;
     q('[data-flow-input]').accept = imageMode ? '.png,.jpg,.jpeg,.webp,.bmp,.gif,.tif,.tiff' : '.pdf';
-    const steps = [imageMode ? tr('imagePdf') : tr('mergePdf'), ...(field(flowForm, 'number').checked ? [tr('addNumbers')] : []), tr('savePdf')];
+    const steps = [...(imageMode && field(flowForm, 'grayscale').checked ? [local('灰度处理', 'Grayscale')] : []), imageMode ? tr('imagePdf') : tr('mergePdf'), ...(field(flowForm, 'reverse').checked ? [local('页面倒序', 'Reverse pages')] : []), ...(field(flowForm, 'number').checked ? [tr('addNumbers')] : []), tr('savePdf')];
     q('[data-flow-steps]').replaceChildren(...steps.map(text => node('li', text)));
     const list = q('[data-flow-files]'); list.replaceChildren();
     if (!flowFiles.length) list.append(node('p', tr('flowEmpty'), 'productivity-muted'));
@@ -270,8 +330,7 @@ export function initProductivityTool({ overlay, isTauri = false, getOutputDir, r
     renderPresets(preset.id); field(flowForm, 'presetName').value = ''; message(tr('presetSaved'));
   }
   const handlers = {
-    'pick-rename': () => pick('rename'), 'pick-flow': () => pick('flow'), rename: applyRename, undo,
-    'recover-rename': recoverRename,
+    'pick-rename': () => pick('rename'), 'pick-flow': () => pick('flow'), rename: applyRename, undo, 'recover-rename': recoverRename,
     'sort-rename': () => { renameFiles.sort((a, b) => a.name.localeCompare(b.name, getLang() === 'zh' ? 'zh-CN' : 'en', { numeric: true })); renderRename(); },
     'clear-rename': () => { renameFiles = []; renderRename(); }, 'clear-flow': () => { flowFiles = []; renderFlow(); },
     'clear-tasks': () => taskCenter.clearFinished(), 'view-tasks': () => showTab('task-center'), 'run-flow': () => runFlow(), 'save-preset': savePreset,
@@ -298,7 +357,7 @@ export function initProductivityTool({ overlay, isTauri = false, getOutputDir, r
     try { addFiles([...event.dataTransfer.files], tab === 'batch-rename' ? 'rename' : 'flow'); } catch (error) { message(error.message, true); }
   }, { signal: events.signal });
   if (isTauri) void loadTauriWebview().then(({ getCurrentWebview }) => getCurrentWebview().onDragDropEvent(event => {
-    if (disposed || !overlay.classList.contains('visible') || event.payload?.type !== 'drop' || tab === 'task-center') return;
+    if (document.querySelector('#quickLauncherOverlay.visible') || disposed || !overlay.classList.contains('visible') || event.payload?.type !== 'drop' || tab === 'task-center') return;
     try { addFiles((event.payload.paths || []).map(path => ({ path, name: basename(path), size: 0 })), tab === 'batch-rename' ? 'rename' : 'flow'); } catch (error) { message(error.message, true); }
   })).then(unlisten => { if (disposed) unlisten(); else unlistenDrop = unlisten; }).catch(error => message(error.message || error, true));
   const unsubscribe = taskCenter.subscribe(renderTasks);
@@ -307,11 +366,19 @@ export function initProductivityTool({ overlay, isTauri = false, getOutputDir, r
   return {
     open(toolId) {
       modal.open();
-      applyTranslations(); showTab(toolId); void refreshUndo();
+      applyTranslations(); showTab(toolId);
       if (!isTauri && toolId === 'batch-rename') message(local('网页预览可查看命名规则；修改本机文件请使用桌面版。', 'Preview naming rules here. Use the desktop app to rename local files.'));
       q(`[data-productivity-tab="${tab}"]`).focus({ preventScroll: true });
     },
     close,
+    openFiles(values) {
+      if (disposed || tab === 'task-center' || tab === 'batch-rename' && busyRename) return false;
+      if (tab === 'tool-workflows') {
+        field(flowForm, 'input').value = values.every(file => /\.pdf$/i.test(file.name)) ? 'pdf' : 'images';
+        validateWorkflowFiles(values, flowOptions());
+      }
+      addFiles(values, tab === 'batch-rename' ? 'rename' : 'flow');
+    },
     dispose() { disposed = true; events.abort(); modal.dispose(); unsubscribe(); unsubscribeLanguage(); unlistenDrop?.(); for (const controller of activeControllers) controller.abort(); }
   };
 }

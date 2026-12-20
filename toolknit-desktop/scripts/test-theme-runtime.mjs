@@ -86,6 +86,33 @@ Object.defineProperty(state.windowRef,'localStorage',{get(){throw Error('restric
 state.theme.dispose();state.theme.dispose();const count=events.length;state.presets[0].dispatchEvent(new Event('click'));assert.equal(events.length,count);
 const queued=[],rapid=fixture([], {run(action){return new Promise(resolve=>queued.push(()=>resolve(action())));}});
 rapid.theme.set('dark');rapid.theme.set('light');queued.shift()();await tick();assert.equal(rapid.theme.get(),'light','stale covered switches are discarded');rapid.theme.dispose();
+{
+  const commits = [];
+  const session = fixture([], { run(action) { return new Promise(resolve => commits.push(() => resolve(action()))); } });
+  session.theme.set('dark');
+  session.presets[1].dispatchEvent(new Event('click'));
+  const wallpaper = session.nodes.get('themeWallpaperToggle');
+  wallpaper.dispatchEvent(new Event('click'));
+  wallpaper.dispatchEvent(new Event('click'));
+  assert.equal(session.theme.get(), 'light', 'mode stays covered while subsequent settings are composed');
+  assert.equal(commits.length, 1, 'one covered transition applies the composed appearance');
+  const customHex = session.nodes.get('themeCustomHex');
+  customHex.value = '#123456';
+  customHex.dispatchEvent(new Event('input'));
+  commits.shift()();
+  assert.deepEqual(session.theme.getConfig(), { ...DEFAULT_THEME_CONFIG, mode: 'dark', preset: 'custom', customColor: '#123456' });
+  const savedAppearance = { ...DEFAULT_THEME_CONFIG, mode: 'dark', preset: 'blue' };
+  assert.deepEqual(JSON.parse(session.values.get(APPEARANCE_STORAGE_KEY)), savedAppearance, 'concurrent preview keeps persistent choices');
+  session.theme.cancelPreview();
+  assert.deepEqual(session.theme.getConfig(), savedAppearance);
+  session.theme.set('light');
+  const external = { ...DEFAULT_THEME_CONFIG, mode: 'dark', preset: 'teal' };
+  session.values.set(APPEARANCE_STORAGE_KEY, JSON.stringify(external));
+  session.windowRef.dispatchEvent(Object.assign(new Event('storage'), { key: APPEARANCE_STORAGE_KEY }));
+  commits.shift()();
+  assert.deepEqual(session.theme.getConfig(), external, 'a newer persisted appearance supersedes a pending local mode');
+  session.theme.dispose();
+}
 // The production bootstrap is generated from this exact, dependency-free engine.
 const bootstrap = new Function(`return (${themeEngine.bootstrap.toString()})`);assert.ok(bootstrap);
 const vite=await readFile(new URL('../vite.config.js',import.meta.url),'utf8');assert.match(vite,/createThemeEngine\.toString\(\)/);

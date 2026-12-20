@@ -1,8 +1,17 @@
 import assert from 'node:assert/strict';
-import { createCanvas } from '@napi-rs/canvas';
+import { GlobalFonts } from '@napi-rs/canvas';
+import { pinnedFontCanvas } from './lib/pdf-word-font-fixture.mjs';
 import { createOcrTypography } from '../src/features/pdf-to-word/adapters/ocr-typography.js';
 import { prepareOcrScene } from '../src/features/pdf-to-word/core/ocr-scene.js';
 
+// Pin the Chinese glyphs used as color evidence. A host fallback can give the
+// positive text and the unrelated solid blocks different shape comparisons.
+const family = 'OcrColorFixtureNoto';
+const fixtureFont = GlobalFonts.registerFromPath('public/assets/fonts/NotoSansSC-Regular.ttf', family);
+assert(fixtureFont);
+const createCanvas = pinnedFontCanvas(new Map(), family);
+
+try {
 const canvas = createCanvas(1500, 900), context = canvas.getContext('2d');
 context.fillStyle = 'white'; context.fillRect(0, 0, canvas.width, canvas.height);
 const lines = [];
@@ -60,7 +69,7 @@ const mixed = prepareOcrScene({ scene, result: { width: canvas.width, height: ca
   pixels: mixedPixels, width: canvas.width, height: canvas.height, preserveGeometry: true,
   measurementContext: context, fitTypography: createOcrTypography(createCanvas) });
 const retained = mixed.scene.sources.find(source => source.ocrUnverified);
-assert(retained, 'uncertain image text remains an explicit source rather than disappearing from the denominator');
+assert(retained, `uncertain image text remains in the source ledger. Actual sources: ${JSON.stringify(mixed.scene.sources.map(({ id, text, disposition }) => ({ id, text, disposition })))}`);
 assert.equal(retained.text, uncertain.text); assert.equal(retained.disposition, 'visible-image');
 assert(mixed.scene.items.find(item => item.ocrBackground).sourceIds.includes(retained.id));
 assert(!mixed.scene.items.some(item => item.type === 'text' && item.sourceIds.includes(retained.id)));
@@ -131,3 +140,6 @@ for (const color of ['#727272', '#B9E0E2']) {
 }
 canvas.width = canvas.height = 0;
 console.log('OCR colored text: full-ink erasure, exact color, peer-calibrated label, stamp isolation, weak isolated-token image retention and unproven graphic rejection passed.');
+} finally {
+  GlobalFonts.remove(fixtureFont);
+}

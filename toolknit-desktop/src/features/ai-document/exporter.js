@@ -1,3 +1,4 @@
+import { reportFeatureFailure } from '../../platform/feature-diagnostics.js';
 import { createLifecycleScope } from '../../app/tool-lifecycle.js';
 import { cloneAiDocLayout } from '../../ai-doc-core.js';
 import { buildAiDocPdf } from '../../ai-doc-pdf-core.js';
@@ -53,7 +54,7 @@ export function createAiDocumentExporter({
       fontRegularBytes = regular;
       fontBoldBytes = bold;
     } catch (error) {
-      console.error('[AI Doc] Failed to load font:', error);
+      reportFeatureFailure('ai-document', 'font-load', error);
       fontRegularBytes = null;
       fontBoldBytes = null;
     }
@@ -128,7 +129,7 @@ export function createAiDocumentExporter({
       }
     } catch (error) {
       if (current(owner, id)) {
-        console.error('[AI Doc] Export error:', error);
+        reportFeatureFailure('ai-document', 'export', error);
         reportError(t('home.aiDoc.exportError'));
       }
     } finally {
@@ -162,7 +163,7 @@ export function createAiDocumentExporter({
       const { invoke } = await tauriCorePromise;
       await invoke('open_path', { path: lastExportPath });
     } catch (error) {
-      console.error('[AI Doc] Open folder error:', error);
+      reportFeatureFailure('ai-document', 'output-open', error);
     }
   });
 

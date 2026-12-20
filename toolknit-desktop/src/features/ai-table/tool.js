@@ -1,3 +1,4 @@
+import { reportFeatureFailure } from '../../platform/feature-diagnostics.js';
 import { createLifecycleScope } from '../../app/tool-lifecycle.js';
 import { AiProviderError, AI_PROVIDER_LIMITS } from '../../ai-provider-core.js';
 import {
@@ -230,11 +231,11 @@ export function initAiTableTool({
       let parsed;
       try {
         parsed = JSON.parse(json);
-      } catch (error) {
-        console.error('[AI Table] JSON parse failed:', error?.name || 'SyntaxError');
+      } catch {
         try {
           parsed = JSON.parse(json.replace(/[\u0000-\u001F\uFEFF\uFFFD]/g, ' ').replace(/\n/g, '\\n'));
-        } catch {
+        } catch (error) {
+          reportFeatureFailure('ai-table', 'ai-response-parse', error);
           addChatMessage('ai', t('home.aiTable.parseError'));
           return;
         }
@@ -248,7 +249,7 @@ export function initAiTableTool({
         return;
       }
       if (!isAiTableResponseReady(parsed)) {
-        console.warn('[AI Table] response schema is missing required fields.');
+        reportFeatureFailure('ai-table', 'ai-response-schema', 'ai-table:invalid-response-schema');
         addChatMessage('ai', t('home.aiTable.parseError'));
         return;
       }
@@ -265,7 +266,9 @@ export function initAiTableTool({
       editor.setData(normalized);
     } catch (error) {
       if (!isCurrent(owner, request.id)) return;
-      console.error('[AI Table] Error:', error);
+      if (!request.signal.aborted || request.timedOut() || error.code === 'timeout') {
+        reportFeatureFailure('ai-table', 'ai-request', request.timedOut() || error.code === 'timeout' ? 'ai-table:request-timeout' : error);
+      }
       if (request.signal.aborted || error.code === 'timeout') {
         if (request.timedOut() || error.code === 'timeout') addChatMessage('ai', t('home.aiTable.requestTimeout'));
       } else if (error instanceof AiTableDataError) {

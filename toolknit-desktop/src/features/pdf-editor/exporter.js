@@ -1,3 +1,4 @@
+import { reportFeatureFailure } from '../../platform/feature-diagnostics.js';
 import { writeUniqueBinaryFile } from '../../platform/binary-output.js';
 import {
   assemblePdf,
@@ -101,7 +102,7 @@ export function createPdfEditorExporter({
       fontRegularBytes = new Uint8Array(regularBytes);
       fontSemiboldBytes = new Uint8Array(semiboldBytes);
     } catch (error) {
-      console.error('[PDF Editor] failed to load fonts:', error);
+      reportFeatureFailure('pdf-editor', 'font-load', error);
       fontRegularBytes = null;
       fontSemiboldBytes = null;
     }

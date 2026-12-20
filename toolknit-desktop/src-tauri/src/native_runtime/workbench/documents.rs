@@ -1,6 +1,7 @@
 use super::*;
 use rusqlite::params;
 use std::collections::HashSet;
+mod search;
 
 const EXTENSIONS: &[&str] = &[
     "txt", "md", "markdown", "csv", "tsv", "json", "html", "htm", "pdf", "docx",
@@ -119,6 +120,7 @@ pub(super) fn dispatch(folder: &Path, request: Value) -> Result<Value, String> {
         return Ok(json!(files));
     }
     let mut connection = db(folder)?;
+    search::schema(&connection).map_err(|e| e.to_string())?;
     match action {
         "status" => {
             let count: i64 = connection
@@ -132,8 +134,10 @@ pub(super) fn dispatch(folder: &Path, request: Value) -> Result<Value, String> {
                 .map_err(|e| e.to_string())?
                 .collect::<Result<Vec<_>, _>>()
                 .map_err(|e| e.to_string())?;
-            Ok(json!({"count":count,"roots":roots}))
+            let migration = search::migration_status(&connection).map_err(|e| e.to_string())?;
+            Ok(json!({"count":count,"roots":roots,"migration":migration}))
         }
+        "migrate" => search::migrate_batch(&mut connection).map_err(|e| e.to_string()),
         "known" => {
             let root = canonical_directory(string(&request, "root")?)?
                 .to_string_lossy()
@@ -173,9 +177,25 @@ pub(super) fn dispatch(folder: &Path, request: Value) -> Result<Value, String> {
             if count >= 5000 {
                 return Err("Index limit reached (5000 documents); clear the index first".into());
             }
-            connection.execute("INSERT OR REPLACE INTO documents(path,root,name,bytes,modified,text,truncated) VALUES(?1,?2,?3,?4,?5,?6,?7)",
+            let transaction = connection.transaction().map_err(|e| e.to_string())?;
+            transaction.execute("INSERT INTO documents(path,root,name,bytes,modified,text,truncated) VALUES(?1,?2,?3,?4,?5,?6,?7) ON CONFLICT(path) DO UPDATE SET root=excluded.root,name=excluded.name,bytes=excluded.bytes,modified=excluded.modified,text=excluded.text,truncated=excluded.truncated",
                 params![path.to_string_lossy(),root.to_string_lossy(),path.file_name().unwrap_or_default().to_string_lossy(),meta.len(),modified_ms(&meta),text,request["truncated"].as_bool().unwrap_or(false)])
                 .map_err(|e| e.to_string())?;
+            let id = transaction
+                .query_row(
+                    "SELECT rowid FROM documents WHERE path=?1",
+                    [path.to_string_lossy().as_ref()],
+                    |row| row.get(0),
+                )
+                .map_err(|e| e.to_string())?;
+            search::index(
+                &transaction,
+                id,
+                &path.file_name().unwrap_or_default().to_string_lossy(),
+                text,
+            )
+            .map_err(|e| e.to_string())?;
+            transaction.commit().map_err(|e| e.to_string())?;
             Ok(json!(true))
         }
         "remove" => {
@@ -224,12 +244,7 @@ pub(super) fn dispatch(folder: &Path, request: Value) -> Result<Value, String> {
             if query.chars().count() < 2 || query.chars().count() > 200 {
                 return Err("Search needs 2–200 characters".into());
             }
-            let mut stmt = connection.prepare("SELECT path,name,substr(text,max(1,instr(lower(text),lower(?1))-70),220),truncated FROM documents WHERE instr(lower(text),lower(?1))>0 OR instr(lower(name),lower(?1))>0 ORDER BY instr(lower(name),lower(?1))>0 DESC,name LIMIT 101").map_err(|e| e.to_string())?;
-            let mut rows = stmt.query_map([query], |row| Ok(json!({"path":row.get::<_,String>(0)?,"name":row.get::<_,String>(1)?,"snippet":row.get::<_,String>(2)?,"truncated":row.get::<_,bool>(3)?}))).map_err(|e| e.to_string())?
-                .collect::<Result<Vec<_>,_>>().map_err(|e| e.to_string())?;
-            let limited = rows.len() > 100;
-            rows.truncate(100);
-            Ok(json!({"results":rows,"limited":limited}))
+            search::find(&connection, query).map_err(|e| e.to_string())
         }
         "clear" => {
             connection
@@ -249,7 +264,7 @@ mod tests {
     use super::*;
     #[test]
     fn index_survives_connections_and_treats_queries_literally() {
-        let folder = std::env::temp_dir().join(format!(
+        let folder = crate::test_temp_dir().join(format!(
             "toolknit-content-{}",
             super::super::folders::next_id()
         ));

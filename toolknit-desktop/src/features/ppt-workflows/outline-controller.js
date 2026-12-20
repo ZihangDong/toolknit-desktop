@@ -1,3 +1,4 @@
+import { reportFeatureFailure } from '../../platform/feature-diagnostics.js';
 import { createLifecycleScope } from '../../app/tool-lifecycle.js';
 import { applyTranslations, getLang } from '../../i18n.js';
 import { tauriCorePromise } from '../../platform/tauri-runtime.js';
@@ -79,7 +80,7 @@ export function createPptOutlineController({
   const successOpenFolder = byId('pptOutlineSuccessOpenFolder');
   const successToDraft = byId('pptOutlineSuccessToDraft');
   const successOk = byId('pptOutlineSuccessOk');
-  const lifecycle = createLifecycleScope({ onError: error => console.error('[PPT Outline] dispose error:', error) });
+  const lifecycle = createLifecycleScope({ onError: error => reportFeatureFailure('ppt-outline', 'dispose', error) });
   const selects = enhanceToolSelects([locale, deckType].filter(Boolean));
   const refreshSelects = () => selects.forEach(select => select.refresh());
   lifecycle.use(() => selects.forEach(select => select.dispose()));
@@ -188,7 +189,7 @@ export function createPptOutlineController({
   }
 
   function open() {
-    session?.dispose(); session = createLifecycleScope({ onError: error => console.error('[PPT Outline] session cleanup:', error) }); resetState(false); overlay.classList.add('visible'); overlay.setAttribute('aria-hidden', 'false'); if (workspace) workspace.scrollTop = 0; if (byId('pptOutlinePlasmaBg')) plasma = initStandardToolPlasma(byId('pptOutlinePlasmaBg')); session.timeout(() => prompt?.focus(), 80);
+    session?.dispose(); session = createLifecycleScope({ onError: error => reportFeatureFailure('ppt-outline', 'session-dispose', error) }); resetState(false); overlay.classList.add('visible'); overlay.setAttribute('aria-hidden', 'false'); if (workspace) workspace.scrollTop = 0; if (byId('pptOutlinePlasmaBg')) plasma = initStandardToolPlasma(byId('pptOutlinePlasmaBg')); session.timeout(() => prompt?.focus(), 80);
   }
 
   function close() { guard.cancel(); session?.dispose(); session = null; busy = false; setInteractiveLayer(successOverlay, false); setInteractiveLayer(processMask, false); overlay.classList.remove('visible'); overlay.setAttribute('aria-hidden', 'true'); plasma = disposeStandardToolPlasma(plasma); resetState(false); }
@@ -202,7 +203,7 @@ export function createPptOutlineController({
   async function generate() {
     if (busy) return; const request = collectRequest(); if (!request) return; const operation = guard.begin(); if (!operation) return; operation.scope = createLifecycleScope(); operation.signal = operation.scope.abortController().signal; busy = true; generateButton.disabled = true; setPptAiPresetDisabled(presetButtons, true); setProgress(10, text('validating'));
     try { setProgress(38, text('generating')); const content = await requestAi(buildPptOutlineMessages(request), operation.signal, 8192); guard.assertCurrent(operation); const parsed = extractPptOutlineJson(content); if (!parsed) throw new Error('AI provider did not return valid PPT outline JSON.'); const outline = normalizePptOutlineResult(parsed, request); renderResult(outline); setProgress(76, text('writing')); const exported = await exportResult(outline, operation); guard.assertCurrent(operation); lastOutputPath = exported.output_dir; if (successMeta) successMeta.textContent = text('successMeta'); if (successSlides) successSlides.textContent = String(outline.slides.length); if (successFiles) successFiles.textContent = String(exported.outputs.length + 1); if (successPath) successPath.textContent = displayFilesystemPath(exported.output_dir); setInteractiveLayer(successOverlay, true); setProgress(100, text('writing')); notify(text('generatedToast', { slides: outline.slides.length })); }
-    catch (error) { if (guard.isCurrent(operation)) { console.error('[PPT Outline] generation failed:', error); notify(pptAiGenerationErrorMessage(error, text), { kind: 'error' }); } }
+    catch (error) { if (guard.isCurrent(operation)) { reportFeatureFailure('ppt-outline', 'ai-request', error); notify(pptAiGenerationErrorMessage(error, text), { kind: 'error' }); } }
     finally { if (!guard.isCurrent(operation)) return; busy = false; guard.finish(operation); generateButton.disabled = false; setPptAiPresetDisabled(presetButtons, false); setProgress(0, text('processing'), false); }
   }
 
@@ -221,7 +222,7 @@ export function createPptOutlineController({
       }
       notify(text('guideCopied'));
     } catch (error) {
-      console.error('[PPT Outline] copy guide failed:', error);
+      reportFeatureFailure('ppt-outline', 'clipboard-copy', error);
       notify(text('guideCopyFailed'), { kind: 'error' });
     }
   });
@@ -234,7 +235,7 @@ export function createPptOutlineController({
       const opened = await continueToDraft(lastResult, text('outlineImportedFromOutlinePage'));
       if (opened) setInteractiveLayer(successOverlay, false);
     } catch (error) {
-      console.error('[PPT Outline] continue to draft failed:', error);
+      reportFeatureFailure('ppt-outline', 'draft-open', error);
       notify(String(error?.userMessage || error?.message || error), { kind: 'error' });
     }
   });

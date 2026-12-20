@@ -80,6 +80,29 @@ pub(crate) enum Request {
     },
 }
 
+impl Request {
+    // Only static operation names belong in logs; device IDs and setting values
+    // stay out of diagnostics.
+    fn diagnostic_action(&self) -> &'static str {
+        match self {
+            Self::Read => "read",
+            Self::Volume { .. } => "volume",
+            Self::Mute { .. } => "mute",
+            Self::MouseSpeed { .. } => "mouse-speed",
+            Self::Transparency { .. } => "transparency",
+            Self::PowerPlan { .. } => "power-plan",
+            Self::DoubleClick { .. } => "double-click",
+            Self::Wheel { .. } => "wheel",
+            Self::Channel { .. } => "channel",
+            Self::Timeout { .. } => "timeout",
+            Self::StartAwake { .. } => "start-awake",
+            Self::StopAwake => "stop-awake",
+            Self::PreviewDisplay { .. } => "preview-display",
+            Self::FinishDisplay { .. } => "finish-display",
+        }
+    }
+}
+
 #[derive(Default, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub(crate) struct Settings {
@@ -120,6 +143,7 @@ pub(crate) async fn system_settings(
     request: Request,
 ) -> Result<Settings, &'static str> {
     if window.label() != "main" {
+        log::warn!(target: "toolknit::system", "error_id=TK-SYS-003 stage=system-settings-auth reason=forbidden action={}", request.diagnostic_action());
         return Err("forbidden");
     }
     match &request {
@@ -130,9 +154,18 @@ pub(crate) async fn system_settings(
     }
     #[cfg(windows)]
     {
-        tauri::async_runtime::spawn_blocking(move || windows_impl::apply(request))
+        let action = request.diagnostic_action();
+        let result = tauri::async_runtime::spawn_blocking(move || windows_impl::apply(request))
             .await
-            .map_err(|_| "unavailable")?
+            .map_err(|_| {
+                log::warn!(target: "toolknit::system", "error_id=TK-SYS-003 stage=system-settings-worker reason=worker-join action={action}");
+                "unavailable"
+            })?;
+        if let Err(code) = &result {
+            // `write` and `unavailable` do not prove that access was denied.
+            log::warn!(target: "toolknit::system", "error_id=TK-SYS-003 stage=system-settings-apply reason=operation-failed action={action} code={code}");
+        }
+        result
     }
     #[cfg(not(windows))]
     {
@@ -350,6 +383,11 @@ mod windows_impl {
         Ok(())
     }
 
+    fn write_error(stage: &'static str, error: windows::core::Error) -> &'static str {
+        log::warn!(target: "toolknit::system", "error_id=TK-SYS-003 stage={stage} reason=windows-api hresult=0x{:08X}", error.code().0 as u32);
+        "write"
+    }
+
     pub(super) fn apply(request: Request) -> Result<Settings, &'static str> {
         let _guard = SETTINGS_LOCK.lock().map_err(|_| "unavailable")?;
         match request {
@@ -357,12 +395,13 @@ mod windows_impl {
             Request::Volume { value } => audio(|endpoint| unsafe {
                 endpoint.SetMasterVolumeLevelScalar(f32::from(value) / 100.0, ptr::null())
             })
-            .map_err(|_| "write")?,
+            .map_err(|error| write_error("system-volume", error))?,
             Request::Mute { value } => {
                 audio(|endpoint| unsafe { endpoint.SetMute(value, ptr::null()) })
-                    .map_err(|_| "write")?
+                    .map_err(|error| write_error("system-mute", error))?
             }
-            Request::MouseSpeed { value } => write_mouse_speed(value).map_err(|_| "write")?,
+            Request::MouseSpeed { value } => write_mouse_speed(value)
+                .map_err(|error| write_error("system-mouse-speed", error))?,
             Request::Transparency { value } => transparency::write(value)?,
             Request::PowerPlan { value } => write_power(&value)?,
             Request::DoubleClick { value } if (1..=5000).contains(&value) => unsafe {
@@ -373,7 +412,7 @@ mod windows_impl {
                     SPIF_UPDATEINIFILE | SPIF_SENDCHANGE,
                 )
             }
-            .map_err(|_| "write")?,
+            .map_err(|error| write_error("system-double-click", error))?,
             Request::Wheel { value } if value <= 100 || value == u32::MAX => unsafe {
                 SystemParametersInfoW(
                     SPI_SETWHEELSCROLLLINES,
@@ -382,7 +421,7 @@ mod windows_impl {
                     SPIF_UPDATEINIFILE | SPIF_SENDCHANGE,
                 )
             }
-            .map_err(|_| "write")?,
+            .map_err(|error| write_error("system-wheel", error))?,
             Request::Channel {
                 device,
                 side,
@@ -400,7 +439,7 @@ mod windows_impl {
                         ptr::null(),
                     )
                 })
-                .map_err(|_| "write")?;
+                .map_err(|error| write_error("system-audio-channel", error))?;
             }
             Request::Timeout {
                 plan,

@@ -1,6 +1,8 @@
 $ErrorActionPreference = 'Stop'
 $verifier = Join-Path $PSScriptRoot 'verify-test-signature.ps1'
-$directory = Join-Path ([IO.Path]::GetTempPath()) ('toolknit-signature-test-' + [guid]::NewGuid().ToString('N'))
+$testTemp = [IO.Path]::GetFullPath((Join-Path $PSScriptRoot '../tmp/test-runs'))
+New-Item -ItemType Directory -Force -Path $testTemp | Out-Null
+$directory = Join-Path $testTemp ('toolknit-signature-test-' + [guid]::NewGuid().ToString('N'))
 New-Item -ItemType Directory -Path $directory | Out-Null
 try {
     # An installed, signed PowerShell binary is a fixture only; never execute modified copies.
@@ -116,7 +118,7 @@ try {
     # This exact, newly created temporary directory contains generated fixtures only.
     $resolvedDirectory = [IO.Path]::GetFullPath($directory)
     $resolvedParent = [IO.Path]::GetDirectoryName($resolvedDirectory).TrimEnd([IO.Path]::DirectorySeparatorChar)
-    $expectedParent = [IO.Path]::GetFullPath([IO.Path]::GetTempPath()).TrimEnd([IO.Path]::DirectorySeparatorChar)
+    $expectedParent = $testTemp
     if ($resolvedParent -ne $expectedParent -or [IO.Path]::GetFileName($resolvedDirectory) -notmatch '^toolknit-signature-test-[0-9a-f]{32}$') {
         throw 'Refusing to clean a path outside the generated test directory.'
     }

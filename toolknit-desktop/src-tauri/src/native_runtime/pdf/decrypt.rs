@@ -15,7 +15,10 @@ pub(crate) fn get_qpdf_path() -> Result<std::path::PathBuf, String> {
     } else {
         "qpdf"
     };
-    let exe = std::env::current_exe().map_err(|_| "pdf-decrypt:qpdf-unavailable".to_string())?;
+    let exe = std::env::current_exe().map_err(|error| {
+        log_pdf_io("TK-PDF-001", "qpdf-locate", &error);
+        "pdf-decrypt:qpdf-unavailable".to_string()
+    })?;
     let exe_dir = exe.parent().ok_or("pdf-decrypt:qpdf-unavailable")?;
     let bundled = exe_dir.join("resources").join("qpdf").join(exe_name);
     if bundled.exists() {
@@ -31,6 +34,7 @@ pub(crate) fn get_qpdf_path() -> Result<std::path::PathBuf, String> {
         return Ok(source_resource);
     }
 
+    log::warn!(target: "toolknit::pdf", "error_id=TK-PDF-001 stage=qpdf-locate reason=binary-missing{}", pdf_incident_log_field());
     Err("pdf-decrypt:qpdf-unavailable".to_string())
 }
 
@@ -71,25 +75,36 @@ pub(crate) async fn run_qpdf_with_stdin(
 
     let mut child = command
         .spawn()
-        .map_err(|_| failure_code.to_string())?;
+        .map_err(|error| {
+            log_pdf_io("TK-PDF-001", "qpdf-spawn", &error);
+            qpdf_code(failure_code, "qpdf-unavailable")
+        })?;
+    let process_failure = || qpdf_code(failure_code, "qpdf-process-failed");
     if let Some(value) = stdin_data {
-        let mut stdin = child.stdin.take().ok_or_else(|| failure_code.to_string())?;
+        let mut stdin = child.stdin.take().ok_or_else(process_failure)?;
         stdin
             .write_all(value)
             .await
-            .map_err(|_| failure_code.to_string())?;
+            .map_err(|error| { log_pdf_io("TK-PDF-001", "qpdf-stdin-write", &error); process_failure() })?;
         stdin
             .shutdown()
             .await
-            .map_err(|_| failure_code.to_string())?;
+            .map_err(|error| { log_pdf_io("TK-PDF-001", "qpdf-stdin-close", &error); process_failure() })?;
     }
-    tokio::time::timeout(
+    let output = tokio::time::timeout(
         std::time::Duration::from_secs(QPDF_PROCESS_TIMEOUT_SECS),
         child.wait_with_output(),
     )
     .await
-    .map_err(|_| failure_code.to_string())?
-    .map_err(|_| failure_code.to_string())
+    .map_err(|_| {
+        log_qpdf_timeout("qpdf-wait", QPDF_PROCESS_TIMEOUT_SECS * 1000);
+        process_failure()
+    })?
+    .map_err(|error| { log_pdf_io("TK-PDF-001", "qpdf-wait", &error); process_failure() })?;
+    if !output.status.success() && output.status.code() != Some(3) {
+        log_qpdf_exit(&output, "qpdf-exit");
+    }
+    Ok(output)
 }
 
 pub(crate) async fn run_qpdf(
@@ -155,7 +170,7 @@ pub(crate) fn create_pdf_decrypt_temp_path(
 
     let timestamp = SystemTime::now()
         .duration_since(UNIX_EPOCH)
-        .map_err(|_| "pdf-decrypt:decryption-failed".to_string())?
+        .map_err(|_| "pdf-decrypt:output-path".to_string())?
         .as_nanos();
     for _ in 0..100 {
         let id = PDF_DECRYPT_TEMP_ID.fetch_add(1, Ordering::Relaxed);
@@ -169,7 +184,7 @@ pub(crate) fn create_pdf_decrypt_temp_path(
             return Ok(candidate);
         }
     }
-    Err("pdf-decrypt:decryption-failed".to_string())
+    Err("pdf-decrypt:output-path".to_string())
 }
 
 pub(crate) fn publish_pdf_decrypt_output(
@@ -181,7 +196,7 @@ pub(crate) fn publish_pdf_decrypt_output(
     let stem = source
         .file_stem()
         .and_then(|value| value.to_str())
-        .ok_or("pdf-decrypt:decryption-failed")?;
+        .ok_or("pdf-decrypt:output-path")?;
     let extension = source
         .extension()
         .and_then(|value| value.to_str())
@@ -197,28 +212,22 @@ pub(crate) fn publish_pdf_decrypt_output(
         match std::fs::hard_link(temporary_path, &candidate) {
             Ok(()) => {
                 std::fs::remove_file(temporary_path)
-                    .map_err(|_| "pdf-decrypt:decryption-failed".to_string())?;
+                    .map_err(|error| { log_pdf_io("TK-PDF-002", "decrypt-output-cleanup", &error); "pdf-decrypt:output-path".to_string() })?;
                 return Ok(candidate.to_string_lossy().into_owned());
             }
             Err(_) if candidate.exists() => continue,
-            Err(_) => return Err("pdf-decrypt:decryption-failed".to_string()),
+            Err(error) => { log_pdf_io("TK-PDF-002", "decrypt-output-publish", &error); return Err("pdf-decrypt:output-path".to_string()); }
         }
     }
-    Err("pdf-decrypt:decryption-failed".to_string())
+    Err("pdf-decrypt:output-path".to_string())
 }
 
 pub(crate) fn map_qpdf_decrypt_error(output: &std::process::Output) -> String {
-    let details = String::from_utf8_lossy(&output.stderr).to_ascii_lowercase();
-    if details.contains("invalid password") || details.contains("password supplied is incorrect") {
-        "pdf-decrypt:invalid-password".to_string()
-    } else if details.contains("not a pdf")
-        || details.contains("damaged pdf")
-        || details.contains("can't find pdf header")
-    {
-        "pdf-decrypt:invalid-pdf".to_string()
-    } else {
-        "pdf-decrypt:decryption-failed".to_string()
-    }
+    match qpdf_input_problem(output) {
+        Some(QpdfInputProblem::Password) => "pdf-decrypt:invalid-password",
+        Some(QpdfInputProblem::Damaged) => "pdf-decrypt:invalid-pdf",
+        None => "pdf-decrypt:qpdf-process-failed",
+    }.into()
 }
 
 #[tauri::command]
@@ -226,8 +235,13 @@ pub(crate) async fn decrypt_pdf(
     input_path: String,
     mut password: String,
     output_dir: Option<String>,
+    diagnostic_incident_id: Option<String>,
 ) -> Result<String, String> {
-    let result = decrypt_pdf_inner(&input_path, &password, output_dir.as_deref()).await;
+    let result = with_pdf_incident(
+        diagnostic_incident_id,
+        decrypt_pdf_inner(&input_path, &password, output_dir.as_deref()),
+    )
+    .await;
     clear_pdf_password(&mut password);
     result
 }
@@ -264,15 +278,19 @@ pub(crate) async fn decrypt_pdf_inner(
         });
     is_path_safe(&output_dir).map_err(|_| "pdf-decrypt:output-path".to_string())?;
     std::fs::create_dir_all(&output_dir)
-        .map_err(|_| "pdf-decrypt:decryption-failed".to_string())?;
+        .map_err(|error| {
+            log_pdf_io("TK-PDF-002", "decrypt-output-create", &error);
+            "pdf-decrypt:output-path".to_string()
+        })?;
     is_path_safe(&output_dir).map_err(|_| "pdf-decrypt:output-path".to_string())?;
     let temporary_path = create_pdf_decrypt_temp_path(&output_dir)?;
+    let qpdf_temporary_path = std::ffi::OsString::from(cleanup_display_path(&temporary_path));
 
     let mut decrypt_args = vec![
         std::ffi::OsString::from("--warning-exit-0"),
         std::ffi::OsString::from("--decrypt"),
-        input.as_os_str().to_os_string(),
-        temporary_path.as_os_str().to_os_string(),
+        std::ffi::OsString::from(cleanup_display_path(input)),
+        qpdf_temporary_path.clone(),
     ];
     let use_password_pipe = !password.is_empty();
     if use_password_pipe {
@@ -288,9 +306,12 @@ pub(crate) async fn decrypt_pdf_inner(
         },
     )
     .await;
-    let output = result?;
+    let output = result.inspect_err(|_| { let _ = std::fs::remove_file(&temporary_path); })?;
     if !output.status.success() {
         let _ = std::fs::remove_file(&temporary_path);
+        if qpdf_failed_to_write(&output, &temporary_path) {
+            return Err("pdf-decrypt:output-path".into());
+        }
         return Err(map_qpdf_decrypt_error(&output));
     }
 
@@ -298,11 +319,12 @@ pub(crate) async fn decrypt_pdf_inner(
         &qpdf_path,
         &[
             std::ffi::OsString::from("--show-npages"),
-            temporary_path.as_os_str().to_os_string(),
+            qpdf_temporary_path,
         ],
         None,
     )
-    .await?;
+    .await
+    .inspect_err(|_| { let _ = std::fs::remove_file(&temporary_path); })?;
     let page_count = String::from_utf8_lossy(&page_output.stdout)
         .trim()
         .parse::<u32>()
@@ -313,7 +335,7 @@ pub(crate) async fn decrypt_pdf_inner(
             if page_count.is_some_and(|count| count > PDF_DECRYPT_MAX_PAGES) {
                 "pdf-decrypt:too-many-pages".to_string()
             } else {
-                "pdf-decrypt:invalid-pdf".to_string()
+                "pdf-decrypt:output-invalid".to_string()
             },
         );
     }
@@ -322,7 +344,7 @@ pub(crate) async fn decrypt_pdf_inner(
         &temporary_path,
         &output_dir,
         &create_pdf_decrypt_file_name(input),
-    )
+    ).inspect_err(|_| { let _ = std::fs::remove_file(&temporary_path); })
 }
 
 #[derive(Clone, serde::Deserialize)]

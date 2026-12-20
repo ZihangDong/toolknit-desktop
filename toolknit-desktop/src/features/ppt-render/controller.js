@@ -1,3 +1,4 @@
+import { reportFeatureFailure } from '../../platform/feature-diagnostics.js';
 import { createLifecycleScope } from '../../app/tool-lifecycle.js';
 import {
   PPT_RENDER_LIMITS,
@@ -9,7 +10,7 @@ import { applyTranslations } from '../../i18n.js';
 import { tauriCorePromise } from '../../platform/tauri-runtime.js';
 import {
   bindPptChrome,
-  choosePptxFile,
+  createPptxFilePicker,
   createOperationGuard,
   dragHasExternalFiles,
   isPptxFile,
@@ -90,7 +91,7 @@ export function createPptRenderController({
   const successPath = mode === 'pdf' ? byId('SuccessPath') : null;
   const successOpenFolder = mode === 'pdf' ? byId('SuccessOpenFolder') : null;
   const successOk = mode === 'pdf' ? byId('SuccessOk') : null;
-  const lifecycle = createLifecycleScope({ onError: error => console.error('[PPT Render] dispose error:', error) });
+  const lifecycle = createLifecycleScope({ onError: error => reportFeatureFailure(mode === 'pdf' ? 'ppt-to-pdf' : 'ppt-to-image', 'dispose', error) });
   const guard = createOperationGuard(() => session);
   let session = null;
   let plasma = null;
@@ -189,7 +190,7 @@ export function createPptRenderController({
   function showOverlay() {
     if (disposed) return;
     session?.dispose();
-    session = createLifecycleScope({ onError: error => console.error('[PPT Render] session cleanup:', error) });
+    session = createLifecycleScope({ onError: error => reportFeatureFailure(mode === 'pdf' ? 'ppt-to-pdf' : 'ppt-to-image', 'session-dispose', error) });
     resetState();
     overlay.classList.add('visible');
     overlay.setAttribute('aria-hidden', 'false');
@@ -203,7 +204,7 @@ export function createPptRenderController({
         onVisibility: visible => { if (!busy) dropZone?.classList.toggle('visible', visible); },
         onUnsupported: () => notify(text('unsupportedFormat')),
         onDrop: handleFile
-      }).catch(error => console.error(`[PPT Render:${mode}] drag registration failed:`, error));
+      }).catch(error => reportFeatureFailure(mode === 'pdf' ? 'ppt-to-pdf' : 'ppt-to-image', 'drag-register', error));
     }
     updateControls();
   }
@@ -213,7 +214,7 @@ export function createPptRenderController({
     const revision = ++openRevision;
     if (isTauri) {
       const available = await checkLibreOfficeAvailable().catch(error => {
-        console.error('[PPT Render] runtime check failed:', error);
+        reportFeatureFailure(mode === 'pdf' ? 'ppt-to-pdf' : 'ppt-to-image', 'runtime-check', error);
         return false;
       });
       if (disposed || revision !== openRevision) return;
@@ -284,7 +285,7 @@ export function createPptRenderController({
       notify(text('scanDone', { slides: manifest.slide_count, size: formatFileSize(manifest.input_bytes) }));
     } catch (error) {
       if (!guard.isCurrent(operation)) return;
-      console.error(`[PPT Render:${mode}] scan failed:`, error);
+      reportFeatureFailure(mode === 'pdf' ? 'ppt-to-pdf' : 'ppt-to-image', 'scan', error);
       setProgress(0, text('processing'), false);
       notify(errorMessage(error, text));
     } finally {
@@ -336,7 +337,7 @@ export function createPptRenderController({
     } catch (_) {
       // Do not echo filesystem paths in a user-facing log. The native command
       // refuses anything that is not a marked, exact preview artifact.
-      console.error('[PPT Render:image] temporary preview cleanup failed');
+      reportFeatureFailure(mode === 'pdf' ? 'ppt-to-pdf' : 'ppt-to-image', 'preview-cleanup', _);
     }
   }
 
@@ -368,7 +369,7 @@ export function createPptRenderController({
       notify(text('exportDone', { pages: result.pageCount || manifest.slide_count, size: formatFileSize(result.outputBytes || 0) }));
     } catch (error) {
       if (!guard.isCurrent(operation)) return;
-      console.error('[PPT Render:pdf] export failed:', error);
+      reportFeatureFailure(mode === 'pdf' ? 'ppt-to-pdf' : 'ppt-to-image', 'export', error);
       if (!String(error?.message || error).includes('runtime-missing')) {
         notify(String(error?.message || error).includes('desktop-only') ? text('desktopOnly') : errorMessage(error, text));
       }
@@ -405,7 +406,7 @@ export function createPptRenderController({
       };
     } catch (error) {
       if (!guard.isCurrent(operation)) return;
-      console.error('[PPT Render:image] preparation failed:', error);
+      reportFeatureFailure(mode === 'pdf' ? 'ppt-to-pdf' : 'ppt-to-image', 'preview-prepare', error);
       if (!String(error?.message || error).includes('runtime-missing')) {
         notify(String(error?.message || error).includes('desktop-only') ? text('desktopOnly') : errorMessage(error, text));
       }
@@ -431,7 +432,7 @@ export function createPptRenderController({
       if (!transferred) await temporaryCleanup?.();
     } catch (error) {
       if (!transferred) await temporaryCleanup?.();
-      console.error('[PPT Render:image] workspace open failed');
+      reportFeatureFailure(mode === 'pdf' ? 'ppt-to-pdf' : 'ppt-to-image', 'workspace-open', error);
       notify(errorMessage(error, text));
     }
   }
@@ -452,15 +453,15 @@ export function createPptRenderController({
     if (file) void handleFile(file);
     else notify(text('unsupportedFormat'));
   });
-  function selectFile() {
-    if (busy) return;
-    void choosePptxFile({
-      isTauri,
-      input,
-      onSelected: handleFile,
-      onError: error => notify(String(error?.message || error))
-    });
-  }
+  const selectFile = createPptxFilePicker({
+    isTauri,
+    input,
+    getSession: () => session,
+    isCurrent: isOpen,
+    canPick: () => !busy,
+    onSelected: handleFile,
+    onError: error => notify(String(error?.message || error))
+  });
   lifecycle.event(cta, 'click', selectFile);
   lifecycle.event(input, 'change', event => {
     const file = event.target.files?.[0];

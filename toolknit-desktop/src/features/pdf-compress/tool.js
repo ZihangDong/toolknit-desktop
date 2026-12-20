@@ -1,3 +1,5 @@
+import { createPdfFilePicker } from '../../shared/pdf-file-picker.js';
+import { reportFeatureFailure } from '../../platform/feature-diagnostics.js';
 import { createLifecycleScope } from '../../app/tool-lifecycle.js';
 import { applyTranslations, onLangChange, t } from '../../i18n.js';
 import { tauriCorePromise } from '../../platform/tauri-runtime.js';
@@ -101,7 +103,6 @@ export function initPdfCompressTool({
   const listen = (target, type, handler, options) => target
     ? lifecycle.event(target, type, handler, options)
     : () => {};
-  const browserInput = !isTauri ? document.createElement('input') : null;
   let fileScope = null;
   let session = null;
   let files = [];
@@ -218,14 +219,6 @@ export function initPdfCompressTool({
     return normalizePdfCompressionOptions({ mode: 'raster', level, clarity, targetBytes: bytes }).targetBytes;
   }
 
-  if (browserInput) {
-    browserInput.type = 'file';
-    browserInput.accept = '.pdf,application/pdf';
-    browserInput.multiple = true;
-    browserInput.hidden = true;
-    document.body.append(browserInput);
-    lifecycle.use(() => browserInput.remove());
-  }
 
   function setProgress(percent, detail = {}) {
     const value = Math.max(0, Math.min(100, Math.round(Number(percent) || 0)));
@@ -346,25 +339,16 @@ export function initPdfCompressTool({
     renderFiles();
   }
 
-  async function chooseFiles() {
+  const picker = createPdfFilePicker({
+    isTauri, multiple: true, onFiles: addFiles,
+    onError: error => reportFeatureFailure('pdf-compress', 'file-open', error)
+  });
+  lifecycle.use(picker.dispose);
+
+  function chooseFiles() {
     const owner = session;
     if (!isOpenSession(owner) || processing) return;
-    if (!isTauri) {
-      browserInput.value = '';
-      browserInput.click();
-      return;
-    }
-    try {
-      const { open } = await import('@tauri-apps/plugin-dialog');
-      const selected = await open({
-        multiple: true,
-        filters: [{ name: 'PDF Files', extensions: ['pdf'] }]
-      });
-      if (!isOpenSession(owner) || !Array.isArray(selected)) return;
-      addFiles(selected.map(path => ({ name: fileNameFromPath(path), path, size: 0 })));
-    } catch (error) {
-      if (isOpenSession(owner)) console.error('[PDF Compress] file selection failed:', error);
-    }
+    return picker.choose(() => isOpenSession(owner));
   }
 
   async function registerNativeDrop(owner) {
@@ -394,7 +378,7 @@ export function initPdfCompressTool({
       }
       owner.use(unlisten);
     } catch (error) {
-      if (isOpenSession(owner)) console.error('[PDF Compress] native drag-drop setup failed:', error);
+      if (isOpenSession(owner)) reportFeatureFailure('pdf-compress', 'drag-register', error);
     }
   }
 
@@ -546,7 +530,7 @@ export function initPdfCompressTool({
     }
     if (!isOpenSession(owner)) return;
     if (failure) {
-      console.error('[PDF Compress] compression failed:', failure);
+      reportFeatureFailure('pdf-compress', 'compress', failure);
       showError(t('common.errorOccurred', { error: errorMessage(failure) }));
       return;
     }
@@ -571,7 +555,7 @@ export function initPdfCompressTool({
       const { invoke } = await tauriCorePromise;
       await invoke('open_path', { path: target });
     } catch (error) {
-      console.error('[PDF Compress] open output folder failed:', error);
+      reportFeatureFailure('pdf-compress', 'output-open', error);
       showError(t('home.pdfCompress.errorOpenOutput'));
     }
   }
@@ -647,6 +631,7 @@ export function initPdfCompressTool({
     returnFocus = null;
     const owner = session;
     session = null;
+    picker.reset();
     owner?.dispose();
     fileScope?.dispose();
     fileScope = null;
@@ -723,10 +708,6 @@ export function initPdfCompressTool({
   listen(successOk, 'click', () => hideSuccess({ focusProcess: true }));
   listen(successOpenFolder, 'click', () => { void openSavedFolder(); });
   listen(document, 'keydown', handleKeydown);
-  listen(browserInput, 'change', event => {
-    addFiles(event.target.files);
-    event.target.value = '';
-  });
   lifecycle.use(onLangChange(() => {
     renderFiles();
     customSelectControls.forEach(control => control.refresh());

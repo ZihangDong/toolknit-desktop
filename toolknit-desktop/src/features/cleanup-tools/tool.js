@@ -1,4 +1,4 @@
-import { createIcons, icons } from 'lucide';
+import { createIcons, icons } from '../../shared/icons.js';
 import { applyTranslations } from '../../i18n.js';
 import { createCDriveCleanupController } from './c-drive-controller.js';
 import { createLargeFileCleanupController } from './large-file-controller.js';

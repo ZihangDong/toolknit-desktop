@@ -478,7 +478,7 @@ mod tests {
     #[cfg(windows)]
     #[test]
     fn phrases_reopen_after_key_file_loss_when_history_is_empty() {
-        let directory = std::env::temp_dir().join(format!(
+        let directory = crate::test_temp_dir().join(format!(
             "toolknit-phrase-fixture-{}-{}",
             std::process::id(),
             now_ms()

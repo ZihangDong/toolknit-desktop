@@ -3,7 +3,7 @@ import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
 import { readFile, writeFile, mkdtemp, mkdir, rm, copyFile } from 'node:fs/promises';
 import { createHash } from 'node:crypto';
-import os from 'node:os';
+import { testTempDir } from './lib/test-workspace.mjs';
 import path from 'node:path';
 import { getDocument } from 'pdfjs-dist/legacy/build/pdf.mjs';
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
@@ -45,7 +45,7 @@ try {
   for (const output of response.structuredContent.result.outputs) await verify(output.output_path);
   checks.push('MCP real ZIP conversion and per-entry origins');
 } finally { await client.close(); }
-const nativeOutput = await mkdtemp(path.join(os.tmpdir(), 'toolknit-word-zip-qa-'));
+const nativeOutput = await mkdtemp(path.join(testTempDir(), 'toolknit-word-zip-qa-'));
 try {
   const result = await run('cargo', ['test', '--manifest-path', 'src-tauri/Cargo.toml', 'word_zip', '--lib', '--', '--include-ignored', '--test-threads=1'], {
     env: { ...process.env, TOOLKNIT_WORD_ZIP_FIXTURES: root, TOOLKNIT_WORD_ZIP_OUTPUT: nativeOutput }, windowsHide: true, timeout: 300000, maxBuffer: 4 * 1024 * 1024

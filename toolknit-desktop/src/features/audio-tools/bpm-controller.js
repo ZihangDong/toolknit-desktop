@@ -1,6 +1,9 @@
+import { readLimitedBinaryFile, binaryInputBuffer } from '../../platform/binary-input.js';
+import { reportFeatureFailure } from '../../platform/feature-diagnostics.js';
 import { createLifecycleScope } from '../../app/tool-lifecycle.js';
 import { onLangChange } from '../../i18n.js';
-import { loadTauriDialog, loadTauriWebview, tauriCorePromise } from '../../platform/tauri-runtime.js';
+import { loadTauriWebview, tauriCorePromise } from '../../platform/tauri-runtime.js';
+import { createSessionFilePicker } from '../../shared/session-file-picker.js';
 import {
   BpmDetectError,
   analyzeAudioKeyPcm,
@@ -32,9 +35,16 @@ export function createBpmDetectController({
   if (!overlay || !documentRef) throw new Error('bpm-detect:missing-root');
   const document = documentRef;
   const window = windowRef || globalThis.window;
-  const lifecycle = createLifecycleScope({ onError: error => console.error('[BPM Detect] cleanup:', error) });
+  const lifecycle = createLifecycleScope({ onError: error => reportFeatureFailure('bpm-detect', 'dispose', error) });
   let bpmNativeUnlisten = null;
   let disposed = false;
+  let session = null;
+  const pickAudio = createSessionFilePicker({
+    isTauri,
+    getSession: () => session,
+    isCurrent: owner => owner === session && !disposed && overlay.classList.contains('visible'),
+    canPick: () => !bpmAnalyzing
+  });
 
       // ===== BPM Detect Tool =====
       const bpmDetectOverlay = document.getElementById('bpmDetectOverlay');
@@ -127,13 +137,14 @@ export function createBpmDetectController({
 
       function showBpmError(error, runId = null) {
         if (runId !== null && !isCurrentBpmRun(runId)) return;
-        console.error('BPM analysis error:', error);
+        reportFeatureFailure('bpm-detect', 'analyze', error);
         notify(getBpmErrorMessage(error));
         resetBpmResult();
       }
 
       function openBpmDetectOverlay() {
         if (bpmDetectOverlay.classList.contains('visible')) return;
+        session = createLifecycleScope();
         bpmDetectOverlay.classList.add('visible');
         // Reset to initial state
         bpmDetectHeroTop.style.display = '';
@@ -146,6 +157,8 @@ export function createBpmDetectController({
       }
 
       function closeBpmDetectOverlay() {
+        session?.dispose();
+        session = null;
         invalidateBpmRun();
         bpmDetectOverlay.classList.remove('visible');
         bpmResult.classList.remove('visible');
@@ -272,12 +285,12 @@ export function createBpmDetectController({
           const byteLength = Number(await invoke('get_file_size', { path: filePath }));
           assertBpmInputSize(byteLength);
           if (!isCurrentBpmRun(runId)) return;
-          const bytes = await invoke('read_file_bytes_limited', {
+          const bytes = await readLimitedBinaryFile(invoke, {
             path: filePath,
             maxBytes: 50 * 1024 * 1024
           });
           if (!isCurrentBpmRun(runId)) return;
-          const arrayBuffer = new Uint8Array(bytes).buffer;
+          const arrayBuffer = binaryInputBuffer(bytes);
           analysisStarted = true;
           await analyzeBpmAudioBuffer(arrayBuffer, runId);
         } catch (err) {
@@ -464,36 +477,18 @@ export function createBpmDetectController({
         }
       }
 
-      async function selectBpmAudioFile() {
-        if (bpmAnalyzing) return;
-        if (isTauri) {
-          try {
-            const { open } = await loadTauriDialog();
-            const selected = await open({
-              multiple: false,
-              filters: [{
-                name: 'Audio Files',
-                extensions: ['mp3', 'wav', 'flac', 'aac', 'ogg', 'm4a']
-              }]
-            });
-            if (selected && typeof selected === 'string') {
-              analyzeBpmFromFile(selected);
-            }
-          } catch (e) {
-            console.error('BPM file selection error', e);
-          }
-        } else {
-          const input = document.createElement('input');
-          input.type = 'file';
-          input.accept = 'audio/*';
-          input.addEventListener('change', async () => {
-            const file = input.files[0];
-            if (!file) return;
-            if (isTauri && file.path) await analyzeBpmFromFile(file.path);
-            else await analyzeBpmBrowserFile(file);
-          });
-          input.click();
-        }
+      function selectBpmAudioFile() {
+        return pickAudio({
+          nativeOptions: {
+            multiple: false,
+            filters: [{ name: 'Audio Files', extensions: ['mp3', 'wav', 'flac', 'aac', 'ogg', 'm4a'] }]
+          },
+          browserOptions: { document, accept: 'audio/*' },
+          onSelected: selected => typeof selected === 'string'
+            ? analyzeBpmFromFile(selected)
+            : analyzeBpmBrowserFile(selected[0]),
+          onError: error => reportFeatureFailure('bpm-detect', 'file-open', error)
+        });
       }
 
       if (bpmDetectCta) {
@@ -534,7 +529,7 @@ export function createBpmDetectController({
           });
           if (disposed) unlisten?.();
           else bpmNativeUnlisten = lifecycle.use(unlisten);
-        }).catch(error => console.warn('[BPM Detect] native drop unavailable:', error));
+        }).catch(error => reportFeatureFailure('bpm-detect', 'drag-register', error));
       }
 
       // HTML5 drag-drop fallback (non-Tauri)

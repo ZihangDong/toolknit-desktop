@@ -1,3 +1,4 @@
+import '../../styles/pages/hardware-overview-primitives.css';
 import { createLifecycleScope } from '../../app/tool-lifecycle.js';
 import { getLang, onLangChange, t } from '../../i18n.js';
 import { createHardwareSnapshotController } from './controller.js';

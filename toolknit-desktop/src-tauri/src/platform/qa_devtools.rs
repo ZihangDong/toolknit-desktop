@@ -2,7 +2,7 @@ pub fn install<R: tauri::Runtime>(webview: &tauri::Webview<R>) {
     if webview.label() != "main" {
         return;
     }
-    if let Err(error) = webview.eval(include_str!("qa-devtools.js")) {
-        log::warn!("Could not install test-package DevTools shortcut: {error}");
+    if webview.eval(include_str!("qa-devtools.js")).is_err() {
+        log::warn!("error_id=TK-CORE-005 stage=qa-devtools-install reason=webview-eval-failed");
     }
 }

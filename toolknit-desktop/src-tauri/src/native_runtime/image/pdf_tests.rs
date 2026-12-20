@@ -9,7 +9,7 @@ mod pdf_to_image_backend_tests {
             .duration_since(std::time::UNIX_EPOCH)
             .expect("clock must be after Unix epoch")
             .as_nanos();
-        let directory = std::env::temp_dir().join(format!(
+        let directory = crate::test_temp_dir().join(format!(
             "toolknit-pdf-to-image-test-{}-{}-{}",
             label,
             std::process::id(),

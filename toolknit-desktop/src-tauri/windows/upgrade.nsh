@@ -149,6 +149,7 @@ Function InvokePreviousUninstaller
       Return
     ${EndIf}
   ${ElseIf} $PreviousUninstallExitCode = 1
+  ${OrIf} $PreviousUninstallExitCode = 1602
     StrCpy $PreviousUninstallStatus "cancelled"
     Return
   ${EndIf}
@@ -170,17 +171,17 @@ Function InvokePreviousUninstaller
   ${EndIf}
 FunctionEnd
 
-; Probe DELETE access without deleting anything. A stopped process or scanner
-; may still hold the image briefly; do not remove metadata while it is locked.
-!macro ToolKnitFileReleaseFunction Prefix
-Function ${Prefix}ToolKnitWaitForFileRelease
+; Open existing files without changing them. A stopped process or scanner may
+; still hold a file briefly. Installation probes the same write access and share
+; mode used by NSIS File. Uninstallation probes DELETE access.
+!macro ToolKnitFileReleaseFunction Name Access Sharing
+Function ${Name}
   Push $0
   Push $1
   StrCpy $ToolKnitFileError 0
   StrCpy $0 40
   file_release_retry:
-    IfFileExists "$ToolKnitFileToCheck" 0 file_release_missing
-    System::Call 'kernel32::CreateFileW(w "$ToolKnitFileToCheck", i 0x10000, i 7, p 0, i 3, i 0x80, p 0) p .r1 ?e'
+    System::Call 'kernel32::CreateFileW(w "$ToolKnitFileToCheck", i ${Access}, i ${Sharing}, p 0, i 3, i 0x80, p 0) p .r1 ?e'
     Pop $ToolKnitFileError
     ${If} $1 P<> -1
       System::Call 'kernel32::CloseHandle(p r1)'
@@ -202,13 +203,10 @@ Function ${Prefix}ToolKnitWaitForFileRelease
         Goto file_release_retry
       ${EndIf}
     ${EndIf}
-    Goto file_release_done
-  file_release_missing:
-    StrCpy $ToolKnitFileError 0
   file_release_done:
   Pop $1
   Pop $0
 FunctionEnd
 !macroend
-!insertmacro ToolKnitFileReleaseFunction ""
-!insertmacro ToolKnitFileReleaseFunction "un."
+!insertmacro ToolKnitFileReleaseFunction ToolKnitWaitForFileWrite 0x40000000 1
+!insertmacro ToolKnitFileReleaseFunction un.ToolKnitWaitForFileRelease 0x10000 7

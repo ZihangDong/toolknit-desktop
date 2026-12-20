@@ -1,3 +1,5 @@
+import { readLimitedBinaryFile } from '../../platform/binary-input.js';
+import { reportFeatureFailure } from '../../platform/feature-diagnostics.js';
 import { matchesShortcut } from '../../app/shortcuts.js';
 import { createLifecycleScope } from '../../app/tool-lifecycle.js';
 import {
@@ -505,9 +507,9 @@ export function createAiDocumentEditor({
             return;
           }
           byteLength = fileSize;
-          const raw = await invoke('read_file_bytes', { path: file.path });
+          const raw = await readLimitedBinaryFile(invoke, { path: file.path, maxBytes: AI_DOC_LIMITS.maxImageBytes });
           if (!isOpenSession(owner)) return;
-          const bytes = Array.isArray(raw) ? Uint8Array.from(raw) : new Uint8Array(raw);
+          const bytes = raw;
           if (bytes.byteLength > AI_DOC_LIMITS.maxImageBytes) {
             addChatMessage('ai', t('home.aiDoc.imageTooLarge', { max: 10 }));
             return;
@@ -564,7 +566,7 @@ export function createAiDocumentEditor({
         if (error instanceof AiDocLayoutError && error.code === 'images_too_large') {
           addChatMessage('ai', t('home.aiDoc.imagesTooLarge', { max: 40 }));
         } else {
-          console.error('[AI Doc] Image read failed:', error);
+          reportFeatureFailure('ai-document', 'image-read', error);
           addChatMessage('ai', t('home.aiDoc.imageReadError'));
         }
       }

@@ -1,11 +1,11 @@
 import assert from 'node:assert/strict';
 import { mkdtemp, writeFile, readFile, rm } from 'node:fs/promises';
 import path from 'node:path';
-import os from 'node:os';
+import { testTempDir } from './lib/test-workspace.mjs';
 import { setTimeout as delay } from 'node:timers/promises';
 import { runWordDriver } from '../cli/lib/word-runtime.mjs';
 
-const root = await mkdtemp(path.join(os.tmpdir(), 'tk-word-process-test-'));
+const root = await mkdtemp(path.join(testTempDir(), 'tk-word-process-test-'));
 const script = path.join(root, 'driver.mjs');
 await writeFile(
   script,

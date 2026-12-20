@@ -3,23 +3,33 @@ use engine::{scan, view, Limits};
 use std::{
     fs,
     path::Path,
+    sync::atomic::{AtomicU64, Ordering as AtomicOrdering},
     time::{SystemTime, UNIX_EPOCH},
 };
+static FIXTURE_ID: AtomicU64 = AtomicU64::new(0);
 struct Fixture {
     root: PathBuf,
 }
 impl Fixture {
     fn new() -> Self {
-        let root = std::env::temp_dir().join(format!(
-            "toolknit-disk-{}-{}",
-            std::process::id(),
-            SystemTime::now()
-                .duration_since(UNIX_EPOCH)
-                .unwrap()
-                .as_nanos()
-        ));
-        fs::create_dir(&root).unwrap();
-        Self { root }
+        let base = crate::test_temp_dir();
+        for _ in 0..100 {
+            let root = base.join(format!(
+                "toolknit-disk-{}-{}-{}",
+                std::process::id(),
+                SystemTime::now()
+                    .duration_since(UNIX_EPOCH)
+                    .unwrap()
+                    .as_nanos(),
+                FIXTURE_ID.fetch_add(1, AtomicOrdering::Relaxed)
+            ));
+            match fs::create_dir(&root) {
+                Ok(()) => return Self { root },
+                Err(error) if error.kind() == std::io::ErrorKind::AlreadyExists => continue,
+                Err(error) => panic!("failed to create disk space test fixture: {error}"),
+            }
+        }
+        panic!("could not allocate a unique disk space test fixture directory");
     }
 }
 impl Drop for Fixture {

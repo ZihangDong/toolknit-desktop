@@ -12,8 +12,6 @@ import './test-pdf-word-source-owned-scan-fit.mjs';
 import './test-pdf-word-ocr-latin-recovery.mjs';
 import './test-pdf-word-shorthand-integral.mjs';
 import './test-pdf-word-source-font.mjs';
-import './test-pdf-word-native-fallback.mjs';
-import './test-pdf-word-numeric-label.mjs';
 import './test-pdf-word-ocr-small-punctuation.mjs';
 import './test-pdf-word-source-face-boundary.mjs';
 import './test-pdf-word-source-owned-table-fit.mjs';
@@ -38,11 +36,9 @@ import './test-pdf-word-ocr-figures.mjs';
 import './test-pdf-word-ocr-photo-regions.mjs';
 import './test-pdf-word-ocr-symbols.mjs';
 import './test-pdf-word-ocr-units.mjs';
-import './test-pdf-word-ocr-color.mjs';
 import './test-pdf-word-ocr-mixed-fonts.mjs';
 import './test-pdf-word-ocr-table-cells.mjs';
 import './test-pdf-word-ocr-rules.mjs';
-import './test-pdf-word-native-typography.mjs';
 import './test-pdf-word-math-text.mjs';
 import './test-pdf-word-linear-math.mjs';
 import './test-pdf-word-native-integrals.mjs';
@@ -108,8 +104,6 @@ import './test-pdf-word-ai.mjs';
 import './test-pdf-word-ai-scheduling.mjs';
 import './test-pdf-word-semantic-audit.mjs';
 import { readFile, mkdir, writeFile } from 'node:fs/promises';
-import { execFileSync } from 'node:child_process';
-import { fileURLToPath } from 'node:url';
 import { PDFDocument, StandardFonts, rgb, degrees, pushGraphicsState, popGraphicsState, setTextRenderingMode, TextRenderingMode,
   rectangle, clip, endPath } from 'pdf-lib';
 import { createCanvas } from '@napi-rs/canvas';
@@ -125,14 +119,15 @@ import { aiPageRequest, validateAiStructure, applyAiStructure } from '../src/fea
 import { paragraphLineHeight, planParagraphPagination } from '../src/features/pdf-to-word/core/pagination.js';
 import { groupLines } from '../src/features/pdf-to-word/core/text.js';
 
-// These fixtures register a synthetic font alias. A separate process prevents
-// top-level-await imports from sharing or removing another test's font handle.
-for (const fixture of ['test-pdf-word-ocr-colons.mjs', 'test-pdf-word-ocr-writing-lines.mjs', 'test-pdf-word-ocr-glyph-alignment.mjs']) {
-  execFileSync(process.execPath, [fileURLToPath(new URL(fixture, import.meta.url))], {
-    cwd: fileURLToPath(new URL('../', import.meta.url)), stdio: 'inherit',
-    windowsHide: true, timeout: 120_000,
-  });
-}
+// Canvas font registration is process-wide. Removing a font file also removes
+// its other aliases, so these modules must complete one at a time.
+await import('./test-pdf-word-native-typography.mjs');
+await import('./test-pdf-word-native-fallback.mjs');
+await import('./test-pdf-word-numeric-label.mjs');
+await import('./test-pdf-word-ocr-colons.mjs');
+await import('./test-pdf-word-ocr-writing-lines.mjs');
+await import('./test-pdf-word-ocr-glyph-alignment.mjs');
+await import('./test-pdf-word-ocr-color.mjs');
 
 const output = 'tmp/pdf-to-word-core'; await mkdir(output, { recursive: true });
 const checks = [];

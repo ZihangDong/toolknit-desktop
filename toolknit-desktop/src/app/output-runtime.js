@@ -1,3 +1,5 @@
+import { getLocalStorage } from '../platform/safe-storage.js';
+import { reportFeatureFailure } from '../platform/feature-diagnostics.js';
 export const OUTPUT_ROOT_KEY = 'toolknit.output-root.v1';
 
 function joinOutputSubFolder(root, child) {
@@ -34,7 +36,7 @@ function outputParentFolder(outputPath) {
 export function createOutputRuntime({
   isTauri = false,
   tauriCorePromise,
-  storage = globalThis.localStorage,
+  storage = getLocalStorage(),
   windowRef = globalThis.window,
   notify = () => {},
   translate = key => key
@@ -55,7 +57,7 @@ export function createOutputRuntime({
       }
       if (nativeRoot) storage?.setItem(OUTPUT_ROOT_KEY, nativeRoot);
       else storage?.removeItem(OUTPUT_ROOT_KEY);
-    } catch (error) { console.error('Failed to sync output folder:', error); }
+    } catch (error) { reportFeatureFailure('output-settings', 'sync-root', error); }
   };
 
   const getOutputDir = async subFolder => {
@@ -67,7 +69,7 @@ export function createOutputRuntime({
         root = typeof nativeRoot === 'string' ? nativeRoot.trim() : '';
         if (root) storage?.setItem(OUTPUT_ROOT_KEY, root);
         else storage?.removeItem(OUTPUT_ROOT_KEY);
-      } catch (error) { console.error('Failed to read output folder:', error); }
+      } catch (error) { reportFeatureFailure('output-settings', 'read-root', error); }
     }
     if (root) return joinOutputSubFolder(root, subFolder);
     if (!isTauri) return `~/Downloads/ToolKnit/${subFolder}`;
@@ -75,7 +77,7 @@ export function createOutputRuntime({
       const { invoke } = await tauriCorePromise;
       return joinOutputSubFolder(await invoke('get_default_output_root'), subFolder);
     } catch (error) {
-      console.error('Failed to get default output folder:', error);
+      reportFeatureFailure('output-settings', 'default-root', error);
       return `C:\\Users\\Downloads\\ToolKnit\\${subFolder}`;
     }
   };
@@ -89,7 +91,7 @@ export function createOutputRuntime({
       await invoke('open_path', { path: targetPath });
       return true;
     } catch (error) {
-      console.error('Open output folder failed:', error);
+      reportFeatureFailure('output-settings', 'open-root', error);
       notify(translate('common.openFolderFailed'));
       return false;
     }

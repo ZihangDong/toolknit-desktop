@@ -1,3 +1,4 @@
+import { reportFeatureFailure } from '../../platform/feature-diagnostics.js';
 import { createLifecycleScope } from '../../app/tool-lifecycle.js';
 import { tauriCorePromise, tauriEventPromise } from '../../platform/tauri-runtime.js';
 import './color-extractor.css';
@@ -17,7 +18,7 @@ function frameSize(bounds) {
 }
 
 function createScreenPickerController({ overlay = document.getElementById('screenPickerOverlay') } = {}) {
-  const lifecycle = createLifecycleScope({ onError: error => console.warn('[screen-picker] cleanup failed:', error) });
+  const lifecycle = createLifecycleScope({ onError: error => reportFeatureFailure('color-extractor', 'screen-dispose', error) });
   const canvas = overlay?.querySelector('#screenPickerCanvas');
   const crosshair = overlay?.querySelector('.screen-picker-crosshair');
   const readout = overlay?.querySelector('.screen-picker-readout');
@@ -45,7 +46,7 @@ function createScreenPickerController({ overlay = document.getElementById('scree
       const { emitTo } = await tauriEventPromise;
       await emitTo('main', name, payload);
     } catch (error) {
-      console.warn('[screen-picker] event emit failed:', error);
+      reportFeatureFailure('color-extractor', 'screen-event-emit', error);
     }
   };
 
@@ -163,7 +164,7 @@ function createScreenPickerController({ overlay = document.getElementById('scree
       const { invoke } = await tauriCorePromise;
       applySample(await invoke('screen_color_sample', point));
     } catch (error) {
-      console.warn('[screen-picker] sample failed:', error);
+      reportFeatureFailure('color-extractor', 'screen-sample', error);
     } finally {
       if (crosshair) crosshair.style.visibility = '';
       sampling = false;
@@ -208,7 +209,7 @@ function createScreenPickerController({ overlay = document.getElementById('scree
         applySample(sample);
         picked = sample || picked;
       } catch (error) {
-        console.warn('[screen-picker] pick failed:', error);
+        reportFeatureFailure('color-extractor', 'screen-pick', error);
       } finally {
         if (crosshair) crosshair.style.visibility = '';
       }
@@ -230,7 +231,7 @@ function createScreenPickerController({ overlay = document.getElementById('scree
       const { invoke } = await tauriCorePromise;
       await invoke('close_screen_color_picker');
     } catch (error) {
-      console.warn('[screen-picker] close failed:', error);
+      reportFeatureFailure('color-extractor', 'screen-close', error);
     }
   }
 
@@ -279,7 +280,7 @@ function createScreenPickerController({ overlay = document.getElementById('scree
         closed = false;
         reset(event?.payload);
       }));
-      try { bounds = await invoke('screen_picker_bounds'); } catch (error) { console.warn('[screen-picker] bounds failed:', error); }
+      try { bounds = await invoke('screen_picker_bounds'); } catch (error) { reportFeatureFailure('color-extractor', 'screen-bounds', error); }
       reset(bounds);
     },
     dispose() {
@@ -302,7 +303,7 @@ export async function bootstrapScreenPickerOverlay({ overlay = document.getEleme
   try {
     await controller.start();
   } catch (error) {
-    console.error('[screen-picker] bootstrap failed:', error);
+    reportFeatureFailure('color-extractor', 'screen-initialize', error);
     controller.dispose();
   }
 }

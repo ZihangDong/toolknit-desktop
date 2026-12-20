@@ -1,10 +1,11 @@
+import { reportFeatureFailure } from '../../platform/feature-diagnostics.js';
 import { createLifecycleScope } from '../../app/tool-lifecycle.js';
 import { createModalSession } from '../../app/modal-runtime.js';
 import { onLangChange as defaultOnLangChange, t as defaultTranslate } from '../../i18n.js';
 import { loadTauriDialog, tauriCorePromise } from '../../platform/tauri-runtime.js';
 import { formatFileSize } from '../../shared/file-size.js';
 import { enhanceToolSelect } from '../../tool-custom-select.js';
-import { createIcons, icons } from 'lucide';
+import { createIcons, icons } from '../../shared/icons.js';
 import { escapeAttr, escapeHtml } from '../../shared/html.js';
 import {
   applyCleanupAiBatch,
@@ -256,7 +257,7 @@ async function refreshLargeFileCleanupDriveSpace(path) {
     largeFileCleanupUpdateSummary();
   } catch (error) {
     if (runId !== largeFileCleanupDriveSpaceRunId) return;
-    console.warn('Read cleanup drive space failed:', error);
+    reportFeatureFailure('large-file-cleanup', 'drive-space', error);
     largeFileCleanupSetDriveSpace(null);
     largeFileCleanupUpdateSummary();
   }
@@ -619,7 +620,7 @@ async function openLargeFileCleanupCandidateFolder(candidate) {
     const { invoke } = await tauriCore;
     await invoke('open_path', { path: candidate.path });
   } catch (error) {
-    console.error('Open cleanup candidate folder failed:', error);
+    reportFeatureFailure('large-file-cleanup', 'candidate-folder-open', error);
     notify(error?.message || (getLang() === 'zh' ? '打开所在文件夹失败。' : 'Failed to open containing folder.'));
   }
 }
@@ -808,7 +809,7 @@ async function chooseLargeFileCleanupFolder() {
     refreshLargeFileCleanupDriveSpace(largeFileCleanupRootPath);
   } catch (error) {
     if (!isCurrentOpen(owner)) return;
-    console.error('Choose cleanup folder failed:', error);
+    reportFeatureFailure('large-file-cleanup', 'folder-open', error);
     notify(error?.message || (getLang() === 'zh' ? '选择目录失败。' : 'Failed to choose folder.'));
   }
 }
@@ -947,7 +948,7 @@ async function largeFileCleanupScan() {
     }
   } catch (error) {
     if (runId !== largeFileCleanupScanRunId) return;
-    console.error('Cleanup scan failed:', error);
+    reportFeatureFailure('large-file-cleanup', 'scan', error);
     const friendlyMessage = largeFileCleanupFriendlyError(error);
     largeFileCleanupEmptyMessage = friendlyMessage;
     largeFileCleanupSummaryStatus = t('home.cleanupLargeFilesPage.scanFailedTitle');
@@ -1046,7 +1047,7 @@ async function largeFileCleanupAnalyze() {
     }
   } catch (error) {
     if (runId !== largeFileCleanupAiRunId) return;
-    console.error('Cleanup AI analysis failed:', error);
+    reportFeatureFailure('large-file-cleanup', 'ai-request', error);
     notify(error?.message || t('home.cleanupLargeFilesPage.aiNeedKey'));
   } finally {
     if (aiAbort === abort) aiAbort = null;
@@ -1157,7 +1158,7 @@ async function largeFileCleanupDeleteSelected() {
     successModal.open();
   } catch (error) {
     if (runId !== largeFileCleanupDeleteRunId || !isCurrentOpen(owner)) return;
-    console.error('Cleanup delete failed:', error);
+    reportFeatureFailure('large-file-cleanup', 'recycle-files', error);
     notify(error?.message || (getLang() === 'zh' ? '移入回收站失败。' : 'Failed to move files to the Recycle Bin.'));
   } finally {
     if (runId !== largeFileCleanupDeleteRunId || !isCurrentOpen(owner)) return;
@@ -1197,7 +1198,7 @@ bind(largeFileCleanupSuccessOpenFolder, 'click', async () => {
     const { invoke } = await tauriCore;
     await invoke('open_recycle_bin');
   } catch (error) {
-    console.error('Open recycle bin failed:', error);
+    reportFeatureFailure('large-file-cleanup', 'recycle-bin-open', error);
     notify(getLang() === 'zh' ? '打开回收站失败，请手动从桌面或资源管理器打开。' : 'Failed to open Recycle Bin. Please open it manually.');
   }
 });

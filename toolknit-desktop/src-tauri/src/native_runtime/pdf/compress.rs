@@ -5,7 +5,7 @@ pub(crate) fn create_pdf_compress_temp_path(
 
     let timestamp = SystemTime::now()
         .duration_since(UNIX_EPOCH)
-        .map_err(|_| "pdf-compress:compression-failed".to_string())?
+        .map_err(|_| "pdf-compress:output-path".to_string())?
         .as_nanos();
     for _ in 0..100 {
         let id = PDF_DECRYPT_TEMP_ID.fetch_add(1, Ordering::Relaxed);
@@ -19,7 +19,7 @@ pub(crate) fn create_pdf_compress_temp_path(
             return Ok(candidate);
         }
     }
-    Err("pdf-compress:compression-failed".to_string())
+    Err("pdf-compress:output-path".to_string())
 }
 
 pub(crate) fn create_pdf_compress_file_name(input_path: &std::path::Path) -> String {
@@ -59,7 +59,10 @@ pub(crate) fn publish_pdf_compress_output(
     // Reuse the existing no-overwrite PDF publisher (MoveFileExW on Windows),
     // including volumes that do not support NTFS hard links.
     publish_pdf_enhance_output(temporary_path, output_dir, file_name)
-        .map_err(|error| error.replace("pdf-enhance:", "pdf-compress:"))
+        .map_err(|error| {
+            log::warn!(target: "toolknit::pdf", "error_id=TK-PDF-002 stage=compress-output-publish reason=publish-failed");
+            error.replace("pdf-enhance:", "pdf-compress:")
+        })
 }
 
 struct CompressTemporary(std::path::PathBuf);
@@ -70,17 +73,11 @@ impl Drop for CompressTemporary {
 }
 
 pub(crate) fn map_qpdf_compress_error(output: &std::process::Output) -> String {
-    let details = String::from_utf8_lossy(&output.stderr).to_ascii_lowercase();
-    if details.contains("invalid password") || details.contains("encrypted") {
-        "pdf-compress:password-protected".to_string()
-    } else if details.contains("not a pdf")
-        || details.contains("damaged pdf")
-        || details.contains("can't find pdf header")
-    {
-        "pdf-compress:invalid-pdf".to_string()
-    } else {
-        "pdf-compress:compression-failed".to_string()
-    }
+    match qpdf_input_problem(output) {
+        Some(QpdfInputProblem::Password) => "pdf-compress:password-protected",
+        Some(QpdfInputProblem::Damaged) => "pdf-compress:invalid-pdf",
+        None => "pdf-compress:qpdf-process-failed",
+    }.into()
 }
 
 fn pdf_compress_cancelled() -> Result<(), String> {
@@ -125,14 +122,11 @@ pub(in crate::native_runtime) async fn run_conversion_qpdf_with_stdin(
     }
     let mut child = command
         .spawn()
-        .map_err(|_| "pdf-compress:compression-failed".to_string())?;
-    let child_id = child.id().unwrap_or(0);
-    if child_id != 0 {
-        CURRENT_CHILD_ID.store(child_id, Ordering::SeqCst);
-        if CANCEL_FLAG.load(Ordering::SeqCst) {
-            terminate_conversion_process(child_id);
-        }
-    }
+        .map_err(|error| {
+            log_pdf_io("TK-PDF-001", "qpdf-convert-spawn", &error);
+            "pdf-compress:qpdf-unavailable".to_string()
+        })?;
+    let process = track_conversion_child(child.id());
     let result = tokio::time::timeout(
         std::time::Duration::from_secs(QPDF_PROCESS_TIMEOUT_SECS),
         async {
@@ -144,16 +138,25 @@ pub(in crate::native_runtime) async fn run_conversion_qpdf_with_stdin(
         },
     )
     .await;
-    if child_id != 0 {
-        let _ = CURRENT_CHILD_ID.compare_exchange(child_id, 0, Ordering::SeqCst, Ordering::SeqCst);
-    }
+    drop(process);
     if CANCEL_FLAG.load(Ordering::SeqCst) {
         return Err("pdf-compress:cancelled".to_string());
     }
     match result {
-        Ok(Ok(output)) => Ok(output),
-        Ok(Err(_)) => Err("pdf-compress:compression-failed".to_string()),
-        Err(_) => Err("pdf-compress:timeout".to_string()),
+        Ok(Ok(output)) => {
+            if !output.status.success() && output.status.code() != Some(3) {
+                log_qpdf_exit(&output, "qpdf-convert-exit");
+            }
+            Ok(output)
+        }
+        Ok(Err(error)) => {
+            log_pdf_io("TK-PDF-001", "qpdf-convert-io", &error);
+            Err("pdf-compress:qpdf-process-failed".to_string())
+        }
+        Err(_) => {
+            log_qpdf_timeout("qpdf-convert-wait", QPDF_PROCESS_TIMEOUT_SECS * 1000);
+            Err("pdf-compress:timeout".to_string())
+        }
     }
 }
 
@@ -196,8 +199,25 @@ pub(crate) async fn compress_pdf(
     target_size_mb: Option<u32>,
     output_dir: Option<String>,
     target_bytes: Option<u64>,
+    diagnostic_incident_id: Option<String>,
+    task_id: Option<String>,
 ) -> Result<PdfCompressResult, String> {
-    let _conversion_guard = begin_conversion().map_err(|_| "pdf-compress:busy".to_string())?;
+    with_pdf_incident(
+        diagnostic_incident_id,
+        compress_pdf_inner(input_path, level, target_size_mb, output_dir, target_bytes, task_id.as_deref()),
+    )
+    .await
+}
+
+async fn compress_pdf_inner(
+    input_path: String,
+    level: String,
+    target_size_mb: Option<u32>,
+    output_dir: Option<String>,
+    target_bytes: Option<u64>,
+    task_id: Option<&str>,
+) -> Result<PdfCompressResult, String> {
+    let _conversion_guard = begin_task_conversion(task_id).map_err(|_| "pdf-compress:busy".to_string())?;
     let input = std::path::Path::new(&input_path);
     let metadata = std::fs::symlink_metadata(input).map_err(|_| "pdf-compress:invalid-pdf")?;
     if input_path.contains('\0')
@@ -261,7 +281,10 @@ pub(crate) async fn compress_pdf(
         });
     is_path_safe(&output_dir).map_err(|_| "pdf-compress:output-path".to_string())?;
     std::fs::create_dir_all(&output_dir)
-        .map_err(|_| "pdf-compress:compression-failed".to_string())?;
+        .map_err(|error| {
+            log_pdf_io("TK-PDF-002", "compress-output-create", &error);
+            "pdf-compress:output-path".to_string()
+        })?;
     is_path_safe(&output_dir).map_err(|_| "pdf-compress:output-path".to_string())?;
     let temporary_path = create_pdf_compress_temp_path(&output_dir)?;
     let _temporary = CompressTemporary(temporary_path.clone());
@@ -287,6 +310,9 @@ pub(crate) async fn compress_pdf(
         args.push(temporary_path.as_os_str().to_os_string());
         let output = run_compress_qpdf(&qpdf_path, &args).await?;
         if !output.status.success() {
+            if qpdf_failed_to_write(&output, &temporary_path) {
+                return Err("pdf-compress:output-path".into());
+            }
             return Err(map_qpdf_compress_error(&output));
         }
         pdf_compress_cancelled()?;
@@ -299,7 +325,7 @@ pub(crate) async fn compress_pdf(
         )
         .await?;
         if !check_output.status.success() {
-            return Err("pdf-compress:compression-failed".to_string());
+            return Err("pdf-compress:output-invalid".to_string());
         }
         let output_page_output = run_compress_qpdf(
             &qpdf_path,
@@ -309,12 +335,16 @@ pub(crate) async fn compress_pdf(
             ],
         )
         .await?;
-        let output_page_count = parse_pdf_compress_page_count(&output_page_output)?;
+        let output_page_count = parse_pdf_compress_page_count(&output_page_output)
+            .map_err(|_| "pdf-compress:output-invalid".to_string())?;
         if output_page_count != page_count {
             return Err("pdf-compress:output-invalid".to_string());
         }
         let compressed_size = std::fs::metadata(&temporary_path)
-            .map_err(|_| "pdf-compress:compression-failed".to_string())?
+            .map_err(|error| {
+                log_pdf_io("TK-PDF-002", "compress-output-metadata", &error);
+                "pdf-compress:output-path".to_string()
+            })?
             .len();
         if compressed_size == 0 {
             return Err("pdf-compress:output-invalid".to_string());
@@ -371,6 +401,8 @@ pub(crate) struct BatchConvertResult {
     pub(crate) fail_count: usize,
     pub(crate) output_dir: String,
     pub(crate) errors: Vec<String>,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub(crate) diagnostic_codes: Vec<&'static str>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub(crate) original_size: Option<u64>,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -384,4 +416,6 @@ pub(crate) struct AudioBatchConvertResult {
     pub(crate) output_dir: String,
     pub(crate) output_paths: Vec<String>,
     pub(crate) errors: Vec<String>,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub(crate) diagnostic_codes: Vec<&'static str>,
 }

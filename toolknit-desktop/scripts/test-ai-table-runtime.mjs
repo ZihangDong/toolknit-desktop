@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { mkdtemp, readFile, rm, stat } from 'node:fs/promises';
-import os from 'node:os';
+import { testTempDir } from './lib/test-workspace.mjs';
 import path from 'node:path';
 import { createCanvas, loadImage } from '@napi-rs/canvas';
 import { generateAiTableProject, generateTableFromPrompt } from '../cli/lib/ai-table-project-runtime.mjs';
@@ -70,7 +70,7 @@ await assert.rejects(
   error => error instanceof ToolKnitError && error.code === 'ENGINE_UNAVAILABLE'
 );
 
-const outputRoot = await mkdtemp(path.join(os.tmpdir(), 'toolknit-ai-table-runtime-'));
+const outputRoot = await mkdtemp(path.join(testTempDir(), 'toolknit-ai-table-runtime-'));
 try {
   const outputPath = path.join(outputRoot, '产品销售复盘表.xlsx');
   const result = await generateAiTableProject({

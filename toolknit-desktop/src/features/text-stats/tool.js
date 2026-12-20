@@ -1,3 +1,4 @@
+import { reportFeatureFailure } from '../../platform/feature-diagnostics.js';
 import { createLifecycleScope } from '../../app/tool-lifecycle.js';
 import { getLang, onLangChange, t } from '../../i18n.js';
 import { tauriCorePromise } from '../../platform/tauri-runtime.js';
@@ -266,7 +267,7 @@ export function initTextStatsTool({
       });
       if (selected) await loadDocument({ path: selected, name: String(selected).split(/[/\\]/).pop() });
     } catch (error) {
-      console.error('Text stats file picker failed:', error);
+      reportFeatureFailure('text-stats', 'file-open', error);
       notify(copy('readFailed'));
     }
   }
@@ -305,7 +306,7 @@ export function initTextStatsTool({
         notify(copy('exportMdDone'));
       }
     } catch (error) {
-      console.error('Text stats markdown export failed:', error);
+      reportFeatureFailure('text-stats', 'markdown-export', error);
       notify(copy('exportMdFailed'));
     }
   }
@@ -385,7 +386,7 @@ export function initTextStatsTool({
     dropCard,
     isTauri,
     onFile: loadDocument,
-    onError: error => console.error('Text stats drag registration failed:', error)
+    onError: error => reportFeatureFailure('text-stats', 'drag-register', error)
   });
 
   const api = {

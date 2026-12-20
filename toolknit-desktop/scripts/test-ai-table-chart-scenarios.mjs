@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
 import { mkdtemp, readFile, rm, stat } from 'node:fs/promises';
-import os from 'node:os';
+import { testTempDir } from './lib/test-workspace.mjs';
 import path from 'node:path';
 import ExcelJS from 'exceljs';
 import { createCanvas, loadImage } from '@napi-rs/canvas';
@@ -142,7 +142,7 @@ async function sha256(pathname) {
 const question = await generateTableFromPrompt('scenario-question', { locale: 'en', env, fetchImpl });
 assert.deepEqual(question, { ready: false, question: 'Which reporting period should the table cover?' });
 
-const root = await mkdtemp(path.join(os.tmpdir(), 'toolknit-ai-table-chart-scenarios-'));
+const root = await mkdtemp(path.join(testTempDir(), 'toolknit-ai-table-chart-scenarios-'));
 try {
   const multiPath = path.join(root, 'multi.xlsx');
   const multi = await generateAiTableProject({

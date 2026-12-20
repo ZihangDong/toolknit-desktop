@@ -122,7 +122,7 @@ fn undo_in_folder(folder: &std::path::Path, preview: bool) -> Result<usize, Stri
     if preview {
         return Ok(plan.len());
     }
-    journal::run(folder, core::validate(&plan)?, Some(&record.entries))?;
+    journal::run(folder, core::validate_undo(&plan)?, Some(&record.entries))?;
     Ok(plan.len())
 }
 
@@ -130,7 +130,7 @@ fn undo_in_folder(folder: &std::path::Path, preview: bool) -> Result<usize, Stri
 mod tests {
     use super::*;
     fn fixture() -> std::path::PathBuf {
-        let folder = std::env::temp_dir().join(format!(
+        let folder = crate::test_temp_dir().join(format!(
             "toolknit-rename-journal-{}-{}",
             std::process::id(),
             std::time::SystemTime::now()
@@ -256,5 +256,61 @@ mod tests {
             "recovery"
         );
         std::fs::remove_dir_all(folder).unwrap();
+    }
+
+    #[test]
+    fn legacy_records_preserve_files_and_the_recovery_manifest() {
+        use std::fs;
+
+        let folder = fixture();
+        let renamed = folder.join("after.txt");
+        fs::write(&renamed, b"original").unwrap();
+        let (bytes, modified_ms) = fingerprint(&renamed).unwrap();
+        let legacy = serde_json::to_vec(&serde_json::json!({
+            "entries": [{
+                "rename": { "path": renamed, "new_name": "before.txt" },
+                "bytes": bytes,
+                "modified_ms": modified_ms
+            }]
+        }))
+        .unwrap();
+        let undo = folder.join(journal::UNDO);
+        fs::write(&undo, &legacy).unwrap();
+        assert_eq!(undo_in_folder(&folder, true).unwrap(), 1);
+        assert_eq!(
+            undo_in_folder(&folder, false).unwrap_err(),
+            "batch-rename:legacy-undo"
+        );
+        assert_eq!(fs::read(&undo).unwrap(), legacy);
+
+        let pending = folder.join("batch-rename-pending.json");
+        fs::write(&pending, &legacy).unwrap();
+        for result in [journal::status(&folder), journal::recover(&folder)] {
+            let error = result.unwrap_err();
+            assert!(error.contains("manual recovery"), "{error}");
+        }
+        assert_eq!(fs::read(&pending).unwrap(), legacy);
+        assert_eq!(fs::read(renamed).unwrap(), b"original");
+        assert!(!folder.join("before.txt").exists());
+        fs::remove_dir_all(folder).unwrap();
+    }
+
+    #[test]
+    fn long_original_filename_remains_undoable() {
+        use std::fs;
+
+        let folder = fixture();
+        let original = format!("{}.txt", "a".repeat(249));
+        let name = |value: &str| folder.join(value).to_string_lossy().into_owned();
+        fs::write(name(&original), b"original").unwrap();
+        let entries = vec![Entry {
+            path: name(&original),
+            new_name: "short.txt".to_owned(),
+        }];
+        assert_eq!(rename_in_folder(&folder, entries, false).unwrap(), 1);
+        assert_eq!(undo_in_folder(&folder, false).unwrap(), 1);
+        assert_eq!(fs::read(name(&original)).unwrap(), b"original");
+        assert!(!folder.join("short.txt").exists());
+        fs::remove_dir_all(folder).unwrap();
     }
 }

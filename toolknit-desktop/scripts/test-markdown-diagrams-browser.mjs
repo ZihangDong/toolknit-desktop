@@ -7,7 +7,7 @@ import { preview } from 'vite';
 const require = createRequire(process.env.TOOLKNIT_TEST_MODULES
   ? path.join(process.env.TOOLKNIT_TEST_MODULES, 'package.json') : import.meta.url);
 const { chromium } = require('playwright');
-const output = path.resolve('tmp/markdown-diagrams');
+const output = path.resolve(process.env.TOOLKNIT_TEST_OUTPUT || 'tmp/test-runs/markdown-diagrams');
 await mkdir(output, { recursive: true });
 const fixture = [
   '# Compatibility',
@@ -22,11 +22,11 @@ const fixture = [
   '[unsafe](javascript:alert(1))',
   '$\\href{javascript:alert(1)}{unsafe}$'
 ].join('\n\n');
-const server = await preview({ configFile: false, logLevel: 'error',
+const server = await preview({ configFile: false, logLevel: 'error', build: { outDir: process.env.TOOLKNIT_TEST_DIST || 'dist' },
   preview: { host: '127.0.0.1', port: 0, open: false } });
 let browser;
 try {
-  browser = await chromium.launch({ headless: true, channel: process.env.TOOLKNIT_TEST_CHANNEL || 'msedge' });
+  browser = await chromium.launch({ headless: true, ...(process.env.TOOLKNIT_TEST_BROWSER ? {executablePath:process.env.TOOLKNIT_TEST_BROWSER} : {channel: process.platform === 'win32' ? 'msedge' : undefined}) });
   for (const theme of ['light', 'dark']) {
     const page = await browser.newPage({ viewport: { width: 1401, height: 920 }, acceptDownloads: true });
     const errors = [];

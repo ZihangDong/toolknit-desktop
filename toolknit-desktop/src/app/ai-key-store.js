@@ -1,5 +1,6 @@
+import { getLocalStorage } from '../platform/safe-storage.js';
 /** Protected AI key storage with one-time legacy localStorage migration. */
-export function createAiKeyStore({ isTauri = false, tauriCorePromise, storage = globalThis.localStorage } = {}) {
+export function createAiKeyStore({ isTauri = false, tauriCorePromise, storage = getLocalStorage() } = {}) {
   const legacyNames = ['ai_api_key', 'deepseek_api_key'];
   const readLegacy = () => {
     try {

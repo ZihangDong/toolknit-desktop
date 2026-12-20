@@ -2,14 +2,73 @@
 pub(crate) static TEST_TOOLKNIT_APP_DATA_DIR: std::sync::OnceLock<std::path::PathBuf> =
     std::sync::OnceLock::new();
 
+#[cfg(feature = "qa-devtools")]
+pub(in crate::native_runtime) static QA_APP_DATA_DIR: std::sync::OnceLock<std::path::PathBuf> =
+    std::sync::OnceLock::new();
+
+// Only the explicit QA build accepts a runtime storage override. Resolve both
+// existing directories before checking containment, including junctions and
+// symlinks, so the QA switch cannot redirect storage outside its test run.
+#[cfg(any(feature = "qa-devtools", test))]
+pub(in crate::native_runtime) fn validate_qa_app_data_dir(
+    requested: &std::path::Path,
+    temporary: &std::path::Path,
+) -> Result<std::path::PathBuf, String> {
+    if !requested.is_absolute() || !temporary.is_absolute() {
+        return Err("QA data directory must be an absolute temporary path".into());
+    }
+    let temporary = temporary.canonicalize().map_err(|_| "QA temporary directory is unavailable")?;
+    let requested = requested.canonicalize().map_err(|_| "QA data directory is unavailable")?;
+    if !requested.is_dir() || !temporary.is_dir() || !requested.starts_with(&temporary) {
+        return Err("QA data directory must stay inside the temporary directory".into());
+    }
+    Ok(requested)
+}
+
+#[cfg(feature = "qa-devtools")]
+pub(in crate::native_runtime) fn qa_app_data_dir_from_env() -> Result<Option<std::path::PathBuf>, String> {
+    std::env::var_os("TOOLKNIT_QA_APP_DATA_DIR")
+        .map(|value| validate_qa_app_data_dir(std::path::Path::new(&value), &std::env::temp_dir()))
+        .transpose()
+}
+
 pub(crate) fn toolknit_app_data_dir() -> Result<std::path::PathBuf, String> {
     #[cfg(test)]
     if let Some(path) = TEST_TOOLKNIT_APP_DATA_DIR.get() {
         return Ok(path.clone());
     }
+    #[cfg(feature = "qa-devtools")]
+    if let Some(path) = QA_APP_DATA_DIR.get() {
+        return Ok(path.clone());
+    }
     Ok(dirs::data_dir()
         .ok_or("Cannot find AppData folder")?
         .join("ToolKnit"))
+}
+
+#[cfg(test)]
+mod qa_data_directory_tests {
+    use super::*;
+
+    #[test]
+    fn qa_data_override_requires_an_existing_temporary_directory() {
+        let root = crate::test_temp_dir().join(format!("qa-data-directory-{}", std::process::id()));
+        let temporary = root.join("temporary");
+        let inside = temporary.join("app-data");
+        let outside = root.join("outside");
+        std::fs::create_dir_all(&inside).unwrap();
+        std::fs::create_dir_all(&outside).unwrap();
+        assert_eq!(validate_qa_app_data_dir(&inside, &temporary).unwrap(), inside.canonicalize().unwrap());
+        assert_eq!(validate_qa_app_data_dir(&temporary, &temporary).unwrap(), temporary.canonicalize().unwrap());
+        assert!(validate_qa_app_data_dir(&outside, &temporary).is_err());
+        assert!(validate_qa_app_data_dir(&temporary.join("../outside"), &temporary).is_err());
+        assert!(validate_qa_app_data_dir(std::path::Path::new("relative"), &temporary).is_err());
+        assert!(validate_qa_app_data_dir(&temporary.join("missing"), &temporary).is_err());
+        let file = temporary.join("file");
+        std::fs::write(&file, b"not a directory").unwrap();
+        assert!(validate_qa_app_data_dir(&file, &temporary).is_err());
+        std::fs::remove_dir_all(root).unwrap();
+    }
 }
 
 pub(crate) const AI_API_KEY_FILE_NAME: &str = "ai-api-key.dpapi";

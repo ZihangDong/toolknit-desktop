@@ -1,5 +1,7 @@
+import { readLimitedBinaryFile } from '../../platform/binary-input.js';
+import { reportFeatureFailure } from '../../platform/feature-diagnostics.js';
 import { matchesShortcut } from '../../app/shortcuts.js';
-import { createIcons, icons } from 'lucide';
+import { createIcons, icons } from '../../shared/icons.js';
 import { tauriCorePromise } from '../../platform/tauri-runtime.js';
 import { onLangChange, t } from '../../i18n.js';
 import { enhanceToolSelects } from '../../tool-custom-select.js';
@@ -212,7 +214,7 @@ export function initBgRemovalTool({
     try {
       state = transitionBgRemovalState(state, next);
     } catch (error) {
-      console.error('[BgRemoval] state transition failed:', error);
+      reportFeatureFailure('bg-removal', 'state-transition', error);
       state = next;
     }
     if (['empty', 'ready', 'editing', 'saved'].includes(next)) stableState = next;
@@ -303,7 +305,7 @@ export function initBgRemovalTool({
       renderModels();
       if (!installedModels.length && currentImagePath) setStatus('error', 'modelMissing');
     } catch (error) {
-      console.error('[BgRemoval] cannot list models:', error);
+      reportFeatureFailure('bg-removal', 'models-list', error);
       models = [];
       renderModels();
     }
@@ -456,7 +458,7 @@ export function initBgRemovalTool({
   }
 
   async function extractAiMask(cutoutBytes) {
-    const blob = new Blob([new Uint8Array(cutoutBytes)], { type: 'image/png' });
+    const blob = new Blob([cutoutBytes], { type: 'image/png' });
     const bitmap = await createImageBitmap(blob);
     rawMaskCtx.clearRect(0, 0, imageWidth, imageHeight);
     rawMaskCtx.drawImage(bitmap, 0, 0, imageWidth, imageHeight);
@@ -664,9 +666,9 @@ export function initBgRemovalTool({
     operationKind = 'loading';
     setState('processing', 'loading', undefined, { status: 'working' });
     try {
-      const bytes = await tauriCore.invoke('read_file_bytes', { path: imagePath });
+      const bytes = await readLimitedBinaryFile(tauriCore.invoke, { path: imagePath, maxBytes: 500 * 1024 * 1024 });
       if (epoch !== operationEpoch) return;
-      const blob = new Blob([new Uint8Array(bytes)], { type: mimeFor(imagePath) });
+      const blob = new Blob([bytes], { type: mimeFor(imagePath) });
       const bitmap = await createImageBitmap(blob, { imageOrientation: 'from-image' });
       if (epoch !== operationEpoch) {
         bitmap.close?.();
@@ -693,7 +695,7 @@ export function initBgRemovalTool({
       requestAnimationFrame(zoomToFit);
       if (window.matchMedia('(max-width: 839px)').matches) setParamsOpen(true);
     } catch (error) {
-      console.error('[BgRemoval] load image failed:', error);
+      reportFeatureFailure('bg-removal', 'image-load', error);
       state = returnState;
       setState('error', 'pickFailed', undefined, { status: 'error' });
       notify(copy('pickFailed'));
@@ -718,7 +720,7 @@ export function initBgRemovalTool({
       });
       if (typeof selected === 'string') await acceptImage(selected);
     } catch (error) {
-      console.error('[BgRemoval] file picker failed:', error);
+      reportFeatureFailure('bg-removal', 'file-open', error);
       setStatus('error', 'pickFailed');
     }
   }
@@ -745,7 +747,7 @@ export function initBgRemovalTool({
       });
       previewPath = result.path;
       if (epoch !== operationEpoch || requestId !== activeSegmentRequest) return;
-      const cutoutBytes = await tauriCore.invoke('read_file_bytes', { path: previewPath });
+      const cutoutBytes = await readLimitedBinaryFile(tauriCore.invoke, { path: previewPath, maxBytes: 500 * 1024 * 1024 });
       if (epoch !== operationEpoch || requestId !== activeSegmentRequest) return;
       await extractAiMask(cutoutBytes);
       if (epoch !== operationEpoch || requestId !== activeSegmentRequest) return;
@@ -760,7 +762,7 @@ export function initBgRemovalTool({
     } catch (error) {
       const message = String(error?.message || error || '');
       if (/cancelled/i.test(message) || epoch !== operationEpoch) return;
-      console.error('[BgRemoval] segment failed:', error);
+      reportFeatureFailure('bg-removal', 'segment', error);
       const key = /model-not-installed/i.test(message)
         ? 'modelMissing'
         : /onnxruntime-(?:load-failed|dll-missing|loader-busy)/i.test(message)
@@ -817,7 +819,7 @@ export function initBgRemovalTool({
       renderSuccess();
       setSuccessState(true);
     } catch (error) {
-      console.error('[BgRemoval] export failed:', error);
+      reportFeatureFailure('bg-removal', 'export', error);
       const tooLarge = /image-too-large/i.test(String(error?.message || error || ''));
       setState('error', tooLarge ? 'imageTooLarge' : 'saveFailed', undefined, { status: 'error' });
       notify(copy(tooLarge ? 'imageTooLarge' : 'saveFailed'));
@@ -827,7 +829,7 @@ export function initBgRemovalTool({
   async function openOutputFolder() {
     if (!isTauri || !savedPath) return;
     try { await tauriCore.invoke('open_path', { path: savedPath }); } catch (error) {
-      console.error('[BgRemoval] cannot open output folder:', error);
+      reportFeatureFailure('bg-removal', 'output-open', error);
     }
   }
 
@@ -848,7 +850,7 @@ export function initBgRemovalTool({
         }
       });
     } catch (error) {
-      console.error('[BgRemoval] native drag listener failed:', error);
+      reportFeatureFailure('bg-removal', 'drag-register', error);
     }
   }
 
@@ -1064,7 +1066,7 @@ export function initBgRemovalTool({
       outputDir = joinNativePath(base, '背景移除');
       await refreshModels();
     } catch (error) {
-      console.error('[BgRemoval] initialization failed:', error);
+      reportFeatureFailure('bg-removal', 'initialize', error);
       setStatus('error', 'initFailed');
     }
   }

@@ -46,11 +46,20 @@ html:root[data-theme] body:is(.shot-capture-body,.shot-viewer-body) .app-toast-c
 .shot-capture>img,.shot-capture>canvas { position: absolute; inset: 0; width: 100%; height: 100%; }
 .shot-capture>img { pointer-events: none; object-fit: fill; }
 .shot-capture>canvas { touch-action: none; cursor: crosshair; outline: none; }
-.shot-toolbar { position: absolute; display: grid; gap: 6px; box-sizing: border-box; padding: 7px; background: var(--shot-bg); border: 1px solid var(--shot-line); border-radius: 8px; box-shadow: 0 4px 24px #0004; width: max-content; }
+.shot-toolbar { position: absolute; display: grid; gap: 6px; box-sizing: border-box; padding: 7px 7px 7px 34px; background: var(--shot-bg); border: 1px solid var(--shot-line); border-radius: 8px; box-shadow: 0 4px 24px #0004; width: max-content; }
+.shot-toolbar-grip { position: absolute; inset: 7px auto 7px 6px; width: 24px; display: grid; place-items: center; border-radius: 5px; color: var(--shot-muted); background: var(--shot-panel); cursor: grab; touch-action: none; user-select: none; }
+.shot-toolbar-grip:hover,.shot-toolbar-grip[data-dragging] { color: var(--shot-fg); background: var(--shot-line); }
+.shot-toolbar-grip[data-dragging] { cursor: grabbing; }
+.shot-toolbar-grip:focus-visible { outline: 2px solid var(--shot-fg); outline-offset: -2px; }
+.shot-toolbar-grip svg { width: 16px; height: 16px; pointer-events: none; }
 .shot-tool-actions { display: flex; align-items: center; gap: 2px; flex-wrap: wrap; min-width: 0; }
 .shot-tool-actions button { flex-shrink: 0; }
 .shot-toolbar button,.shot-viewer-footer button,.shot-history header button { display: inline-flex; align-items: center; justify-content: center; width: 36px; height: 36px; padding: 0; background: transparent; color: var(--shot-fg); border: 0; border-radius: 5px; transition: background .15s; }
 .shot-toolbar button:hover,.shot-viewer-footer button:hover,.shot-history header button:hover { background: var(--shot-panel); }
+.shot-region-hint { position: absolute; top: 14px; left: 14px; display: flex; align-items: center; gap: 12px; padding: 6px 8px 6px 12px; background: var(--shot-bg); border: 1px solid var(--shot-line); border-radius: 7px; font-size: 14px; }
+.shot-region-hint button, #shotRegionActions [data-shot-action="confirm-recording-region"] { width: auto; min-height: 36px; padding: 0 12px; border: 0; border-radius: 5px; background: var(--shot-fg); color: var(--shot-bg); font: inherit; }
+.shot-region-hint button:hover, #shotRegionActions [data-shot-action="confirm-recording-region"]:hover { opacity: .85; }
+.shot-capture[data-recording-region] .shot-toolbar > :is(.shot-tool-actions:not(#shotRegionActions), .shot-options) { display: none; }
 .shot-toolbar button[aria-pressed="true"] { background: var(--shot-fg); color: var(--shot-bg); }
 .shot-divider { width: 1px; height: 22px; background: var(--shot-line); margin: 0 4px; }
 .shot-options { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; min-width: 0; padding: 2px 4px; font-size: 12px; }
@@ -80,20 +89,61 @@ html:root[data-theme] body:is(.shot-capture-body,.shot-viewer-body) .app-toast-c
 .shot-toolbar .tool-custom-select-trigger { width: 122px; height: 32px; min-height: 32px; justify-content: space-between; padding: 0 9px; border: 1px solid var(--shot-line); color: var(--shot-fg); background: var(--shot-panel); box-shadow: none; }
 .shot-toolbar .tool-custom-select-trigger:hover { background: var(--shot-panel); box-shadow: none; }
 .shot-text-input { width: 100%; min-height: 170px; max-height: 45vh; padding: 12px; resize: vertical; user-select: text; background: var(--shot-panel); color: var(--shot-fg); border: 1px solid var(--shot-line); border-radius: 5px; font-size: 16px; line-height: 1.7; }
-.shot-viewer { display: flex; flex-direction: column; height: 100vh; background: var(--shot-bg); }
+.shot-viewer { display: flex; flex-direction: column; height: 100vh; overflow: auto; background: var(--shot-bg); }
 .shot-viewer .tool-page-v2-topbar { position: relative; flex-shrink: 0; }
-.shot-viewer-stage { display: flex; align-items: center; justify-content: center; flex: 1; min-height: 0; overflow: hidden; background: var(--shot-panel); cursor: grab; touch-action: none; }
+.shot-viewer-preview { position: relative; display: flex; flex: 1; min-height: 24px; }
+.shot-viewer-stage { display: flex; align-items: center; justify-content: center; flex: 1; min-width: 0; overflow: hidden; background: var(--shot-panel); cursor: grab; touch-action: none; }
 .shot-viewer-stage:active { cursor: grabbing; }
 .shot-viewer-stage img { max-width: none; flex-shrink: 0; user-select: none; pointer-events: none; object-fit: contain; }
+.shot-viewer-preview .toast-container {
+  position: absolute;
+  top: 0;
+  max-height: 100%;
+  overflow: auto;
+  overscroll-behavior: contain;
+}
+.shot-viewer-preview .app-toast { flex-shrink: 0; }
 .shot-viewer-footer { min-height: 64px; padding: 8px 18px; display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: 12px; flex-shrink: 0; border-top: 1px solid var(--shot-line); }
-.shot-viewer-footer span { min-width: 46px; text-align: center; font-size: 14px; }
+.shot-viewer-controls { display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: inherit; }
+#shotZoomValue { min-width: 46px; text-align: center; font-size: 14px; font-variant-numeric: tabular-nums; }
 .shot-viewer-footer label { display: flex; align-items: center; gap: 8px; margin: 0 12px; font-size: 14px; }
-@media (max-width: 700px) {
+.shot-viewer-footer label [data-lucide] { display: none; }
+/* Keep the floating viewer in one row when shared tool navigation stacks. */
+@media (max-width: 780px) {
   .shot-viewer .tk-tool-nav { height: 44px; min-height: 44px; flex: 0 0 44px; flex-direction: row; align-items: center; gap: 8px; padding: 4px 8px; }
   .shot-viewer .tk-tool-nav .tk-nav-left { width: auto; flex: 0 1 auto; }
+  .shot-viewer .tk-tool-nav .tk-nav-actions {
+    width: auto;
+    margin-inline-start: auto;
+    justify-content: flex-end;
+    flex-wrap: nowrap;
+  }
+  .shot-viewer .tk-tool-nav .home-v2-window-cluster { width: auto; flex-basis: auto; }
   .shot-viewer .tk-tool-nav :is(.tk-nav-web,.tk-nav-support,.tk-nav-settings,.tk-nav-tag,.tk-nav-help,.tk-nav-feedback) { display: none; }
+}
+@media (max-width: 700px) {
   .shot-viewer-footer { gap: 3px; padding: 6px; }
   .shot-viewer-footer label { margin: 0 4px; }
+}
+@media (max-width: 400px) {
+  .shot-viewer-footer { flex-direction: column; }
+}
+@media (max-width: 270px) {
+  .shot-viewer-footer label span { display: none; }
+  .shot-viewer-footer label [data-lucide] { display: block; }
+}
+@media (max-height: 219px) {
+  .shot-viewer-footer { padding-block: 3px; gap: 3px; }
+  .shot-viewer-footer button { width: 32px; height: 32px; }
+  .shot-viewer-preview .app-toast { grid-template-columns: 18px minmax(0, 1fr) 18px; gap: 4px; min-height: 24px; padding: 2px 4px; border-radius: 8px; }
+  .shot-viewer-preview :is(.app-toast-icon, .app-toast-close) { width: 18px; height: 18px; }
+  .shot-viewer-preview .app-toast-message { min-height: 18px; }
+}
+@media (max-width: 400px), (max-height: 260px) {
+  .shot-viewer-body .shot-dialog-panel { padding: 12px; max-height: calc(100% - 16px); }
+  .shot-viewer-body .shot-dialog-panel h2 { font-size: 18px; margin-bottom: 8px; }
+  .shot-viewer-body .shot-dialog-actions { gap: 8px; margin-top: 12px; }
+  .shot-viewer-body .shot-dialog-actions button { padding: 6px 12px; min-height: 32px; }
 }
 html:has(body.shot-history-body),body.shot-history-body,body.shot-history-body #screenshotRoot { background: transparent; }
 body.shot-history-body { --tk-window-bg: transparent; }

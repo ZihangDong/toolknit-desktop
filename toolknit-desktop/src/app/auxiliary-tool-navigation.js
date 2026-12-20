@@ -10,7 +10,7 @@ export function createAuxiliaryToolNavigation({ getActivePage, closePages, openT
         if (!close) break;
         await close();
       }
-      await openTool(toolId);
+      return await openTool(toolId);
     })().finally(() => { pending = null; });
     return pending;
   };

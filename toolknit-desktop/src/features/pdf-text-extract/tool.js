@@ -1,5 +1,5 @@
 import { applyTranslations } from '../../i18n.js';
-import { createIcons, icons } from 'lucide';
+import { createIcons, icons } from '../../shared/icons.js';
 import { createPdfTextMarkdownController } from './controller.js';
 import './pdf-text-extract.css';
 

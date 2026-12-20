@@ -15,7 +15,7 @@ mod simplify_tests {
     #[test]
     fn simplify_transcription_outputs_rewrites_temp_files() {
         let dir =
-            std::env::temp_dir().join(format!("toolknit-simplify-test-{}", std::process::id()));
+            crate::test_temp_dir().join(format!("toolknit-simplify-test-{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
         for name in ["transcript.srt", "transcript.txt"] {
             std::fs::write(dir.join(name), format!("{name}}}: 旗艦模型升級 {{}}")).unwrap();
@@ -75,7 +75,7 @@ mod simplify_tests {
 
     #[test]
     fn transcription_temp_dir_is_removed_on_drop() {
-        let root = std::env::temp_dir().join(format!(
+        let root = crate::test_temp_dir().join(format!(
             "toolknit-transcription-temp-test-{}",
             std::process::id()
         ));
@@ -92,7 +92,7 @@ mod simplify_tests {
 
     #[test]
     fn transcription_copy_publish_is_complete_and_atomic() {
-        let root = std::env::temp_dir().join(format!(
+        let root = crate::test_temp_dir().join(format!(
             "toolknit-transcription-copy-test-{}",
             std::process::id()
         ));

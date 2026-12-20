@@ -1,14 +1,14 @@
 import assert from 'node:assert/strict';
 import { createRequire } from 'node:module';
 import { mkdtemp, mkdir, readdir, rm, stat, writeFile } from 'node:fs/promises';
-import os from 'node:os';
+import { testTempDir } from './lib/test-workspace.mjs';
 import path from 'node:path';
 import { resolveFfmpeg, runFfmpeg } from '../cli/lib/ffmpeg-runtime.mjs';
 
 const require = createRequire(process.env.TOOLKNIT_TEST_MODULES
   ? path.join(process.env.TOOLKNIT_TEST_MODULES, 'package.json') : import.meta.url);
 const { chromium } = require('playwright');
-const root = await mkdtemp(path.join(os.tmpdir(), 'toolknit-audio-pages-'));
+const root = await mkdtemp(path.join(testTempDir(), 'toolknit-audio-pages-'));
 const output = path.join(root, 'out');
 await mkdir(output);
 const evidence = path.resolve('tmp/audio-pages');

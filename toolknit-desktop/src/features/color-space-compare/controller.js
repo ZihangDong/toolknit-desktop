@@ -1,3 +1,4 @@
+import { reportFeatureFailure } from '../../platform/feature-diagnostics.js';
 import {
   COLOR_SPACE_SLIDER_CONFIG,
   fmtColorNumber,
@@ -23,7 +24,7 @@ import {
 import { createColorWheels } from './wheel.js';
 import { createLifecycleScope } from '../../app/tool-lifecycle.js';
 import { onLangChange, t } from '../../i18n.js';
-import { createIcons, icons } from 'lucide';
+import { createIcons, icons } from '../../shared/icons.js';
 
 const INITIAL_RGB = Object.freeze({ r: 128, g: 128, b: 128 });
 
@@ -232,7 +233,7 @@ export function createColorSpaceCompareController(root, notify) {
           await copyText(value.textContent || '');
           if (isOpen && generation === copyGeneration) notify(t('home.colorSpaceCompare.copySuccess', { format: format.label }));
         } catch (error) {
-          console.error('[Color Space Compare] Copy failed:', error);
+          reportFeatureFailure('color-space-compare', 'clipboard-copy', error);
           if (isOpen && generation === copyGeneration) notify(t('home.colorSpaceCompare.copyFailed'));
         }
       });

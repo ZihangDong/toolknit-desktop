@@ -18,7 +18,10 @@ pub(crate) fn open_directory(path: &Path) -> Result<(), String> {
     if !path.is_absolute() {
         return Err("file-search:invalid-path".into());
     }
-    if !std::fs::metadata(path).map_err(|_| "file-search:unavailable")?.is_dir() {
+    if !std::fs::metadata(path)
+        .map_err(|_| "file-search:unavailable")?
+        .is_dir()
+    {
         return Err("file-search:not-directory".into());
     }
     open_shell_location(path, None)
@@ -34,8 +37,11 @@ fn shell_path(path: &Path) -> Result<Vec<u16>, String> {
     if text.starts_with(&[92, 92, 63, 92, 85, 78, 67, 92]) {
         text.splice(0..8, [92, 92]);
     } else if text.starts_with(&[92, 92, 63, 92])
-        && text.get(4).is_some_and(|c| (65..=90).contains(c) || (97..=122).contains(c))
-        && text.get(5) == Some(&58) && text.get(6) == Some(&92)
+        && text
+            .get(4)
+            .is_some_and(|c| (65..=90).contains(c) || (97..=122).contains(c))
+        && text.get(5) == Some(&58)
+        && text.get(6) == Some(&92)
     {
         text.drain(0..4);
     }
@@ -57,8 +63,8 @@ fn open_shell_location(directory: &Path, selected: Option<&Path>) -> Result<(), 
                 },
                 UI::Shell::{
                     Common::ITEMIDLIST, ILFindLastID, SHOpenFolderAndSelectItems,
-                    SHParseDisplayName, ShellExecuteExW, SHELLEXECUTEINFOW,
-                    SEE_MASK_FLAG_NO_UI, SEE_MASK_IDLIST, SEE_MASK_NOASYNC,
+                    SHParseDisplayName, ShellExecuteExW, SEE_MASK_FLAG_NO_UI, SEE_MASK_IDLIST,
+                    SEE_MASK_NOASYNC, SHELLEXECUTEINFOW,
                 },
                 UI::WindowsAndMessaging::SW_SHOWNORMAL,
             },
@@ -87,14 +93,18 @@ fn open_shell_location(directory: &Path, selected: Option<&Path>) -> Result<(), 
             let mut item = Pidl(std::ptr::null_mut());
             unsafe { SHParseDisplayName(PCWSTR(text.as_ptr()), None, &mut item.0, 0, None) }
                 .map_err(|_| "file-search:explorer")?;
-            if item.0.is_null() { return Err("file-search:explorer".into()); }
+            if item.0.is_null() {
+                return Err("file-search:explorer".into());
+            }
             Ok(item)
         }
         let folder = parse(directory)?;
         if let Some(selected) = selected {
             let file = parse(selected)?;
             let child = ILFindLastID(file.0);
-            if child.is_null() { return Err("file-search:explorer".into()); }
+            if child.is_null() {
+                return Err("file-search:explorer".into());
+            }
             SHOpenFolderAndSelectItems(folder.0, Some(&[child as *const ITEMIDLIST]), 0)
                 .map_err(|_| "file-search:explorer")?;
         } else {
@@ -127,20 +137,32 @@ mod tests {
     #[test]
     fn shell_paths_preserve_names_and_normalize_only_filesystem_prefixes() {
         for (input, expected) in [
-            (r"C:\folder\file with spaces, (1).txt", r"C:\folder\file with spaces, (1).txt"),
-            (r"\\?\D:\合同\100% & #, 终稿(1)😀.txt", r"D:\合同\100% & #, 终稿(1)😀.txt"),
-            (r"\\?\UNC\server\share\合同, 终稿.txt", r"\\server\share\合同, 终稿.txt"),
+            (
+                r"C:\folder\file with spaces, (1).txt",
+                r"C:\folder\file with spaces, (1).txt",
+            ),
+            (
+                r"\\?\D:\合同\100% & #, 终稿(1)😀.txt",
+                r"D:\合同\100% & #, 终稿(1)😀.txt",
+            ),
+            (
+                r"\\?\UNC\server\share\合同, 终稿.txt",
+                r"\\server\share\合同, 终稿.txt",
+            ),
             (r"\\server\share\plain.txt", r"\\server\share\plain.txt"),
         ] {
             let value = shell_path(Path::new(input)).unwrap();
             assert_eq!(value.last(), Some(&0));
-            assert_eq!(String::from_utf16(&value[..value.len()-1]).unwrap(), expected);
+            assert_eq!(
+                String::from_utf16(&value[..value.len() - 1]).unwrap(),
+                expected
+            );
         }
         assert!(shell_path(Path::new("relative.txt")).is_err());
         assert!(shell_path(Path::new("C:\\bad\0name")).is_err());
         assert!(shell_path(Path::new(&format!("C:\\{}", "x".repeat(32767)))).is_err());
         let root = std::env::temp_dir();
         assert!(reveal_file(&root).is_err());
-        assert!(open_directory(&root.join("toolknit-absent-location-124" )).is_err());
+        assert!(open_directory(&root.join("toolknit-absent-location-124")).is_err());
     }
 }

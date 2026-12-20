@@ -81,7 +81,6 @@ const editing = createPdfEditorContentEditing({
   documentRef,
   windowRef,
   getCanvasWrap: () => canvasWrap,
-  imageInput: makeElement(),
   editTextBtn,
   selectComponentBtn,
   editModal,

@@ -3,6 +3,7 @@ import { createModalSession } from '../../app/modal-runtime.js';
 import { taskCenter } from '../../app/task-center.js';
 import { tauriCorePromise,loadTauriDialog } from '../../platform/tauri-runtime.js';
 import { writeUniqueBinaryFile } from '../../platform/binary-output.js';
+import { readLimitedBinaryFile } from '../../platform/binary-input.js';
 import { t,onLangChange } from '../../i18n.js';
 import { REMOVE_LIMITS,removeError,validateRemoveFile,removeOutputName,removalPages,removalHistory,exactRemovalMatches } from './core.js';
 import { createRemovalWorker } from './worker-client.js';
@@ -59,7 +60,7 @@ export function createPdfObjectRemoveController({overlay,isTauri=false,invokeNat
   if(!owner||operation||!file||disposed)return;const op=begin('load');let loaded=null,canvas=null;
   try{
    const size=file.path?Number(await invoke('get_file_size',{path:file.path})):file.size;op.check();validateRemoveFile({name:file.name,size});
-   const bytes=file.path?Uint8Array.from(await invoke('read_file_bytes_limited',{path:file.path,maxBytes:REMOVE_LIMITS.inputBytes})):new Uint8Array(await file.arrayBuffer());op.check();validateRemoveFile({name:file.name,size:bytes.length});
+   const bytes=file.path?await readLimitedBinaryFile(invoke,{path:file.path,maxBytes:REMOVE_LIMITS.inputBytes}):new Uint8Array(await file.arrayBuffer());op.check();validateRemoveFile({name:file.name,size:bytes.length});
    const nextSource={name:file.name,bytes,key:crypto.randomUUID()};loaded=await openRemovalDocument(bytes,op);op.check();if(loaded.numPages>REMOVE_LIMITS.pages)throw removeError('pages');const next=await processor.load(nextSource,op);op.check();if(loaded.numPages!==next.pageCount)throw removeError('decode');
    canvas=await renderRemovalPage(loaded,0,op);op.check();const previous=sourcePdf;invalidate();sourcePdf=loaded;loaded=null;void releaseRemovalDocument(previous);source=nextSource;analysis=next;pageIndex=0;focusId=analysis.candidates.find(item=>item.pageIndex===0)?.id||null;selected=new Set();history=removalHistory();q('Range').value='';
    copyRemovalCanvas(canvas,q('Before'));options();modeLabel();setNotice('loaded',{pages:next.pageCount,count:next.candidates.length});op.task?.finish();

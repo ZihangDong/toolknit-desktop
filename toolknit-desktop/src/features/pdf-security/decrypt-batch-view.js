@@ -7,7 +7,7 @@ export function decryptErrorText(code) {
     'invalid-password': 'wrongPassword', 'input-too-large': 'fileTooLarge',
     'too-many-pages': 'tooManyPages', 'invalid-pdf': 'invalidPdf',
     'desktop-only': 'desktopOnly', 'qpdf-unavailable': 'engineUnavailable',
-    'output-path': 'outputPathError', 'too-many-files': 'tooManyFiles',
+    'output-path': 'outputPathError', 'output-invalid': 'outputInvalid', 'too-many-files': 'tooManyFiles',
     'password-unsupported': 'passwordUnsupported'
   };
   return decryptText(keys[code] || 'decryptFailed');

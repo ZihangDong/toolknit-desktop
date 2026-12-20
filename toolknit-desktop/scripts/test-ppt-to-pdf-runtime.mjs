@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
 import { mkdtemp, readFile, readdir, stat, writeFile } from 'node:fs/promises';
-import os from 'node:os';
+import { testTempDir } from './lib/test-workspace.mjs';
 import path from 'node:path';
 import { PDFDocument } from 'pdf-lib';
 import { buildPptDraftPptx } from '../src/ppt-draft-core.js';
@@ -53,7 +53,7 @@ function runCli(args) {
   });
 }
 
-const fixtureDirectory = await mkdtemp(path.join(os.tmpdir(), 'toolknit-ppt-to-pdf-'));
+const fixtureDirectory = await mkdtemp(path.join(testTempDir(), 'toolknit-ppt-to-pdf-'));
 const inputPath = path.join(fixtureDirectory, 'demo.pptx');
 const outputDirectory = path.join(fixtureDirectory, 'out');
 const draft = await buildPptDraftPptx(outlinePayload(3), { theme: 'minimal-light' });

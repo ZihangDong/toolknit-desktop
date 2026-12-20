@@ -28,7 +28,6 @@
 @import url('./pages/ppt.css');
 @import url('./pages/transcription.css');
 @import url('./components/toast-favorites.css');
-@import url('./pages/help.css');
 @import url('./pages/home-v13.css');
 @import url('./pages/home-typography.css');
 @import url('./pages/home-monochrome.css');
@@ -39,7 +38,6 @@
 @import url('./pages/settings-v2.css');
 @import url('./components/window-surface.css');
 @import url('./components/model-manager.css');
-@import url('./pages/pdf-editor-legacy.css');
 @import url('./pages/home-manifesto.css');
 @import url('./pages/home-refinement.css');
 @import url('./compatibility.css');
@@ -49,5 +47,4 @@
 
 @import url('./pages/home-weaving.css');
 @import url('./components/pdf-workbench.css');
-@import url('./components/ppt-workbench.css');
 @import url('./components/appearance-controls.css');

@@ -147,6 +147,42 @@
     },
     "remaining": []
   },
+  "quickScreenshot": {
+    "task": "TK-007-A",
+    "scope": "Isolated NSIS 3.4.0 app on a Windows desktop with one active 1920 by 1080 display. Two monitor devices were enumerated.",
+    "verified": [
+      "Sending Alt+Q through Windows input opened the registered native screenshot window directly in region-selection mode.",
+      "Escape closed the screenshot window.",
+      "Ctrl+S after selecting a 255 by 110 region wrote a valid PNG of the same dimensions.",
+      "Ctrl+C after selecting a different 226 by 103 region placed an image of that size on the Windows clipboard.",
+      "After cancellation, save, and copy, the main app window was the only remaining visible window of the test process."
+    ],
+    "savedPngSha256": "9a0fdb277a7f4425983baca5bfdca7af4b30b9f5d14d376a2990af20b286a41f",
+    "remaining": ["Repeat the workflow with both displays active at different Windows scaling factors."]
+  },
+  "wordFieldRerun": {
+    "task": "TK-009-C1",
+    "command": "npm run test:word-fields-native",
+    "ruleChecksPassed": 12,
+    "nativeAcceptanceGroupsPassed": 12,
+    "independentlyInspectedPdfs": 7,
+    "externalRequests": 0,
+    "verification": "The default and refreshed outputs agreed on the date. The locked date kept its original value. Expression and custom-property output matched the default Writer import."
+  },
+  "pdfStampStates": {
+    "task": "TK-012-B-N",
+    "build": "Isolated NSIS 3.4.0 wordProgressRebuild",
+    "candidateCount": 10,
+    "removedStampPages": [1, 2],
+    "retainedStampPages": [3, 4, 5],
+    "retainedLinkCount": 5,
+    "retainedBodyPages": 5,
+    "popplerReferencePages": 5,
+    "pdfjsReferencePages": 5,
+    "qpdfChecks": 1,
+    "inputSha256BeforeAndAfter": "ba88fddebf15305cfecd0881ea05fc06b99564dedc23be489536792b219d58a3",
+    "outputSha256": "0701fb14c0ecde8087e47b94b15c85754cf342b1e2579159b00c43010ea13c3a"
+  },
   "meeting": {
     "task": "TK-006-A",
     "verified": [
@@ -161,20 +197,21 @@
       "nativeTranscription": "Passed with synthetic WAV and WebM, including live PCM with automatic language detection, timestamps, job cancellation, duration limits and regression coverage for legacy transcription.",
       "physicalDevicePreflight": "Windows enumerated the K02BS capture endpoint and its USB device parent. The isolated app was opened at Meeting Recording & Minutes for the operator to start the physical recording."
     },
-    "operatorMicrophoneCheck": "On a second Windows device, the operator reported that the recording played and the app displayed a disconnection notice when the microphone was unplugged. Windows build and microphone model were not reported.",
-    "navigationFix": {
-      "sourceCommit": "10125d2",
-      "installerSha256": "3ece89890964d30dfc820007323604cd580a7de6c862c5940e828d190b7715c5",
-      "installerBytes": 219054228,
-      "authenticode": "NotSigned",
-      "installedExecutableSha256": "c7b46cca2c61153981f9f651f394fc5a15f5799c675f26caf480ccc294928ff3",
-      "browserChecksPassed": 79,
-      "releaseScriptsPassed": 116,
-      "regression": "Before the fix, stopping a recording and immediately returning left the shared tool registry unable to open Disk Space Analysis. After the fix, Disk Space Analysis and Word to PDF opened after leaving a saved draft, including after a local draft write failure and retry. Reopening the meeting preserved the transcript and playable audio.",
-      "installedScope": "The unsigned x64 NSIS package replaced the existing 3.4.0 installation in the offline Windows 11 Hyper-V guest and launched to the tool library. The installed Office executable was present under resources/office-kernel/runtime/program. The release build verified 4667 files in the pinned Office kernel.",
-      "remaining": "Repeat the stop, return and tool navigation sequence with the new package on the operator's Windows device."
+    "installedRecording": {
+      "input": "Default Windows audio input. The capture endpoint identity was not verified.",
+      "verified": [
+        "The existing permissions allowed recording to start. The timer froze at 11 seconds when paused and advanced on resume.",
+        "Stopping showed a new WebM preview and enabled Save Recording.",
+        "A second recording remained active after the window was minimized and restored. Stopping generated a new WebM preview.",
+        "Both recordings were kept in memory only. The meeting page was closed after testing."
+      ]
     },
-    "remaining": ["Recording in the background and permission prompt behavior on a fresh microphone profile", "Live transcription timing from a microphone", "Segmented requests to a real AI provider with dedicated test credentials"]
+    "physicalInputRetest": {
+      "defaultDevice": "K02BS USB microphone for Console, Multimedia, and Communications",
+      "verified": "Live recording started, entered segmented transcription, stopped, and produced a WebM preview in both attempts.",
+      "speechVerification": "The first playback ran with the default output muted. The second played an 11.55-second synthetic sample at 22% endpoint volume. The capture endpoint peak remained zero and the transcript stayed empty. The original volume and mute state were restored, and no audio was saved."
+    },
+    "remaining": ["Physical microphone unplugging and reconnecting during a recording", "Microphone permission denial and recovery", "Live transcription timing with controlled speech delivered to the microphone", "Segmented requests to a real AI provider with dedicated test credentials"]
   },
   "ocr": {
     "task": "TK-010-C",
@@ -212,31 +249,40 @@
       "Fixed D drive root accepted in the Windows picker and reached a partial result",
       "Clicking Stop during the C drive scan preserved partial results and recorded a cancelled Task Center entry"
     ],
-    "operatorUsbScan": {
-      "status": "passed",
-      "scope": "The operator confirmed that Disk Space Analysis can scan a physical USB drive on the test device and reported that unplugging it during an active scan passed. The file system and detailed scan output were not reported.",
-      "followUp": "The scan now warns that unplugging a removable drive can corrupt data or cause data loss. It advises users to stop the scan, wait for it to finish, and safely eject the drive."
-    },
     "virtualVolumeDetach": {
       "status": "passed",
       "scope": "Detached a dedicated 1 GiB NTFS VHDX with 170000 synthetic files while the isolated 3.4.0 app was scanning its E drive root. Windows confirmed the image was detached.",
       "result": "The scan ended with an incomplete result showing 1.74 MiB, 65393 file paths, 67 directories and 74 skip events. Expanding the events showed unreadable directory entries and a file whose identity could not be confirmed.",
       "rescan": "Rescanning the detached path reported the directory as unreadable and kept the prior partial statistics and listing."
     },
-    "remaining": []
+    "remaining": ["Physically disconnect removable media during a scan"]
   },
-  "reviewOfficeDesktop": {
+  "fileSearchNative": {
+    "task": "TK-008",
+    "checksPassed": 3,
+    "ordinaryDiscovery": {
+      "localVolumes": 2,
+      "ntfsVolumes": 2,
+      "firstBatchEntries": 256,
+      "firstBatchMs": 75,
+      "cancelAndClearMs": 3,
+      "scope": "Real local volume discovery and partial metadata scan with an isolated cache and the accelerator disabled."
+    },
+    "filesystemHelper": "Production 3.4.0 NSIS candidate payload indexed the synthetic source paths and returned a bounded failure for a missing share.",
+    "smb": "The existing localhost administrative share reconciled additions and deletions under a synthetic folder. The source content was preserved and the isolated index was cleared. The test harness ran in the administrator session.",
+    "installedService": "The host service was stopped and its revision differed from the current candidate. No service was installed or replaced.",
+    "remaining": ["Full machine scan", "NTFS accelerator at the current candidate revision", "Remote SMB or NAS and connection interruption"]
+  },
+  "ffmpegSource": {
+    "task": "TK-001",
+    "test": "ffmpeg_real_download_extract_and_probe",
     "status": "passed",
-    "buildCommit": "48d805138d4062af6aebb6873c6269163367e9e0",
-    "installerSha256": "39a8c467375aa0098e45d5d9b1a31b5ff812a80a8764c856532b6de464d693b1",
-    "installedExecutableSha256": "6d067fb1c56974dc3ae3cf4aed7445cd5ee5ec32014022ae68153fab9f940993",
-    "kernelId": "toolknit-lo-26.2.5.2-cjk.7-dev",
-    "kernelArchiveSha256": "93854c98dbcfb646825a348486f65ef6043bfcaf683920ef9f1136ad1f17ab03",
-    "kernelFilesVerified": 4667,
-    "environment": "Disconnected Windows 11 Hyper-V guest with no system LibreOffice. The installed Office manifest and soffice.com matched the runtime lock.",
-    "verification": "Selected the Chinese fixture via the native picker and converted it from the installed Word to PDF page. The installed PDF editor rendered the Chinese title and body on page 4. qpdf found no stream or syntax errors. PDF.js independently extracted both Chinese text runs and verified all 71 pages. The original input hash matched. The guest reported missing Noto Sans SC.",
-    "inputSha256": "4dacc67bc12306cec0ef27be2fc7064ac7f380f71e37f3f4b9e0fc49b631cc05",
-    "pdfSha256": "bf63e9548ce5b0f81cbba3aef982c3f6877c48a4571aa80b11055eebe36d8cc7"
+    "archiveBytes": 14642939,
+    "archiveSha256": "c4f982b2f82dda95e079bd26129435640bc31d36d05308fada77cebc47a61fe3",
+    "version": "6.1.6-toolknit-r3",
+    "downloadExtractAndProbeSeconds": 76.33,
+    "scope": "Pinned 7caiyun primary source. Full download, SHA-256, decompress, version probe and repeated extraction in a temporary directory.",
+    "remaining": ["Real secondary distribution source"]
   },
   "releaseGate": {
     "command": "npm run test:security-release",
@@ -315,6 +361,12 @@
     "toolknit-desktop/tmp/installed-acceptance/meeting-browser-release-rerun.log",
     "toolknit-desktop/tmp/installed-acceptance/meeting-native-release-rerun.log",
     "toolknit-desktop/tmp/installed-acceptance/meeting-ai-transport-release-rerun.log",
-    "toolknit-desktop/tmp/installed-acceptance/disk-production-release-rerun.log"
+    "toolknit-desktop/tmp/installed-acceptance/disk-production-release-rerun.log",
+    "toolknit-desktop/tmp/installed-acceptance/word-fields-continuation.log",
+    "toolknit-desktop/tmp/installed-acceptance/output/quick-screenshot-alt-q.png",
+    "toolknit-desktop/tmp/installed-acceptance/output/pdf-stamp-states-native.pdf",
+    "toolknit-desktop/tmp/installed-acceptance/pdf-stamp-states-native/report.json",
+    "toolknit-desktop/tmp/installed-acceptance/file-search-native-continuation.log",
+    "toolknit-desktop/tmp/installed-acceptance/ffmpeg-source-continuation.log"
   ]
 }

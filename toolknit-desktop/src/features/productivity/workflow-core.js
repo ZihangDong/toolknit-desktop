@@ -1,12 +1,14 @@
 export const WORKFLOW_PRESETS = Object.freeze([
   { id: 'images-pdf', name: '图片 → PDF → 页码', nameEn: 'Images → PDF → page numbers', input: 'images', number: true, quality: 'balanced', start: 1 },
   { id: 'merge-pdf', name: 'PDF 合并 → 页码', nameEn: 'Merge PDFs → page numbers', input: 'pdf', number: true, quality: 'balanced', start: 1 },
+  { id: 'grayscale-pdf', name: '图片灰度 → 轻量 PDF → 页码', nameEn: 'Grayscale images → smaller PDF → page numbers', input: 'images', grayscale: true, number: true, quality: 'small', start: 1 },
+  { id: 'reverse-pdf', name: 'PDF 合并 → 页面倒序 → 页码', nameEn: 'Merge PDFs → reverse pages → page numbers', input: 'pdf', reverse: true, number: true, quality: 'balanced', start: 1 },
 ]);
 export function normalizeWorkflow(value) {
   if (!['images', 'pdf'].includes(value?.input)) throw new Error('Invalid workflow input');
   const start = Number(value.start ?? 1);
   if (!Number.isSafeInteger(start) || start < 1 || start > 999999) throw new Error('Invalid starting page number');
-  return { input: value.input, number: value.number !== false, quality: ['clear', 'balanced', 'small'].includes(value.quality) ? value.quality : 'balanced', start };
+  return { input: value.input, number: value.number !== false, quality: ['clear', 'balanced', 'small'].includes(value.quality) ? value.quality : 'balanced', start, grayscale: value.input === 'images' && value.grayscale === true, reverse: value.reverse === true };
 }
 export function validateWorkflowFiles(files, options) {
   if (!files?.length || files.length > 100) throw new Error('请选择 1–100 个文件 / Select 1–100 files');
@@ -47,6 +49,11 @@ export async function runPdfWorkflow({ files, options: value, readFile, readImag
   }
   check(); report(68, 'PDF');
   if (!output.getPageCount()) throw new Error('文档没有页面 / Document contains no pages');
+  if (options.reverse) {
+    const pages = output.getPages();
+    for (let i = pages.length - 1; i >= 0; i--) { check(); output.removePage(i); }
+    for (const page of pages.reverse()) { check(); output.addPage(page); }
+  }
   let bytes = await output.save(); check();
   if (options.number) {
     bytes = await addNumbers(bytes, output.getPageCount(), options, percent => report(70 + percent * .27, '页码 / Page numbers'), check);

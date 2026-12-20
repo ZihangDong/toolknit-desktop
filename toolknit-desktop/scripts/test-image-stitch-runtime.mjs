@@ -2,7 +2,7 @@ import { readAppMarkup } from './lib/app-markup.mjs';
 import { readGlobalStyles } from './lib/global-styles.mjs';
 import assert from 'node:assert/strict';
 import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
+import { testTempDir } from './lib/test-workspace.mjs';
 import path from 'node:path';
 import { createCanvas, loadImage } from '@napi-rs/canvas';
 import { isAnimatedGifBuffer, stitchImages } from '../cli/lib/image-stitch-runtime.mjs';
@@ -39,7 +39,7 @@ async function pixelAt(imagePath, x, y) {
   return Array.from(context.getImageData(x, y, 1, 1).data);
 }
 
-const root = await mkdtemp(path.join(tmpdir(), 'toolknit-stitch-runtime-'));
+const root = await mkdtemp(path.join(testTempDir(), 'toolknit-stitch-runtime-'));
 try {
   const first = path.join(root, '红 色.png');
   const second = path.join(root, 'blue.png');

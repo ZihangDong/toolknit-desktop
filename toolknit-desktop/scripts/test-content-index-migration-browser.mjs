@@ -1,0 +1,52 @@
+import assert from 'node:assert/strict';
+import { createRequire } from 'node:module';
+import { mkdir, mkdtemp, writeFile } from 'node:fs/promises';
+import path from 'node:path';
+import { createServer } from 'vite';
+
+const require = createRequire(process.env.TOOLKNIT_TEST_MODULES ? path.join(process.env.TOOLKNIT_TEST_MODULES,'package.json') : import.meta.url);
+const { chromium }=require('playwright');
+await mkdir('tmp/test-runs',{recursive:true});
+const output=process.env.TOOLKNIT_TEST_OUTPUT||await mkdtemp(path.resolve('tmp/test-runs/content-index-migration-browser-'));
+await mkdir(output,{recursive:true});
+const server=await createServer({configFile:false,cacheDir:path.join(output,'vite-cache'),optimizeDeps:{entries:['scripts/fixtures/content-index-migration.html']},server:{host:'127.0.0.1',port:0,hmr:false,watch:{ignored:['**/tmp/**','**/src-tauri/**']}}});
+await server.listen();
+const browser=await chromium.launch({headless:true,...(process.env.TOOLKNIT_TEST_BROWSER?{executablePath:process.env.TOOLKNIT_TEST_BROWSER}:{channel:'msedge'})});
+const page=await browser.newPage({viewport:{width:1100,height:760}}),errors=[];
+page.on('pageerror',error=>errors.push(error.message));page.setDefaultTimeout(30000);
+const status=page.locator('[data-index-status]'),resume=page.locator('[data-wb-action="resume-index-migration"]');
+const report={scenarios:[]};
+try {
+  await page.goto(`${server.resolvedUrls.local[0]}scripts/fixtures/content-index-migration.html`,{waitUntil:'domcontentloaded'});
+  await page.waitForFunction(()=>window.indexMigrationFixture?.calls===2);
+  assert.match(await status.innerText(),/8 \/ 25/);
+  await page.locator('[data-content-query]').fill('合同');await page.locator('[data-wb-action="search"]').click();
+  await page.locator('.wb-result').waitFor();assert.match(await page.locator('.wb-result').innerText(),/未迁移合同/);
+  await page.locator('[data-wb-action="cancel-index"]').click();await page.evaluate(()=>window.indexMigrationFixture.release());
+  await resume.waitFor({state:'visible'});assert.match(await status.innerText(),/已暂停.*16 \/ 25/);
+  assert.equal(await page.evaluate(()=>window.indexMigrationFixture.calls),2);
+  await page.screenshot({path:path.join(output,'migration-paused-zh.png')});
+  report.scenarios.push('bounded progress, searchable while migrating, cancellation commits only the in-flight batch');
+  await page.evaluate(()=>{window.indexMigrationFixture.holdFrom=Infinity;window.indexMigrationFixture.language('en');});
+  assert.match(await resume.innerText(),/Resume search optimization/);
+  await resume.click();await page.waitForFunction(()=>window.indexMigrationFixture.completed===25);
+  await resume.waitFor({state:'hidden'});assert.match(await status.innerText(),/25 documents indexed/);
+  await page.screenshot({path:path.join(output,'migration-complete-en.png')});
+  report.scenarios.push('explicit resume and language switch retain checkpoint');
+  // A response arriving after close must not start new work.
+  await page.evaluate(()=>{const f=window.indexMigrationFixture;f.total=40;f.holdStatus=true;void f.open();});
+  await page.waitForFunction(()=>!!window.indexMigrationFixture.statusRelease);
+  const before=await page.evaluate(()=>window.indexMigrationFixture.calls);
+  await page.evaluate(()=>{const f=window.indexMigrationFixture;f.close();f.holdStatus=false;f.statusRelease();});
+  await page.waitForTimeout(80);assert.equal(await page.evaluate(()=>window.indexMigrationFixture.calls),before);
+  report.scenarios.push('closing while status is pending does not start a migration');
+  await page.evaluate(()=>{const f=window.indexMigrationFixture;f.failNext=true;f.remount();void f.open();});
+  await resume.waitFor({state:'visible'});await page.waitForFunction(()=>document.querySelector('[data-wb-message]').dataset.error==='true');
+  assert.match(await page.locator('[data-wb-message]').innerText(),/Resume to retry/);
+  await resume.click();await page.waitForFunction(()=>window.indexMigrationFixture.completed===40);
+  report.scenarios.push('recreated controller resumes persisted progress; database failure releases busy state and permits retry');
+  await page.setViewportSize({width:768,height:760});await page.screenshot({path:path.join(output,'migration-tablet-en.png')});
+  assert.equal(errors.length,0,errors.join('\n'));report.errors=errors;
+  await writeFile(path.join(output,'report.json'),JSON.stringify(report,null,2)+'\n');
+  console.log(`Content index migration browser passed: ${output}`);
+} finally {await browser.close();await server.close();}

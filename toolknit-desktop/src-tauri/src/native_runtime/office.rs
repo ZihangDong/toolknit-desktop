@@ -7,8 +7,8 @@ pub(super) mod ppt {
     include!("office/ppt.rs");
 }
 pub(super) use ppt::*;
-mod probe;
 mod bundled;
+mod probe;
 pub(super) use bundled::validate as validate_office_kernel;
 pub(super) use probe::*;
 pub(super) mod excel {

@@ -1,6 +1,6 @@
-# V3.4 CLI / MCP 能力清单
+# V3.5 CLI / MCP 能力清单
 
-版本 3.4.0，78 项 MCP 能力；CLI 可通过对应命令或通用 run 入口调用同一能力。本文由 scripts/sync-cli-catalog.mjs 从注册表生成。CLI 与桌面端独立安装和发布。
+版本 3.5.0，78 项 MCP 能力；CLI 可通过对应命令或通用 run 入口调用同一能力。本文由 scripts/sync-cli-catalog.mjs 从注册表生成。CLI 与桌面端独立安装和发布。
 
 需要 Node.js >=22.13.0。本地工具不要求 AI Key；标有 AI 的操作仅在主动调用或明确开启 AI 模式时请求外部服务。
 
@@ -91,7 +91,7 @@
 
 ## 桌面覆盖
 
-92 个桌面工具：61 项支持、6 项按明确范围部分支持、25 项保留桌面。MCP 另有 PDF 检查、模型管理和工程编辑等辅助接口，因此数量与桌面卡片数不同。
+95 个桌面工具：61 项支持、6 项按明确范围部分支持、28 项保留桌面。MCP 另有 PDF 检查、模型管理和工程编辑等辅助接口，因此数量与桌面卡片数不同。
 
 | 桌面工具 ID | 覆盖 | MCP 接口 / 说明 |
 | --- | --- | --- |
@@ -104,6 +104,7 @@
 | `meeting-notes` | 保留桌面 |  Microphone recording, transcript review and minutes currently use the desktop workflow. |
 | `ocr-editor` | 保留桌面 |  Visual OCR boxes, pixel replacement and export require the desktop editor. |
 | `pdf-redact` | 保留桌面 |  PDF page selection, visual redaction and verification require the desktop editor. |
+| `pdf-to-excel` | 保留桌面 |  PDF OCR, table review and spreadsheet export require the desktop workbench; no CLI/MCP entry exists. |
 | `table-scan` | 保留桌面 |  Local OCR and interactive table review require the desktop workbench. |
 | `pdf-object-remove` | 保留桌面 |  Per-object review and mandatory before/after preview have no CLI/MCP entry. |
 | `pdf-to-ppt` | 保留桌面 |  The new page-selection and image-slide workflow currently has no CLI/MCP entry. |
@@ -114,6 +115,7 @@
 | `xml-tools` | 保留桌面 |  XML formatting and error feedback currently use the developer toolbox UI. |
 | `file-search` | 保留桌面 |  Personal persistent filename index, optional NTFS acceleration, floating windows and Explorer selection use explicit desktop scope controls. |
 | `quick-screenshot` | 保留桌面 |  Interactive selection, annotations and pinned windows require a visible desktop session. |
+| `screen-recording` | 保留桌面 |  Selecting and recording a display or app window requires an interactive Windows desktop session. |
 | `clipboard-history` | 保留桌面 |  Background monitoring and encrypted personal history stay behind the desktop user controls. |
 | `excel-to-pdf` | 部分支持 | `toolknit_excel_to_pdf` XLSX only; uses LibreOffice and workbook print layout. Legacy XLS, desktop parameter UI and external workbook connections are excluded. |
 | `pdf-rotate` | 支持 | `toolknit_pdf_rotate` |
@@ -160,6 +162,7 @@
 | `image-crop` | 支持 | `toolknit_image_crop` |
 | `image-stitch` | 支持 | `toolknit_image_stitch` |
 | `icon-gen` | 支持 | `toolknit_image_icons` |
+| `logo-design` | 保留桌面 |  Logo editing, live preview and SVG/PNG export are available in the desktop designer. |
 | `taskbar-appearance` | 保留桌面 |  Windows system settings and taskbar appearance controls require the interactive desktop app. |
 | `hardware-overview` | 支持 | `toolknit_hardware_overview` |
 | `hardware-cpu-memory` | 支持 | `toolknit_hardware_cpu_memory`, `toolknit_hardware_cpu_memory_live_stats` |

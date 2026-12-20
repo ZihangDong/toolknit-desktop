@@ -32,7 +32,7 @@ mockIPC(async (command, args) => {
     if (window.failNext) { window.failNext = false; throw 'transcription:engine-failed'; }
     return { raw_srt_path: 'C:/synthetic/theme-sample.srt', raw_txt_path: 'C:/synthetic/theme-sample.txt' };
   }
-  if (command === 'read_file_bytes_limited') return [...new TextEncoder().encode(args.path.endsWith('.srt') ? ${JSON.stringify(transcript)} : ${JSON.stringify('A readable subtitle line.\nSecond line with numbers 12345.')})];
+  if (command === 'read_file_binary_limited') return new TextEncoder().encode(args.path.endsWith('.srt') ? ${JSON.stringify(transcript)} : ${JSON.stringify('A readable subtitle line.\nSecond line with numbers 12345.')});
   return null;
 }, { shouldMockEvents: true });
 const { initTranscriptionTool } = await import('/src/features/transcription/tool.js');

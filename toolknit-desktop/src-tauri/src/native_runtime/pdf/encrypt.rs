@@ -126,7 +126,7 @@ pub(crate) fn create_pdf_encrypt_temp_path(
 
     let timestamp = SystemTime::now()
         .duration_since(UNIX_EPOCH)
-        .map_err(|_| "pdf-encrypt:encryption-failed".to_string())?
+        .map_err(|_| "pdf-encrypt:output-path".to_string())?
         .as_nanos();
     for _ in 0..100 {
         let id = PDF_DECRYPT_TEMP_ID.fetch_add(1, Ordering::Relaxed);
@@ -140,7 +140,7 @@ pub(crate) fn create_pdf_encrypt_temp_path(
             return Ok(candidate);
         }
     }
-    Err("pdf-encrypt:encryption-failed".to_string())
+    Err("pdf-encrypt:output-path".to_string())
 }
 
 pub(crate) fn publish_pdf_encrypt_output(
@@ -152,7 +152,7 @@ pub(crate) fn publish_pdf_encrypt_output(
     let stem = source
         .file_stem()
         .and_then(|value| value.to_str())
-        .ok_or("pdf-encrypt:encryption-failed")?;
+        .ok_or("pdf-encrypt:output-path")?;
 
     for counter in 0..10_000_u32 {
         let candidate_name = if counter == 0 {
@@ -164,31 +164,22 @@ pub(crate) fn publish_pdf_encrypt_output(
         match std::fs::hard_link(temporary_path, &candidate) {
             Ok(()) => {
                 std::fs::remove_file(temporary_path)
-                    .map_err(|_| "pdf-encrypt:encryption-failed".to_string())?;
+                    .map_err(|error| { log_pdf_io("TK-PDF-002", "encrypt-output-cleanup", &error); "pdf-encrypt:output-path".to_string() })?;
                 return Ok(candidate.to_string_lossy().into_owned());
             }
             Err(_) if candidate.exists() => continue,
-            Err(_) => return Err("pdf-encrypt:encryption-failed".to_string()),
+            Err(error) => { log_pdf_io("TK-PDF-002", "encrypt-output-publish", &error); return Err("pdf-encrypt:output-path".to_string()); }
         }
     }
-    Err("pdf-encrypt:encryption-failed".to_string())
+    Err("pdf-encrypt:output-path".to_string())
 }
 
 pub(crate) fn map_qpdf_encrypt_error(output: &std::process::Output) -> String {
-    let details = String::from_utf8_lossy(&output.stderr).to_ascii_lowercase();
-    if details.contains("invalid password")
-        || details.contains("password supplied is incorrect")
-        || details.contains("encrypted file")
-    {
-        "pdf-encrypt:password-protected".to_string()
-    } else if details.contains("not a pdf")
-        || details.contains("damaged pdf")
-        || details.contains("can't find pdf header")
-    {
-        "pdf-encrypt:invalid-pdf".to_string()
-    } else {
-        "pdf-encrypt:encryption-failed".to_string()
-    }
+    match qpdf_input_problem(output) {
+        Some(QpdfInputProblem::Password) => "pdf-encrypt:password-protected",
+        Some(QpdfInputProblem::Damaged) => "pdf-encrypt:invalid-pdf",
+        None => "pdf-encrypt:qpdf-process-failed",
+    }.into()
 }
 
 pub(crate) fn build_pdf_encrypt_qpdf_arguments(
@@ -273,12 +264,11 @@ pub(crate) async fn encrypt_pdf(
     mut password: String,
     permissions: PdfEncryptPermissions,
     output_dir: Option<String>,
+    diagnostic_incident_id: Option<String>,
 ) -> Result<String, String> {
-    let result = encrypt_pdf_inner(
-        &input_path,
-        &password,
-        &permissions,
-        output_dir.as_deref(),
+    let result = with_pdf_incident(
+        diagnostic_incident_id,
+        encrypt_pdf_inner(&input_path, &password, &permissions, output_dir.as_deref()),
     )
     .await;
     clear_pdf_password(&mut password);
@@ -364,7 +354,10 @@ pub(crate) async fn encrypt_pdf_inner(
     validate_pdf_encrypt_argument(output_dir_text, "pdf-encrypt:output-path")?;
     is_path_safe(&output_dir).map_err(|_| "pdf-encrypt:output-path".to_string())?;
     std::fs::create_dir_all(&output_dir)
-        .map_err(|_| "pdf-encrypt:encryption-failed".to_string())?;
+        .map_err(|error| {
+            log_pdf_io("TK-PDF-002", "encrypt-output-create", &error);
+            "pdf-encrypt:output-path".to_string()
+        })?;
     is_path_safe(&output_dir).map_err(|_| "pdf-encrypt:output-path".to_string())?;
     let temporary_path = create_pdf_encrypt_temp_path(&output_dir)?;
 
@@ -396,14 +389,14 @@ pub(crate) async fn encrypt_pdf_inner(
         owner_password.zeroize();
         let mut encryption_output = encrypt_result?;
         if !encryption_output.status.success() {
-            let mapped = map_qpdf_encrypt_error(&encryption_output);
+            let mapped = if qpdf_failed_to_write(&encryption_output, &temporary_path) {
+                "pdf-encrypt:output-path".to_string()
+            } else {
+                map_qpdf_encrypt_error(&encryption_output)
+            };
             encryption_output.stdout.zeroize();
             encryption_output.stderr.zeroize();
-            return Err(if mapped == "pdf-encrypt:encryption-failed" {
-                "pdf-encrypt:engine-failed".to_string()
-            } else {
-                mapped
-            });
+            return Err(mapped);
         }
         encryption_output.stdout.zeroize();
         encryption_output.stderr.zeroize();
@@ -423,7 +416,7 @@ pub(crate) async fn encrypt_pdf_inner(
                 std::ffi::OsString::from("--password-mode=unicode"),
                 std::ffi::OsString::from("--password-file=-"),
                 std::ffi::OsString::from("--check"),
-                temporary_path.as_os_str().to_os_string(),
+                std::ffi::OsString::from(cleanup_display_path(&temporary_path)),
             ],
             Some(&password_input),
             false,
@@ -461,7 +454,7 @@ mod pdf_encrypt_backend_tests {
             .duration_since(std::time::UNIX_EPOCH)
             .expect("clock must be after epoch")
             .as_nanos();
-        let directory = std::env::temp_dir().join(format!(
+        let directory = crate::test_temp_dir().join(format!(
             "toolknit-pdf-encrypt-{}-{}",
             std::process::id(),
             suffix
@@ -532,7 +525,8 @@ mod pdf_encrypt_backend_tests {
 
     #[tokio::test]
     async fn qpdf_encrypts_and_decrypts_unicode_password_without_losing_catalog_data() {
-        let directory = test_directory();
+        // The desktop path guard supplies canonical Windows paths.
+        let directory = test_directory().canonicalize().expect("canonical fixture directory");
         let source = directory.join("source.pdf");
         std::fs::write(&source, structured_pdf_fixture()).expect("write structured PDF fixture");
         let password = format!("中文密码安全测试-😀-{}", "long-password-".repeat(4));
@@ -555,7 +549,7 @@ mod pdf_encrypt_backend_tests {
             &qpdf_path,
             &[
                 std::ffi::OsString::from("--show-encryption"),
-                encrypted_path.as_os_str().to_os_string(),
+                std::ffi::OsString::from(cleanup_display_path(&encrypted_path)),
             ],
             None,
             true,
@@ -591,8 +585,8 @@ mod pdf_encrypt_backend_tests {
             &[
                 std::ffi::OsString::from("--qdf"),
                 std::ffi::OsString::from("--object-streams=disable"),
-                decrypted_path.as_os_str().to_os_string(),
-                qdf_path.as_os_str().to_os_string(),
+                std::ffi::OsString::from(cleanup_display_path(&decrypted_path)),
+                std::ffi::OsString::from(cleanup_display_path(&qdf_path)),
             ],
             None,
             false,

@@ -26,7 +26,7 @@ mockIPC(async (cmd, args) => {
   if (cmd === 'get_output_root') return 'C:/synthetic-output';
   if (cmd === 'list_matting_models') return [{id:'modnet', installed:true, current:true, display_name:'MODNet', bytes:25888640}];
   if (cmd === 'plugin:dialog|open') return 'C:/synthetic-image.png';
-  if (cmd === 'read_file_bytes') return png;
+  if (cmd === 'read_file_binary_limited') return Uint8Array.from(png);
   if (cmd === 'segment_image') {
     await new Promise(resolve => { window.finishSegment = resolve; });
     if (window.outcome === 'failure') throw 'matting:backends-failed:gpu=[synthetic];cpu=[synthetic]';

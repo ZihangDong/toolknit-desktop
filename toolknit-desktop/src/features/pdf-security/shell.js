@@ -1,3 +1,4 @@
+import { reportFeatureFailure } from '../../platform/feature-diagnostics.js';
 import { createLifecycleScope } from '../../app/tool-lifecycle.js';
 import { createModalSession } from '../../app/modal-runtime.js';
 import { onLangChange, t } from '../../i18n.js';
@@ -324,7 +325,7 @@ export function createPdfSecurityShell({
         name: path.split(/[\\/]/).pop() || path, path, size: 0
       })), owner);
     } catch (error) {
-      if (isOpenSession(owner)) console.error(`[PDF ${isEncrypt ? 'Encrypt' : 'Decrypt'}] file selection failed:`, error);
+      if (isOpenSession(owner)) reportFeatureFailure(isEncrypt ? 'pdf-encrypt' : 'pdf-decrypt', 'file-open', error);
     }
   }
 
@@ -352,7 +353,7 @@ export function createPdfSecurityShell({
       }
       owner.use(unlisten);
     } catch (error) {
-      if (isOpenSession(owner)) console.error(`[PDF ${isEncrypt ? 'Encrypt' : 'Decrypt'}] native drag-drop setup failed:`, error);
+      if (isOpenSession(owner)) reportFeatureFailure(isEncrypt ? 'pdf-encrypt' : 'pdf-decrypt', 'drag-register', error);
     }
   }
 
@@ -362,7 +363,7 @@ export function createPdfSecurityShell({
       const { invoke } = await tauriCorePromise;
       await invoke('open_path', { path: savedPath });
     } catch (error) {
-      console.error(`[PDF ${isEncrypt ? 'Encrypt' : 'Decrypt'}] open folder failed:`, error);
+      reportFeatureFailure(isEncrypt ? 'pdf-encrypt' : 'pdf-decrypt', 'output-open', error);
     }
   }
 

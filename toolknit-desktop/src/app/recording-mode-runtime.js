@@ -1,9 +1,11 @@
+import { getLocalStorage } from '../platform/safe-storage.js';
 import { createLifecycleScope } from './tool-lifecycle.js';
+import { reportFeatureFailure } from '../platform/feature-diagnostics.js';
 import { createRecordingModeAdapter } from '../platform/recording-mode-runtime.js';
 import { createRecordingModeState, recordingFailureCode, RECORDING_PROMPT_KEY } from './recording-mode-state.js';
 import '../styles/pages/recording-mode.css';
 
-export function createRecordingModeRuntime({ root = document, storage = localStorage, isTauri = false, adapter = createRecordingModeAdapter({ isTauri }), translate: t = key => key, onLanguageChange, onOpenHelp = () => {}, notify = () => {} } = {}) {
+export function createRecordingModeRuntime({ root = document, storage = getLocalStorage(), isTauri = false, adapter = createRecordingModeAdapter({ isTauri }), translate: t = key => key, onLanguageChange, onOpenHelp = () => {}, notify = () => {} } = {}) {
   const scope = createLifecycleScope();
   const byId = id => root.getElementById(id);
   const prompt = byId('recordingModePrompt'), menu = byId('recordingModeDismissMenu'), dismiss = byId('recordingModeDismiss');
@@ -13,7 +15,7 @@ export function createRecordingModeRuntime({ root = document, storage = localSto
   let failureCode = '';
   const diagnose = (error, stage = 'read') => {
     const code = recordingFailureCode(error);
-    console.warn('[Recording Mode]', { stage, code });
+    reportFeatureFailure('recording-mode', stage, { code });
     return t('recordingMode.failureDetail', { step: t(`recordingMode.steps.${stage}`), code });
   };
   try { permanent = storage.getItem(RECORDING_PROMPT_KEY) === 'true'; } catch { /* A disabled store must not crash startup. */ }

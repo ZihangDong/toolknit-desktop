@@ -1,3 +1,5 @@
+import { readLimitedBinaryFile } from '../../platform/binary-input.js';
+import { PDF_EDITOR_LIMITS } from '../../core/limits/pdf.js';
 import { PdfEditorCancelledError } from './errors.js';
 
 function asUint8Array(value) {
@@ -157,7 +159,7 @@ export function createPdfEditorOperationRuntime({
   async function readBytes(file) {
     if (isTauri && file.path) {
       const invoke = await getInvoke();
-      return asUint8Array(await invoke('read_file_bytes', { path: file.path }));
+      return asUint8Array(await readLimitedBinaryFile(invoke, { path: file.path, maxBytes: PDF_EDITOR_LIMITS.maxInputBytes }));
     }
     return new Uint8Array(await file.arrayBuffer());
   }

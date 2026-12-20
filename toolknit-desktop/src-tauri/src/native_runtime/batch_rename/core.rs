@@ -15,13 +15,17 @@ pub(super) fn key(path: &Path) -> String {
 }
 
 pub(super) fn valid_name(name: &str) -> bool {
+    valid_original_name(name) && name.encode_utf16().count() <= 240
+}
+
+pub(super) fn valid_original_name(name: &str) -> bool {
     let stem = name.split('.').next().unwrap_or("").to_uppercase();
     let reserved = ["CON", "PRN", "AUX", "NUL", "CLOCK$"].contains(&stem.as_str())
         || (stem.starts_with("COM") || stem.starts_with("LPT"))
             && ["1", "2", "3", "4", "5", "6", "7", "8", "9", "¹", "²", "³"]
                 .contains(&stem.get(3..).unwrap_or(""));
     !name.is_empty()
-        && name.encode_utf16().count() <= 240
+        && name.encode_utf16().count() <= 255
         && !name.ends_with(['.', ' '])
         && !name
             .chars()
@@ -30,6 +34,17 @@ pub(super) fn valid_name(name: &str) -> bool {
 }
 
 pub fn validate(entries: &[RenameEntry]) -> Result<Vec<(PathBuf, PathBuf)>, String> {
+    validate_names(entries, valid_name)
+}
+
+pub(super) fn validate_undo(entries: &[RenameEntry]) -> Result<Vec<(PathBuf, PathBuf)>, String> {
+    validate_names(entries, valid_original_name)
+}
+
+fn validate_names(
+    entries: &[RenameEntry],
+    valid_target: fn(&str) -> bool,
+) -> Result<Vec<(PathBuf, PathBuf)>, String> {
     if entries.is_empty() || entries.len() > 500 {
         return Err("Select 1–500 regular files".into());
     }
@@ -37,7 +52,7 @@ pub fn validate(entries: &[RenameEntry]) -> Result<Vec<(PathBuf, PathBuf)>, Stri
     let mut targets = HashSet::new();
     let mut plan = Vec::new();
     for entry in entries {
-        if !valid_name(&entry.new_name) {
+        if !valid_target(&entry.new_name) {
             return Err(format!("Invalid filename: {}", entry.new_name));
         }
         let path = Path::new(&entry.path);
@@ -49,6 +64,16 @@ pub fn validate(entries: &[RenameEntry]) -> Result<Vec<(PathBuf, PathBuf)>, Stri
             return Err("Only regular files can be renamed".into());
         }
         let source = path.canonicalize().map_err(|e| e.to_string())?;
+        if !source
+            .file_name()
+            .and_then(|name| name.to_str())
+            .is_some_and(valid_original_name)
+        {
+            return Err(format!(
+                "Cannot preserve original filename for undo: {}",
+                entry.path
+            ));
+        }
         let parent = source.parent().ok_or("File has no parent directory")?;
         let target = parent.join(&entry.new_name);
         if !sources.insert(key(&source)) {
@@ -118,7 +143,7 @@ mod tests {
     use super::*;
     use std::time::{SystemTime, UNIX_EPOCH};
     fn fixture() -> PathBuf {
-        let root = std::env::temp_dir().join(format!(
+        let root = crate::test_temp_dir().join(format!(
             "toolknit-rename-test-{}-{}",
             std::process::id(),
             SystemTime::now()

@@ -1,23 +1,34 @@
-param([string]$Compiler = "$env:LOCALAPPDATA\tauri\NSIS\makensis.exe", [string]$GeneratedRoot = '')
+param(
+  [string]$Compiler = "$env:LOCALAPPDATA\tauri\NSIS\makensis.exe",
+  [string]$GeneratedRoot = '',
+  [string]$Payload = ''
+)
 $ErrorActionPreference = 'Stop'
 $desktopRoot = Split-Path $PSScriptRoot -Parent
 if (-not $GeneratedRoot) { $GeneratedRoot = Join-Path $desktopRoot 'src-tauri\target\release\nsis\x64' }
+if (-not $Payload) { $Payload = Join-Path $desktopRoot 'src-tauri\target\release\toolknit-desktop.exe' }
 $generatedRoot = $GeneratedRoot
 $source = Get-Content -Raw -Encoding utf8 -LiteralPath (Join-Path $generatedRoot 'installer.nsi')
-if (-not $source.Contains('Function DetectWebView2')) { throw 'Build the repaired NSIS package before running native verification.' }
+if ($source -match 'INSTALLWEBVIEW2MODE|MINIMUMWEBVIEW2VERSION|MicrosoftEdgeWebView2(?:Setup|RuntimeInstaller)|EdgeUpdate\\Clients|NSISdl::|inetc::') {
+  throw 'Build the NSIS package with WebView2 install mode set to skip before testing.'
+}
 $testId = [guid]::NewGuid().ToString('N')
 $product = "ToolKnit-Installer-QA-$testId"
+$bundleId = "com.toolknit.installer.qa.$testId"
+$dataName = "$product-data"
 $appFileName = "$product.exe"
+$guideSource = Join-Path $desktopRoot 'src-tauri\windows\WebView2-Setup-Guide.txt'
 $manufacturer = 'ToolKnit-Installer-QA'
-$runtimeGuid = '{' + [guid]::NewGuid().ToString().ToUpperInvariant() + '}'
-$taskRoot = Join-Path $desktopRoot "tmp\installer-native-$testId"
+$taskRoot = Join-Path $desktopRoot "tmp\test-runs\installer-native-$testId"
+$dataDirs = @("$taskRoot\roaming\$dataName", "$taskRoot\roaming\$bundleId", "$taskRoot\local\$bundleId")
 $installRoot = Join-Path $taskRoot 'installed app'
 $uninstallKey = "HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\$product"
 $productKey = "HKCU:\Software\$manufacturer\$product"
 $runKey = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Run'
-$runtimeSubkey = "Software\Microsoft\EdgeUpdate\Clients\$runtimeGuid"
 $results = [System.Collections.Generic.List[object]]::new()
-New-Item -Path $taskRoot -ItemType Directory | Out-Null
+New-Item -Path $taskRoot -ItemType Directory -Force | Out-Null
+$env:TEMP = $taskRoot
+$env:TMP = $taskRoot
 foreach ($name in @('utils.nsh', 'FileAssociation.nsh', 'English.nsh', 'SimpChinese.nsh')) {
   Copy-Item -LiteralPath (Join-Path $generatedRoot $name) -Destination (Join-Path $taskRoot $name)
 }
@@ -38,16 +49,6 @@ function Compile([string]$script) {
   & $Compiler /V2 /INPUTCHARSET UTF8 $script *> $log
   Assert ($LASTEXITCODE -eq 0) "NSIS compile failed: $log"
 }
-function RuntimeVersion([string]$version, [Microsoft.Win32.RegistryView]$view = 'Registry32') {
-  $root = [Microsoft.Win32.RegistryKey]::OpenBaseKey('CurrentUser', $view)
-  try {
-    if ($null -eq $version -or $version -eq '') { $root.DeleteSubKeyTree($runtimeSubkey, $false) }
-    else {
-      $key = $root.CreateSubKey($runtimeSubkey)
-      try { $key.SetValue('pv', $version) } finally { $key.Dispose() }
-    }
-  } finally { $root.Dispose() }
-}
 function Run([string]$exe, [string]$arguments) {
   $process = Start-Process -FilePath $exe -ArgumentList $arguments -WindowStyle Hidden -PassThru
   if (-not $process.WaitForExit(60000)) {
@@ -64,70 +65,135 @@ function Uninstall([string]$expectedStartup = '') {
     $code = Run (Join-Path $path 'uninstall.exe') "/S /CurrentUser _?=$path"
     Assert ($code -eq 0) "Uninstall failed: $code"
     Assert (-not (Test-Path -LiteralPath (Join-Path $path $appFileName))) 'App survived uninstall'
+    Assert (-not (Test-Path -LiteralPath (Join-Path $path 'WebView2-Setup-Guide.txt'))) 'Guide survived uninstall'
     Assert (-not (Test-Path -LiteralPath $uninstallKey)) 'Uninstall registry survived'
     $startupProperty = (Get-ItemProperty -LiteralPath $runKey).PSObject.Properties[$product]
     $startup = if ($startupProperty) { $startupProperty.Value } else { '' }
     Assert ("$startup" -eq $expectedStartup) 'Uninstaller violated startup path ownership'
   }
 }
-function Case([string]$name, [string]$mode, [int]$expectedCode, [bool]$expectedApp, [bool]$expectedCalled, [string]$extra = '', [string]$installer = $simulation) {
-  $env:TOOLKNIT_INSTALLER_QA_MODE = $mode
-  Remove-Item -LiteralPath (Join-Path $taskRoot 'bootstrapper-called') -ErrorAction SilentlyContinue
+function RunInteractiveUninstall([bool]$purge, [string]$lockedPath = '') {
+  if (-not ('InstallerQaWindow' -as [type])) {
+    Add-Type @'
+using System;
+using System.Runtime.InteropServices;
+using System.Text;
+
+public static class InstallerQaWindow {
+    private delegate bool EnumChildCallback(IntPtr window, IntPtr parameter);
+    [DllImport("user32.dll")] private static extern bool EnumChildWindows(IntPtr parent, EnumChildCallback callback, IntPtr parameter);
+    [DllImport("user32.dll", CharSet = CharSet.Unicode)] private static extern IntPtr SendMessage(IntPtr window, uint message, IntPtr wParam, StringBuilder text);
+    [DllImport("user32.dll")] public static extern IntPtr GetDlgItem(IntPtr window, int id);
+    [DllImport("user32.dll")] public static extern IntPtr GetLastActivePopup(IntPtr window);
+    [DllImport("user32.dll")] public static extern bool IsWindowEnabled(IntPtr window);
+    [DllImport("user32.dll")] public static extern bool PostMessage(IntPtr window, uint message, IntPtr wParam, IntPtr lParam);
+    [DllImport("user32.dll")] public static extern IntPtr SendMessage(IntPtr window, uint message, IntPtr wParam, IntPtr lParam);
+
+    public static IntPtr FindChild(IntPtr parent, string text) {
+        IntPtr result = IntPtr.Zero;
+        EnumChildWindows(parent, (window, _) => {
+            var caption = new StringBuilder(256);
+            SendMessage(window, 0x000d, (IntPtr)caption.Capacity, caption);
+            if (!caption.ToString().Contains(text)) return true;
+            result = window;
+            return false;
+        }, IntPtr.Zero);
+        return result;
+    }
+}
+'@
+  }
+  $dataLock = if ($lockedPath) { [IO.File]::Open($lockedPath, 'Open', 'Read', 'Read') }
+  $path = Join-Path $installRoot 'uninstall.exe'
+  $process = Start-Process -FilePath $path -ArgumentList "/CurrentUser _?=$installRoot" -PassThru
+  try {
+    $timer = [Diagnostics.Stopwatch]::StartNew()
+    $checkbox = $button = [IntPtr]::Zero
+    $optionText = if ($purge) { -join ([char[]]@(0x6ce8, 0x518c, 0x8868)) } else { 'registry' }
+    while ($checkbox -eq [IntPtr]::Zero -or $button -eq [IntPtr]::Zero) {
+      $process.Refresh()
+      if ($process.HasExited) { throw "Uninstaller exited before confirmation with code $($process.ExitCode)" }
+      Assert ($timer.ElapsedMilliseconds -lt 10000) 'Missing the localized data and registry removal option'
+      if ($process.MainWindowHandle -ne [IntPtr]::Zero) {
+        $checkbox = [InstallerQaWindow]::FindChild($process.MainWindowHandle, $optionText)
+        $button = [InstallerQaWindow]::GetDlgItem($process.MainWindowHandle, 1)
+      }
+      Start-Sleep -Milliseconds 100
+    }
+    $zero = [IntPtr]::Zero
+    Assert ([InstallerQaWindow]::IsWindowEnabled($checkbox)) 'Expected an enabled data removal option'
+    Assert ([InstallerQaWindow]::SendMessage($checkbox, 0xf0, $zero, $zero) -eq $zero) 'Data removal was selected by default'
+    if ($purge) {
+      [InstallerQaWindow]::SendMessage($checkbox, 0xf5, $zero, $zero) | Out-Null
+      Assert ([InstallerQaWindow]::SendMessage($checkbox, 0xf0, $zero, $zero) -eq [IntPtr]1) 'The checkbox did not toggle'
+    }
+    [InstallerQaWindow]::PostMessage($process.MainWindowHandle, 0x111, [IntPtr]1, $button) | Out-Null
+    $timer.Restart()
+    $resultSeen = $false
+    while (-not $process.HasExited) {
+      $process.Refresh()
+      Assert ($timer.ElapsedMilliseconds -lt 25000) "Interactive uninstall did not finish (registration: $(Test-Path -LiteralPath $uninstallKey), result: $resultSeen, window: $($process.MainWindowHandle))"
+      if ($dataLock) {
+        $popup = [InstallerQaWindow]::GetLastActivePopup($process.MainWindowHandle)
+        $retry = [InstallerQaWindow]::GetDlgItem($popup, 4)
+        if ($popup -ne $process.MainWindowHandle -and [InstallerQaWindow]::IsWindowEnabled($retry)) {
+          Assert (Test-Path -LiteralPath $lockedPath) 'The locked file should still exist before retry'
+          Assert (Test-Path -LiteralPath $uninstallKey) 'Data failure removed uninstall registration'
+          Assert (Test-Path -LiteralPath (Join-Path $installRoot $appFileName)) 'Data failure removed the cleanup helper'
+          $dataLock.Dispose()
+          $dataLock = $null
+          [InstallerQaWindow]::PostMessage($popup, 0x111, [IntPtr]4, $retry) | Out-Null
+        }
+      }
+      if ($process.MainWindowHandle -ne [IntPtr]::Zero -and -not (Test-Path -LiteralPath $uninstallKey)) {
+        $button = [InstallerQaWindow]::GetDlgItem($process.MainWindowHandle, 1)
+        if ([InstallerQaWindow]::IsWindowEnabled($button)) {
+          $copyText = if ($purge) { -join ([char[]]@(0x590d, 0x5236, 0x8bca, 0x65ad)) } else { 'Copy diagnostics' }
+          $copy = [InstallerQaWindow]::FindChild($process.MainWindowHandle, $copyText)
+          if ($copy -eq $zero) {
+            [InstallerQaWindow]::PostMessage($process.MainWindowHandle, 0x111, [IntPtr]1, $button) | Out-Null
+            Start-Sleep -Milliseconds 100
+            continue
+          }
+          [InstallerQaWindow]::SendMessage($copy, 0xf5, $zero, $zero) | Out-Null
+          $diagnostics = Get-Clipboard -Raw
+          Assert (($diagnostics -split '\r?\n' | Where-Object {$_ -match ': .+'}).Count -eq 4) 'Expected four uninstall results in copied diagnostics'
+          $resultSeen = $true
+          [InstallerQaWindow]::PostMessage($process.MainWindowHandle, 0x111, [IntPtr]1, $button) | Out-Null
+        }
+      }
+      Start-Sleep -Milliseconds 100
+    }
+    $process.Refresh()
+    Assert (-not $dataLock) 'Expected a retry prompt for the locked app data'
+    Assert $resultSeen 'Expected the native result page'
+    Assert ($process.ExitCode -eq 0) "Interactive uninstall failed with code $($process.ExitCode)"
+    Assert (-not (Test-Path -LiteralPath $uninstallKey)) 'Interactive uninstall left registration'
+  } finally {
+    if ($dataLock) { $dataLock.Dispose() }
+    if (-not $process.HasExited) { $process.Kill(); $process.WaitForExit() }
+    $process.Dispose()
+  }
+}
+function Case([string]$name, [string]$extra = '') {
   Remove-Item -LiteralPath (Join-Path $taskRoot 'app-launch-attempted') -ErrorAction SilentlyContinue
   $code = Run $installer "/S /CurrentUser /NS $extra /D=$installRoot"
-  $appExists = Test-Path -LiteralPath (Join-Path $installRoot $appFileName)
-  $called = Test-Path -LiteralPath (Join-Path $taskRoot 'bootstrapper-called')
-  $results.Add([pscustomobject]@{ case = $name; exitCode = $code; appPresent = $appExists; bootstrapperCalled = $called })
-  Assert ($code -eq $expectedCode) "$name exit code $code, expected $expectedCode"
-  Assert ($appExists -eq $expectedApp) "$name app presence mismatch"
-  Assert ($called -eq $expectedCalled) "$name bootstrapper invocation mismatch"
-  Assert (-not (Test-Path -LiteralPath (Join-Path $taskRoot 'app-launch-attempted'))) "$name unexpectedly launched the app"
-  if ($expectedApp) {
-    $registered = (Get-ItemProperty -LiteralPath $uninstallKey).InstallLocation.Trim('"')
-    Assert ($registered -eq $installRoot) "Explicit /D directory was ignored: $registered"
-    Assert (Test-Path -LiteralPath (Join-Path $installRoot 'resources\qpdf\qpdf.exe')) 'Missing bundled runtime resource'
-    Assert ((FileHash (Join-Path $installRoot $appFileName)) -eq (FileHash (Join-Path $desktopRoot 'src-tauri\target\release\toolknit-desktop.exe'))) 'Installed payload hash mismatch'
+  $installedExe = Join-Path $installRoot $appFileName
+  $guide = Join-Path $installRoot 'WebView2-Setup-Guide.txt'
+  $results.Add([pscustomobject]@{ case = $name; exitCode = $code; appPresent = (Test-Path -LiteralPath $installedExe); guidePresent = (Test-Path -LiteralPath $guide) })
+  $diagnostic = if ($code -ne 0) {
+    Get-Content -LiteralPath (Join-Path $taskRoot 'install-write-failure') -ErrorAction SilentlyContinue | Select-Object -Last 1
   }
+  Assert ($code -eq 0) "$name exit code $code, expected 0. $diagnostic"
+  Assert (-not (Test-Path -LiteralPath (Join-Path $taskRoot 'app-launch-attempted'))) "$name unexpectedly launched the app"
+  $registered = (Get-ItemProperty -LiteralPath $uninstallKey).InstallLocation.Trim('"')
+  Assert ($registered -eq $installRoot) "Explicit /D directory was ignored: $registered"
+  Assert (Test-Path -LiteralPath (Join-Path $installRoot 'resources\qpdf\qpdf.exe')) 'Missing bundled runtime resource'
+  Assert ((FileHash $installedExe) -eq (FileHash $fixturePayload)) 'Installed payload hash mismatch'
+  Assert ((FileHash $guide) -eq (FileHash $guideSource)) 'Installed guide differs from the original'
   Write-Output "PASS $name"
 }
 
-# The stub only touches a random test GUID and reports deterministic installer outcomes.
-$stub = @"
-Unicode true
-RequestExecutionLevel user
-SilentInstall silent
-OutFile "$taskRoot\bootstrapper.exe"
-Section
-  FileOpen `$0 "$taskRoot\bootstrapper-called" w
-  FileClose `$0
-  ReadEnvStr `$0 "TOOLKNIT_INSTALLER_QA_MODE"
-  StrCmp `$0 "success" success
-  StrCmp `$0 "reboot" reboot
-  StrCmp `$0 "reboot-registered" reboot_registered
-  StrCmp `$0 "failure" failure
-  SetErrorLevel 0
-  Quit
-  success:
-    SetRegView 32
-    WriteRegStr HKCU "$runtimeSubkey" "pv" "155.0.4283.45"
-    SetErrorLevel 0
-    Quit
-  reboot:
-    SetErrorLevel 3010
-    Quit
-  reboot_registered:
-    SetRegView 32
-    WriteRegStr HKCU "$runtimeSubkey" "pv" "155.0.4283.45"
-    SetErrorLevel 3010
-    Quit
-  failure:
-    SetErrorLevel 1603
-    Quit
-SectionEnd
-"@
-$stubPath = Join-Path $taskRoot 'bootstrapper.nsi'
-[IO.File]::WriteAllText($stubPath, $stub)
-Compile $stubPath
 # An isolated process holds its installed executable open like a background app.
 # It never creates ToolKnit windows, data, tray icons or shared registry entries.
 $backgroundStub = @"
@@ -135,7 +201,12 @@ Unicode true
 RequestExecutionLevel user
 SilentInstall silent
 OutFile "$taskRoot\background-process.exe"
+!include FileFunc.nsh
 Section
+  `${GetParameters} `$0
+  StrCmp `$0 "" +3
+  SetErrorLevel 0
+  Quit
   FileOpen `$0 "$taskRoot\background-ready" w
   FileWrite `$0 "ready"
   FileClose `$0
@@ -148,11 +219,20 @@ $backgroundStubPath = Join-Path $taskRoot 'background-process.nsi'
 Compile $backgroundStubPath
 $source = Set-Define $source 'PRODUCTNAME' $product
 $source = Set-Define $source 'MANUFACTURER' $manufacturer
-$source = Set-Define $source 'BUNDLEID' "com.toolknit.installer.qa.$testId"
+$source = Set-Define $source 'BUNDLEID' $bundleId
+$source = Set-Define $source 'TOOLKNIT_DATA_DIR_NAME' $dataName
+$uninstallHelper = Get-Content -Raw -Encoding utf8 -LiteralPath (Join-Path $desktopRoot 'src-tauri\windows\uninstall.nsh')
+$uninstallHelper = $uninstallHelper.Replace('StrCpy $UninstallAppData $APPDATA', ('StrCpy $UninstallAppData "' + $taskRoot + '\roaming"'))
+$uninstallHelper = $uninstallHelper.Replace('StrCpy $UninstallLocalAppData $LOCALAPPDATA', ('StrCpy $UninstallLocalAppData "' + $taskRoot + '\local"'))
+$uninstallHelperPath = Join-Path $taskRoot 'uninstall-qa.nsh'
+[IO.File]::WriteAllText($uninstallHelperPath, $uninstallHelper, [Text.UTF8Encoding]::new($false))
+$helperInclude = '!include "${TOOLKNIT_WINDOWS_DIR}\uninstall.nsh"'
+Assert ($source.Contains($helperInclude)) 'Generated template is missing the uninstall helper include'
+$source = $source.Replace($helperInclude, ('!include "' + $uninstallHelperPath + '"'))
 $source = Set-Define $source 'TOOLKNIT_AUTOSTART_VALUE_NAME' $product
 # Process probes must never see or terminate the user's real ToolKnit process.
 $fixturePayload = Join-Path $taskRoot $appFileName
-Copy-Item -LiteralPath (Join-Path $desktopRoot 'src-tauri\target\release\toolknit-desktop.exe') -Destination $fixturePayload
+Copy-Item -LiteralPath $Payload -Destination $fixturePayload
 $source = Set-Define $source 'MAINBINARYNAME' $product
 $source = Set-Define $source 'MAINBINARYSRCPATH' $fixturePayload
 # Keep the multi-user initialization path; only the test manifest omits elevation.
@@ -174,26 +254,140 @@ Section EarlyChecks
   ${EndIf}
 '@
 $source = $source.Replace('Section EarlyChecks', $upgradeProbe)
-function Installer([string]$name, [bool]$simulate, [bool]$badExecutable = $false) {
+$writeFailureProbe = @'
+Function RetryInstallWrite
+  FileOpen $0 "__QA_ROOT__\install-write-failure" a
+  FileWrite $0 "$ToolKnitFileToCheck (Windows code $ToolKnitFileError)$\r$\n"
+  FileClose $0
+'@
+$source = $source.Replace('Function RetryInstallWrite', $writeFailureProbe.Replace('__QA_ROOT__', $taskRoot))
+# Pause after the file checks so the harness can simulate a late lock.
+$lateLockProbe = @'
+  ReadEnvStr $0 "TOOLKNIT_INSTALLER_QA_LATE_LOCK"
+  ${If} $0 == "1"
+    FileOpen $0 "__QA_ROOT__\preflight-complete" w
+    FileClose $0
+    StrCpy $1 200
+    qa_wait_for_lock:
+      IfFileExists "__QA_ROOT__\continue-install" qa_lock_ready
+      IntOp $1 $1 - 1
+      ${If} $1 = 0
+        SetErrorLevel 70
+        Abort
+      ${EndIf}
+      Sleep 100
+      Goto qa_wait_for_lock
+    qa_lock_ready:
+  ${EndIf}
+'@
+$firstExtraction = '  !insertmacro ExtractInstallFile "${TOOLKNIT_WINDOWS_DIR}\WebView2-Setup-Guide.txt"'
+Assert ($source.Contains($firstExtraction)) 'Cannot instrument the installer after its file checks'
+$source = $source.Replace($firstExtraction, $lateLockProbe.Replace('__QA_ROOT__', $taskRoot) + [Environment]::NewLine + $firstExtraction)
+function Installer([string]$name) {
   $text = Set-Define $source 'OUTFILE' (Join-Path $taskRoot "$name.exe")
-  if ($simulate) {
-    $text = Set-Define $text 'WEBVIEW2APPGUID' $runtimeGuid
-    $text = Set-Define $text 'WEBVIEW2BOOTSTRAPPERPATH' (Join-Path $taskRoot $(if ($badExecutable) { 'invalid.exe' } else { 'bootstrapper.exe' }))
-  }
   $script = Join-Path $taskRoot "$name.nsi"
   [IO.File]::WriteAllText($script, $text, [Text.UTF8Encoding]::new($false))
   Compile $script
   return (Join-Path $taskRoot "$name.exe")
 }
-$priorMode = $env:TOOLKNIT_INSTALLER_QA_MODE
 $priorUpgrade = $env:TOOLKNIT_INSTALLER_QA_UPGRADE
 try {
-  $real = Installer 'real-runtime' $false
-  $simulation = Installer 'simulated-runtime' $true
-  [IO.File]::WriteAllText((Join-Path $taskRoot 'invalid.exe'), 'Invalid executable for launch-failure verification')
-  $bad = Installer 'invalid-bootstrapper' $true $true
-  Case 'existing-real-runtime' '' 0 $true $false '' $real
+  $installer = Installer 'offline-install'
+  $blockedInstallRoot = Join-Path $taskRoot 'blocked app'
+  $blockedResources = Join-Path $blockedInstallRoot 'resources'
+  New-Item -ItemType Directory -Path $blockedResources | Out-Null
+  $conflictingFile = Join-Path $blockedResources 'qpdf'
+  [IO.File]::WriteAllText($conflictingFile, 'file at the expected qpdf directory')
+  $code = Run $installer "/S /CurrentUser /NS /R /D=$blockedInstallRoot"
+  Assert ($code -eq 1603) "Conflicting installation path returned $code, expected 1603"
+  Assert (-not (Test-Path -LiteralPath (Join-Path $blockedInstallRoot $appFileName))) 'Directory failure installed the app'
+  Assert (-not (Test-Path -LiteralPath $uninstallKey)) 'Directory failure registered an incomplete installation'
+  Assert (-not (Test-Path -LiteralPath (Join-Path $taskRoot 'app-launch-attempted'))) 'Directory failure triggered app launch'
+  Assert ([IO.File]::ReadAllText($conflictingFile) -eq 'file at the expected qpdf directory') 'Directory failure altered the conflicting file'
+  $results.Add([pscustomobject]@{case='conflicting-resource-path-blocks-install';exitCode=$code})
+  Write-Output 'PASS conflicting-resource-path-blocks-install'
+
+  Case 'plain-install-with-guide'
   $installedApp = Join-Path $installRoot $appFileName
+  $updateLock = [System.Threading.Mutex]::new($false, "Global\$bundleId.update-uninstall")
+  try {
+    $code = Run (Join-Path $installRoot 'uninstall.exe') "/S /CurrentUser _?=$installRoot"
+    Assert ($code -eq 1618) "Uninstall during background update returned $code, expected 1618"
+    Assert (Test-Path -LiteralPath $installedApp) 'Blocked uninstall removed the application'
+    Assert (Test-Path -LiteralPath $uninstallKey) 'Blocked uninstall removed registration'
+    $results.Add([pscustomobject]@{case='background-update-lock-blocks-uninstall';exitCode=$code})
+    Write-Output 'PASS background-update-lock-blocks-uninstall'
+  } finally { $updateLock.Dispose() }
+  $qpdfDll = Join-Path $installRoot 'resources\qpdf\msvcp140_codecvt_ids.dll'
+  $qpdfDllHash = FileHash $qpdfDll
+  # Give the installed EXE and DLL distinct contents so a partial update is observable.
+  [IO.File]::AppendAllText($installedApp, 'old executable')
+  [IO.File]::AppendAllText($qpdfDll, 'old DLL')
+  $oldAppHash = FileHash $installedApp
+  $oldDllHash = FileHash $qpdfDll
+  $lockedDll = [IO.File]::Open($qpdfDll, 'Open', 'Read', 'Read')
+  try {
+    $code = Run $installer "/S /CurrentUser /NS /UPDATE /D=$installRoot"
+    Assert ($code -eq 1603) "Locked DLL update returned $code, expected 1603"
+    Assert ((FileHash $installedApp) -eq $oldAppHash) 'Update replaced the app before checking the locked DLL'
+    Assert ((FileHash $qpdfDll) -eq $oldDllHash) 'Update changed the locked DLL'
+    Assert (Test-Path -LiteralPath $uninstallKey) 'Blocked update removed uninstall registration'
+    $results.Add([pscustomobject]@{case='locked-dll-blocks-update-before-overwrite';exitCode=$code})
+    Write-Output 'PASS locked-dll-blocks-update-before-overwrite'
+  } finally { $lockedDll.Dispose() }
+  Case 'update-after-dll-release' '/UPDATE'
+  Assert ((FileHash $qpdfDll) -eq $qpdfDllHash) 'Update after release did not restore the packaged DLL'
+
+  [IO.File]::AppendAllText($installedApp, 'old executable')
+  [IO.File]::AppendAllText($qpdfDll, 'old DLL')
+  $oldAppHash = FileHash $installedApp
+  $oldDllHash = FileHash $qpdfDll
+  $dllItem = Get-Item -LiteralPath $qpdfDll
+  $updateArguments = "/S /CurrentUser /NS /UPDATE /D=$installRoot"
+  try {
+    $dllItem.IsReadOnly = $true
+    $code = Run $installer $updateArguments
+    Assert ($code -eq 1603) "Read-only DLL update returned $code, expected 1603"
+    Assert ((FileHash $installedApp) -eq $oldAppHash) 'Update changed the app before detecting a read-only DLL'
+    Assert ((FileHash $qpdfDll) -eq $oldDllHash) 'Update changed the read-only DLL'
+    $results.Add([pscustomobject]@{case='read-only-dll-blocks-update-before-overwrite';exitCode=$code})
+    Write-Output 'PASS read-only-dll-blocks-update-before-overwrite'
+  } finally { $dllItem.IsReadOnly = $false }
+
+  $priorLateLock = $env:TOOLKNIT_INSTALLER_QA_LATE_LOCK
+  $env:TOOLKNIT_INSTALLER_QA_LATE_LOCK = '1'
+  try { $updating = Start-Process -FilePath $installer -ArgumentList $updateArguments -WindowStyle Hidden -PassThru }
+  finally { $env:TOOLKNIT_INSTALLER_QA_LATE_LOCK = $priorLateLock }
+  try {
+    $readyTimer = [Diagnostics.Stopwatch]::StartNew()
+    while (-not (Test-Path -LiteralPath (Join-Path $taskRoot 'preflight-complete'))) {
+      Assert (-not $updating.HasExited) 'Update exited before late-lock test could proceed'
+      Assert ($readyTimer.ElapsedMilliseconds -lt 10000) 'Update never reached the write phase'
+      Start-Sleep -Milliseconds 50
+    }
+    $concurrentExit = Run $installer $updateArguments
+    Assert ($concurrentExit -eq 1618) "Concurrent update returned $concurrentExit, expected 1618"
+    $results.Add([pscustomobject]@{case='concurrent-update-is-rejected';exitCode=$concurrentExit})
+    Write-Output 'PASS concurrent-update-is-rejected'
+
+    $lockedDll = [IO.File]::Open($qpdfDll, 'Open', 'Read', 'Read')
+    try {
+      New-Item -ItemType File -Path (Join-Path $taskRoot 'continue-install') | Out-Null
+      Assert ($updating.WaitForExit(30000)) 'Update timed out after the late lock'
+      Assert ($updating.ExitCode -eq 1603) "Late DLL lock returned $($updating.ExitCode), expected 1603"
+      Assert ((FileHash $installedApp) -eq $oldAppHash) 'Update replaced the app despite a late DLL failure'
+      Assert ((FileHash $qpdfDll) -eq $oldDllHash) 'Update changed the late-locked DLL'
+      Assert (Test-Path -LiteralPath $uninstallKey) 'Failed update removed its uninstall registration'
+      $results.Add([pscustomobject]@{case='late-dll-lock-keeps-old-executable';exitCode=$updating.ExitCode})
+      Write-Output 'PASS late-dll-lock-keeps-old-executable'
+    } finally { $lockedDll.Dispose() }
+  } finally {
+    if (-not $updating.HasExited) { $updating.Kill(); $updating.WaitForExit(5000) | Out-Null }
+    $updating.Dispose()
+  }
+  Case 'update-after-late-dll-release' '/UPDATE'
+  Assert ((FileHash $qpdfDll) -eq $qpdfDllHash) 'Retry after the late lock did not restore the packaged DLL'
+
   Copy-Item -LiteralPath (Join-Path $taskRoot 'background-process.exe') -Destination $installedApp -Force
   $backgroundProcess = Start-Process -FilePath $installedApp -WindowStyle Hidden -PassThru
   try {
@@ -206,10 +400,11 @@ try {
     Assert (-not $backgroundProcess.HasExited) 'Background fixture must be running before upgrade'
     Set-ItemProperty -LiteralPath $uninstallKey -Name DisplayVersion -Value '3.1.0'
     $env:TOOLKNIT_INSTALLER_QA_UPGRADE = '1'
-    Case 'previous-version-running-in-background' '' 0 $true $false '/P' $real
-    Assert ($backgroundProcess.WaitForExit(5000)) 'Upgrade left the old background process running'
-    Assert ($backgroundProcess.ExitCode -ne 99) 'Background fixture expired instead of being stopped by the installer'
-    $results[$results.Count - 1] | Add-Member -NotePropertyName backgroundProcessStopped -NotePropertyValue $true
+    $code = Run $installer "/S /CurrentUser /NS /P /D=$installRoot"
+    Assert ($code -ne 0) 'Upgrade proceeded while the legacy background process was running'
+    Assert (-not $backgroundProcess.HasExited) 'Upgrade forcibly closed the legacy background process'
+    Assert (Test-Path -LiteralPath $uninstallKey) 'Blocked upgrade removed the uninstall registration'
+    $results.Add([pscustomobject]@{case='upgrade-preserves-running-legacy-process';exitCode=$code})
   } finally {
     $env:TOOLKNIT_INSTALLER_QA_UPGRADE = $priorUpgrade
     if (-not $backgroundProcess.HasExited) {
@@ -229,62 +424,79 @@ try {
     $results.Add([pscustomobject]@{case='locked-uninstall-preserves-registration';exitCode=$lockedExit;appPresent=$true})
     Write-Output 'PASS locked-uninstall-preserves-registration'
   } finally { $lockedApp.Dispose() }
+  $resource = Join-Path $installRoot 'resources\qpdf\qpdf.exe'
+  $lockedResource = [IO.File]::Open($resource, 'Open', 'Read', 'Read')
+  try {
+    $lockedExit = Run (Join-Path $installRoot 'uninstall.exe') "/S /CurrentUser _?=$installRoot"
+    Assert ($lockedExit -ne 0) 'Locked resource must fail uninstall'
+    Assert (Test-Path -LiteralPath $uninstallKey) 'Locked resource removed uninstall registration'
+    Assert (Test-Path -LiteralPath $installedApp) 'Locked resource removed the application'
+    Assert (Test-Path -LiteralPath (Join-Path $installRoot 'install_lang.txt')) 'Locked resource executed destructive hooks'
+    $results.Add([pscustomobject]@{case='locked-resource-preserves-installation';exitCode=$lockedExit})
+    Write-Output 'PASS locked-resource-preserves-installation'
+  } finally { $lockedResource.Dispose() }
   $ownedCommand = '"' + $installRoot + '\' + $appFileName + '" --autostart'
   New-ItemProperty -LiteralPath $runKey -Name $product -Value $ownedCommand -Force | Out-Null
   Set-ItemProperty -LiteralPath $uninstallKey -Name DisplayVersion -Value '3.1.0'
   Remove-Item -LiteralPath $productKey -Recurse
   $env:TOOLKNIT_INSTALLER_QA_UPGRADE = '1'
-  Case 'previous-version-missing-vendor-record' '' 0 $true $false '/P' $real
+  Case 'previous-version-missing-vendor-record' '/P'
   Set-ItemProperty -LiteralPath $uninstallKey -Name DisplayVersion -Value '3.1.0'
   Remove-ItemProperty -LiteralPath $uninstallKey -Name UninstallString
-  Case 'previous-version-install-location-fallback' '' 0 $true $false '/P' $real
+  Case 'previous-version-install-location-fallback' '/P'
   Set-ItemProperty -LiteralPath $uninstallKey -Name DisplayVersion -Value '3.1.0'
   $previousRoot = $installRoot
   $installRoot = Join-Path $taskRoot 'relocated app'
-  Case 'previous-version-new-destination' '' 0 $true $false '/P' $real
+  Case 'previous-version-new-destination' '/P'
   Assert (-not (Test-Path -LiteralPath (Join-Path $previousRoot $appFileName))) 'Old executable remains after relocation'
   $ownedCommand = '"' + $installRoot + '\' + $appFileName + '" --autostart'
   $env:TOOLKNIT_INSTALLER_QA_UPGRADE = $priorUpgrade
   Assert ((Get-ItemProperty -LiteralPath $runKey).PSObject.Properties[$product].Value -eq $ownedCommand) 'Upgrade removed the owned startup preference'
   Uninstall
 
-  Case 'missing-runtime-install-success' 'success' 0 $true $true
-  RuntimeVersion ''
-  Case 'missing-runtime-update-repair' 'success' 0 $true $true '/UPDATE'
+  Case 'reinstall-with-guide'
   New-ItemProperty -LiteralPath $runKey -Name $product -Value '"C:\Other ToolKnit\toolknit-desktop.exe" --autostart' -Force | Out-Null
   Uninstall '"C:\Other ToolKnit\toolknit-desktop.exe" --autostart'
   Remove-ItemProperty -LiteralPath $runKey -Name $product
 
-  Case 'valid-runtime-skip-bootstrapper' '' 0 $true $false
-  Uninstall
-  foreach ($version in @('0.0.0.0', 'broken', '155..1.1', '1.2.3.x', '0.0.0.00')) {
-    RuntimeVersion $version
-    Case "reject-$version" '' 1603 $false $true
+  foreach ($folder in $dataDirs) {
+    New-Item -Path (Join-Path $folder 'nested') -ItemType Directory | Out-Null
+    Set-Content -LiteralPath (Join-Path $folder 'nested\data.txt') -Value 'fixture'
   }
-  RuntimeVersion ''
-  Case 'zero-exit-without-runtime' '' 1603 $false $true
-  Case 'explicit-bootstrapper-failure' 'failure' 1603 $false $true
-  Case 'bootstrapper-launch-failure' '' 1603 $false $false '' $bad
-  Case 'reboot-required-without-runtime' 'reboot' 3010 $true $true '/R'
-  Uninstall
-  Case 'reboot-required-with-registered-runtime' 'reboot-registered' 3010 $true $true '/R'
-  Uninstall
-  if ([Environment]::Is64BitOperatingSystem) {
-    RuntimeVersion '0.0.0.0'
-    RuntimeVersion '155.0.4283.45' 'Registry64'
-    Case 'valid-runtime-64-view-registration' '' 0 $true $false
-    Uninstall
+  $exportRoot = Join-Path $taskRoot 'exports'
+  New-Item -Path $exportRoot -ItemType Directory | Out-Null
+  $exportFile = Join-Path $exportRoot 'export.txt'
+  Set-Content -LiteralPath $exportFile -Value 'export'
+  $dataLink = Join-Path $dataDirs[0] 'nested\exports'
+  New-Item -Path $dataLink -ItemType Junction -Target $exportRoot | Out-Null
+
+  Case 'install-for-interactive-keep'
+  Set-ItemProperty -LiteralPath $productKey -Name 'Installer Language' -Value '1033'
+  RunInteractiveUninstall $false
+  foreach ($folder in $dataDirs) {
+    Assert (Test-Path -LiteralPath (Join-Path $folder 'nested\data.txt')) "Default uninstall deleted $folder"
   }
+  Assert (Test-Path -LiteralPath $productKey) 'Default uninstall deleted settings registry'
+  $results.Add([pscustomobject]@{case='interactive-default-keeps-data-and-registry'})
+  Write-Output 'PASS interactive-default-keeps-data-and-registry'
+
+  Case 'install-for-interactive-purge'
+  Set-ItemProperty -LiteralPath $productKey -Name 'Installer Language' -Value '2052'
+  RunInteractiveUninstall $true (Join-Path $dataDirs[0] 'nested\data.txt')
+  foreach ($folder in $dataDirs) {
+    Assert (-not (Test-Path -LiteralPath $folder)) "Selected purge left $folder"
+  }
+  Assert (-not (Test-Path -LiteralPath $productKey)) 'Selected purge left settings registry'
+  Assert ((Get-Content -LiteralPath $exportFile) -eq 'export') 'Purge followed the junction and removed an export'
+  $results.Add([pscustomobject]@{case='interactive-purge-retries-locked-data-removes-registry-preserves-export'})
+  Write-Output 'PASS interactive-purge-retries-locked-data-removes-registry-preserves-export'
 } catch {
   Write-Output "FAIL: $_"
   throw
 } finally {
-  $env:TOOLKNIT_INSTALLER_QA_MODE = $priorMode
   $env:TOOLKNIT_INSTALLER_QA_UPGRADE = $priorUpgrade
   $results | ConvertTo-Json -Depth 4 | Set-Content -LiteralPath (Join-Path $taskRoot 'results.json') -Encoding utf8
   Uninstall
-  RuntimeVersion ''
-  if ([Environment]::Is64BitOperatingSystem) { RuntimeVersion '' 'Registry64' }
   Remove-ItemProperty -LiteralPath $runKey -Name $product -ErrorAction SilentlyContinue
   if (Test-Path -LiteralPath $productKey) { Remove-Item -LiteralPath $productKey -Recurse }
   # A fixed, already validated path; never enumerate user installations for cleanup.

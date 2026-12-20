@@ -4,7 +4,7 @@ import { promisify } from 'node:util';
 import { createHash, randomBytes } from 'node:crypto';
 import { mkdir, mkdtemp, readFile, writeFile, readdir, copyFile, rm } from 'node:fs/promises';
 import path from 'node:path';
-import os from 'node:os';
+import { testTempDir } from './lib/test-workspace.mjs';
 import { Document, Packer, Paragraph } from 'docx';
 import JSZip from 'jszip';
 import { createCanvas } from '@napi-rs/canvas';
@@ -79,7 +79,7 @@ try{await assert.rejects(word_to_pdf({input_path:source,output_path:preserved,ov
 checks.push('page-limit and engine failures preserve an existing overwrite target and return stable secret-free errors');
 const abort=new AbortController();const cancelled=await word_to_pdf({input_paths:[source,short],output_dir:path.join(root,'cancel-output'),encryption:{password,permissions}}, {signal:abort.signal,reportProgress:(_n,message)=>{if(message.startsWith('Saved Word file'))abort.abort();}});
 assert.equal(cancelled.outputs.length,1);assert.equal(cancelled.files[1].status,'cancelled');await inspectEncrypted(cancelled.outputs[0].output_path,{name:'cancel-kept'});checks.push('cancellation after first publication keeps exactly that verified encrypted PDF');
-const nativeRoot=await mkdtemp(path.join(os.tmpdir(),'toolknit-word-encryption-'));
+const nativeRoot=await mkdtemp(path.join(testTempDir(),'toolknit-word-encryption-'));
 try{
  const layer=await createWordWatermark(watermark,{fontBytes:new Uint8Array(await readFile('public/assets/fonts/NotoSansSC-Regular.ttf'))}),requests=path.join(root,'native-requests.json');
  await writeFile(requests,JSON.stringify([{inputs:[source,large,corrupt],permissions,refresh:true,watermark:{pdfBase64:Buffer.from(layer.bytes).toString('base64'),pages:'1,3'}},{inputs:[source,short],permissions,cancelAfterFirst:true}]));
@@ -89,7 +89,7 @@ try{
  for(const [index,name] of ['rust-watermark','rust-cancel-kept'].entries()){const file=path.join(root,`${name}.pdf`);await copyFile(reports[index].result.files[0].outputPath,file);reports[index].result.files[0].outputPath=file;await inspectEncrypted(file,{name,selected:index===0?[1,3]:[]});}
  assert.equal(reports[1].result.cancelled,true);assert.equal(reports[1].result.files[1].status,'cancelled');await writeFile(path.join(root,'native-report.json'),JSON.stringify(reports,null,2));
  checks.push('real Rust/UNO/qpdf preserves encrypted-only publication, watermark/field composition, oversized failures and cancellation; progress/results omit passwords');
-}finally{assert.ok(path.resolve(nativeRoot).startsWith(path.resolve(os.tmpdir())+path.sep)&&path.basename(nativeRoot).startsWith('toolknit-word-encryption-'));await rm(nativeRoot,{recursive:true,force:true});}
+}finally{assert.ok(path.resolve(nativeRoot).startsWith(path.resolve(testTempDir())+path.sep)&&path.basename(nativeRoot).startsWith('toolknit-word-encryption-'));await rm(nativeRoot,{recursive:true,force:true});}
 assert.equal(digest(await readFile(source)),sourceHash);assert.equal(digest(await readFile(zip)),zipHash);checks.push('original DOCX/ZIP hashes unchanged');
 const report={root,checks,outputs,sourceUnchanged:true,zipUnchanged:true};await writeFile(path.join(root,'report.json'),JSON.stringify(report,null,2));await writeFile(path.join(base,'report.json'),JSON.stringify(report,null,2));
 console.log(`Word encryption: ${checks.length} real acceptance groups, ${outputs.length} independently decrypted and inspected PDFs.`);

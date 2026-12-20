@@ -2,6 +2,7 @@ import pdfWorkerUrl from 'pdfjs-dist/legacy/build/pdf.worker.mjs?url';
 import { pdfjsDocumentOptions, destroyPdfDocument } from '../../shared/pdfjs-options.js';
 import { readRasterDimensions } from '../../core/image-dimensions.js';
 import { OCR_EDIT_LIMITS, editError, validateEditInput, validateEditDimensions, createEditHistory } from './core.js';
+import { readLimitedBinaryFile } from '../../platform/binary-input.js';
 
 const rasterTypes = [['png', 'image/png'], ['jpg', 'image/jpeg'], ['webp', 'image/webp'], ['bmp', 'image/bmp']];
 
@@ -21,7 +22,7 @@ export async function loadEditPages(file, { invoke, check = () => {}, operation,
   let pdf, task; const pages = []; let total = 0;
   try {
     const size = file.path ? Number(await invoke('get_file_size', { path: file.path })) : file.size; check(); validateEditInput({ ...file, name:file.name, size });
-    const bytes = file.path ? Uint8Array.from(await invoke('read_file_bytes_limited', { path:file.path, maxBytes:OCR_EDIT_LIMITS.inputBytes })) : new Uint8Array(await file.arrayBuffer());
+    const bytes = file.path ? await readLimitedBinaryFile(invoke, { path:file.path, maxBytes:OCR_EDIT_LIMITS.inputBytes }) : new Uint8Array(await file.arrayBuffer());
     check(); validateEditInput({ name:file.name,size:bytes.length });
     const add = canvas => { const state = { regions:[],rotation:0 }; pages.push({ source:canvas,...state,history:createEditHistory(state) }); total += canvas.width * canvas.height; };
     if (/\.pdf$/i.test(file.name)) {

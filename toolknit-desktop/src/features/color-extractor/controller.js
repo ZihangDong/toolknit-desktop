@@ -1,7 +1,9 @@
+import { readLimitedBinaryFile } from '../../platform/binary-input.js';
+import { reportFeatureFailure } from '../../platform/feature-diagnostics.js';
 import { createLifecycleScope } from '../../app/tool-lifecycle.js';
 import { applyTranslations } from '../../i18n.js';
 import { loadTauriWebview, tauriCorePromise, tauriEventPromise } from '../../platform/tauri-runtime.js';
-import { assertColorExtractorFile, assertColorExtractorImageBytes, assertColorExtractorDimensions, paletteFromRgba } from '../../color-extractor-core.js';
+import { COLOR_EXTRACTOR_LIMITS, assertColorExtractorFile, assertColorExtractorImageBytes, assertColorExtractorDimensions, paletteFromRgba } from '../../color-extractor-core.js';
 
 function fileNameFromPath(value) {
   return String(value || '').split(/[\\/]/).pop() || '';
@@ -75,7 +77,7 @@ export function createColorExtractorController({
   closeNativeScreenPicker = null
 } = {}) {
   if (!overlay) throw new Error('color-extractor:missing-overlay');
-  const scope = createLifecycleScope({ onError: error => console.warn('[Color Extractor] cleanup failed:', error) });
+  const scope = createLifecycleScope({ onError: error => reportFeatureFailure('color-extractor', 'dispose', error) });
   const q = selector => overlay.querySelector(selector);
   const status = q('#colorExtractorStatus');
   const imageModeButton = q('#colorExtractorImageModeBtn');
@@ -228,7 +230,7 @@ export function createColorExtractorController({
     try {
       colors = paletteFromRgba(context.getImageData(0, 0, canvas.width, canvas.height).data, 9);
     } catch (error) {
-      console.warn('[Color Extractor] pixel read failed:', error);
+      reportFeatureFailure('color-extractor', 'pixel-read', error);
       notify(t('home.colorExtractor.extractFailed'));
       return;
     }
@@ -270,8 +272,8 @@ export function createColorExtractorController({
         const { invoke } = await tauriCorePromise;
         const size = Number(await invoke('get_file_size', { path: file.path }));
         assertColorExtractorFile(file, size);
-        const raw = await invoke('read_file_bytes', { path: file.path });
-        const bytes = Array.isArray(raw) ? Uint8Array.from(raw) : new Uint8Array(raw);
+        const raw = await readLimitedBinaryFile(invoke, { path: file.path, maxBytes: COLOR_EXTRACTOR_LIMITS.maxBytes });
+        const bytes = raw;
         assertColorExtractorFile(file, bytes.byteLength);
         assertColorExtractorImageBytes(bytes);
         load(new Blob([bytes], { type: mimeType }));
@@ -373,7 +375,7 @@ export function createColorExtractorController({
         }
       });
       scope.use(() => { nativeDragUnlisten?.(); nativeDragUnlisten = null; });
-    } catch (error) { console.warn('[Color Extractor] native drag binding failed:', error); }
+    } catch (error) { reportFeatureFailure('color-extractor', 'drag-register', error); }
   }
 
   async function bindScreenEvents() {
@@ -384,8 +386,8 @@ export function createColorExtractorController({
     scope.use(await listen('screen-picker-cancelled', () => { statusText(getLang() === 'zh' ? '已取消取色' : 'Sampling cancelled'); if (screenStartButton) screenStartButton.disabled = false; }));
     scope.use(await listen('screen-picker-closed', () => { if (screenStartButton) screenStartButton.disabled = false; }));
   }
-  void bindNativeDrop().catch(error => console.warn('[Color Extractor] native drag binding failed:', error));
-  void bindScreenEvents().catch(error => console.warn('[Color Extractor] screen event binding failed:', error));
+  void bindNativeDrop().catch(error => reportFeatureFailure('color-extractor', 'drag-register', error));
+  void bindScreenEvents().catch(error => reportFeatureFailure('color-extractor', 'screen-events-register', error));
 
   return {
     open() { if (disposed || open) return; open = true; resetState(); setMode('image'); },

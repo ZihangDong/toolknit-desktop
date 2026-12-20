@@ -1,16 +1,3 @@
-pub(crate) fn convert_image_batch_blocking(
-    app_handle: tauri::AppHandle,
-    input_paths: Vec<String>,
-    output_dir: String,
-    target_format: String,
-) -> Result<BatchConvertResult, String> {
-    use tauri::Emitter;
-
-    convert_image_batch_blocking_with_progress(input_paths, output_dir, target_format, |progress| {
-        let _ = app_handle.emit("convert-progress", progress);
-    })
-}
-
 pub(crate) fn image_crop_format(value: &str) -> Result<(image::ImageFormat, &'static str, String), String> {
     match value.trim().to_ascii_lowercase().as_str() {
         "png" => Ok((image::ImageFormat::Png, ".png", "PNG".to_string())),

@@ -62,6 +62,13 @@ pub(crate) fn is_path_safe(path: &std::path::Path) -> Result<(), String> {
         })
     };
     let output_root = configured_output_root();
+    // Unit tests exercise these writers using fixtures inside the checkout.
+    #[cfg(test)]
+    if let Ok(test_root) = crate::test_temp_dir().canonicalize() {
+        if canonical.starts_with(test_root) {
+            return Ok(());
+        }
+    }
     let is_allowed = canonical.starts_with(&docs_c)
         || canonical.starts_with(&dl_c)
         || canonical.starts_with(&appdata_c)
@@ -100,8 +107,21 @@ pub(crate) fn read_file_bytes(path: String) -> Result<Vec<u8>, String> {
 
 #[tauri::command]
 pub(crate) fn read_file_bytes_limited(path: String, max_bytes: u64) -> Result<Vec<u8>, String> {
-    use std::io::Read;
+    read_file_limited(&path, max_bytes)
+}
 
+#[tauri::command]
+pub(crate) async fn read_file_binary_limited(
+    path: String,
+    max_bytes: u64,
+) -> Result<tauri::ipc::Response, String> {
+    tauri::async_runtime::spawn_blocking(move || read_file_limited(&path, max_bytes))
+        .await
+        .map_err(|_| "Cannot finish reading input file".to_string())?
+        .map(tauri::ipc::Response::new)
+}
+
+fn read_file_limited(path: &str, max_bytes: u64) -> Result<Vec<u8>, String> {
     const ABSOLUTE_MAX_FILE_SIZE: u64 = 500 * 1024 * 1024;
     if path.contains('\0') || max_bytes == 0 || max_bytes > ABSOLUTE_MAX_FILE_SIZE {
         return Err("Invalid file read request".to_string());
@@ -119,10 +139,81 @@ pub(crate) fn read_file_bytes_limited(path: String, max_bytes: u64) -> Result<Ve
         ));
     }
 
-    // Read one byte past the limit so a concurrent file replacement cannot bypass the size check.
+    // Inspect the opened handle as well as the path: a replacement between
+    // metadata and open must not bypass the file-type or allocation bounds.
     let file = std::fs::File::open(&path).map_err(|e| format!("Failed to open file: {}", e))?;
-    let mut reader = file.take(max_bytes + 1);
-    let mut bytes = Vec::with_capacity(metadata.len() as usize);
+    let opened = file.metadata().map_err(|e| format!("Failed to read file metadata: {}", e))?;
+    if !opened.is_file() || opened.len() > max_bytes {
+        return Err("Input file changed or exceeds the size limit".to_string());
+    }
+    read_limited_input(file, opened.len(), max_bytes)
+}
+
+#[cfg(test)]
+mod binary_input_tests {
+    use super::*;
+    use std::io::{Cursor, Write};
+    use tauri::ipc::{InvokeResponseBody, IpcResponse};
+
+    fn directory() -> std::path::PathBuf {
+        let nonce = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_nanos();
+        let directory = crate::test_temp_dir().join(format!("binary-input-{}-{nonce}", std::process::id()));
+        std::fs::create_dir_all(&directory).unwrap();
+        directory
+    }
+
+    #[test]
+    fn bounded_input_rejects_invalid_limits_types_and_growth() {
+        let directory = directory();
+        let file = directory.join("broken.pdf");
+        // Transport preserves corrupt bytes; the feature parser still rejects
+        // invalid documents after reading, rather than silently altering them.
+        let corrupt = [0, 255, 17, 128, 10];
+        std::fs::write(&file, corrupt).unwrap();
+        let name = file.to_string_lossy();
+        assert_eq!(read_file_limited(&name, 5).unwrap(), corrupt);
+        assert_eq!(read_file_bytes_limited(name.to_string(), 5).unwrap(), corrupt);
+        assert!(read_file_limited(&name, 4).is_err());
+        assert!(read_file_limited(&name, 0).is_err());
+        assert!(read_file_limited(&name, 500 * 1024 * 1024 + 1).is_err());
+        assert!(read_file_limited("invalid\0path", 5).is_err());
+        assert!(read_file_limited(&directory.to_string_lossy(), 5).is_err());
+        // Deterministic replacement/growth seam: the reader yields more than
+        // the metadata observed before reading; at most limit + 1 is consumed.
+        assert!(read_limited_input(Cursor::new([1, 2, 3, 4, 5, 6]), 2, 5).is_err());
+        let opened = std::fs::File::open(&file).unwrap();
+        std::fs::OpenOptions::new().append(true).open(&file).unwrap().write_all(&[42]).unwrap();
+        assert!(read_limited_input(opened, 5, 5).is_err());
+        std::fs::remove_dir_all(directory).unwrap();
+    }
+
+    #[tokio::test]
+    async fn binary_input_returns_raw_bytes_at_document_size_boundaries() {
+        let directory = directory();
+        let file = directory.join("bounded-input.pdf");
+        for size in [24 * 1024 * 1024, 150 * 1024 * 1024 - 1] {
+            let fixture = std::fs::File::create(&file).unwrap();
+            fixture.set_len(size).unwrap();
+            drop(fixture);
+            let body = read_file_binary_limited(file.to_string_lossy().into_owned(), size).await.unwrap().body().unwrap();
+            match body {
+                InvokeResponseBody::Raw(bytes) => {
+                    assert_eq!(bytes.len() as u64, size);
+                    assert!(bytes.iter().all(|byte| *byte == 0));
+                }
+                _ => panic!("binary input must never serialize a JSON number array"),
+            }
+            assert!(read_file_binary_limited(file.to_string_lossy().into_owned(), size - 1).await.is_err());
+        }
+        std::fs::remove_dir_all(directory).unwrap();
+    }
+}
+
+fn read_limited_input(reader: impl std::io::Read, initial_bytes: u64, max_bytes: u64) -> Result<Vec<u8>, String> {
+    use std::io::Read;
+    // One byte past the limit detects growth even after inspecting the handle.
+    let mut reader = reader.take(max_bytes + 1);
+    let mut bytes = Vec::with_capacity(initial_bytes.min(max_bytes) as usize);
     reader
         .read_to_end(&mut bytes)
         .map_err(|e| format!("Failed to read file: {}", e))?;
@@ -272,6 +363,24 @@ pub(crate) fn write_unique_file_bytes(
     Err("Unable to reserve a unique output file name".to_string())
 }
 
+/// Validate a small session header before cloning a bounded raw IPC body.
+pub(crate) fn binary_session_chunk<T: serde::de::DeserializeOwned>(
+    request: &tauri::ipc::Request<'_>, max_bytes: usize,
+) -> Result<(T, Vec<u8>), String> {
+    use base64::Engine;
+    let bytes = match request.body() {
+        tauri::ipc::InvokeBody::Raw(bytes) if !bytes.is_empty() && bytes.len() <= max_bytes => bytes,
+        _ => return Err("Invalid binary chunk body".into()),
+    };
+    let encoded = request.headers().get("x-toolknit-chunk")
+        .and_then(|v| v.to_str().ok()).filter(|v| v.len() <= 512)
+        .ok_or("Invalid binary chunk metadata")?;
+    let decoded = base64::engine::general_purpose::STANDARD.decode(encoded)
+        .map_err(|_| "Invalid binary chunk metadata")?;
+    let metadata = serde_json::from_slice(&decoded).map_err(|_| "Invalid binary chunk metadata")?;
+    Ok((metadata, bytes.clone()))
+}
+
 #[derive(serde::Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 struct BinaryOutputMetadata {
@@ -344,7 +453,7 @@ mod binary_output_tests {
             .unwrap()
             .as_nanos();
         let directory =
-            std::env::temp_dir().join(format!("toolknit-binary-{}-{}", std::process::id(), nonce));
+            crate::test_temp_dir().join(format!("toolknit-binary-{}-{}", std::process::id(), nonce));
         let directory_string = directory.to_string_lossy().to_string();
         let bytes = vec![0, 1, 128, 255];
         let first =
@@ -534,7 +643,7 @@ mod paired_file_write_tests {
             .duration_since(std::time::UNIX_EPOCH)
             .expect("clock must be after epoch")
             .as_nanos();
-        let directory = std::env::temp_dir().join(format!("toolknit-paired-output-{}", suffix));
+        let directory = crate::test_temp_dir().join(format!("toolknit-paired-output-{}", suffix));
         std::fs::create_dir_all(&directory).expect("create test directory");
         directory
     }
@@ -902,7 +1011,7 @@ pub(crate) fn append_pdf_enhance_chunk(session_id: u64, bytes: Vec<u8>) -> Resul
     write
         .file
         .write_all(&bytes)
-        .map_err(|_| "pdf-enhance:enhancement-failed".to_string())?;
+        .map_err(|_| "pdf-enhance:output-path".to_string())?;
     write.bytes_written = next_size;
     Ok(())
 }
@@ -911,7 +1020,7 @@ pub(crate) async fn validate_pdf_enhance_output(
     path: &std::path::Path,
     expected_pages: u32,
 ) -> Result<(), String> {
-    let qpdf_path = get_qpdf_path().map_err(|_| "pdf-enhance:enhancement-failed".to_string())?;
+    let qpdf_path = get_qpdf_path().map_err(|_| "pdf-enhance:qpdf-unavailable".to_string())?;
     let qpdf_input_path = std::path::PathBuf::from(cleanup_display_path(path));
     let check_output = run_qpdf_with_stdin(
         &qpdf_path,
@@ -926,7 +1035,7 @@ pub(crate) async fn validate_pdf_enhance_output(
     )
     .await?;
     if !check_output.status.success() {
-        return Err("pdf-enhance:enhancement-failed".to_string());
+        return Err("pdf-enhance:output-invalid".to_string());
     }
 
     let page_output = run_qpdf_with_stdin(
@@ -945,7 +1054,7 @@ pub(crate) async fn validate_pdf_enhance_output(
         .parse::<u32>()
         .ok();
     if !page_output.status.success() || page_count != Some(expected_pages) {
-        return Err("pdf-enhance:enhancement-failed".to_string());
+        return Err("pdf-enhance:output-invalid".to_string());
     }
     Ok(())
 }
@@ -1002,7 +1111,18 @@ pub(crate) fn publish_pdf_enhance_output(
 }
 
 #[tauri::command]
-pub(crate) async fn finalize_pdf_enhance_write(session_id: u64) -> Result<String, String> {
+pub(crate) async fn finalize_pdf_enhance_write(
+    session_id: u64,
+    diagnostic_incident_id: Option<String>,
+) -> Result<String, String> {
+    pdf_runtime::with_pdf_incident(
+        diagnostic_incident_id,
+        finalize_pdf_enhance_write_inner(session_id),
+    )
+    .await
+}
+
+async fn finalize_pdf_enhance_write_inner(session_id: u64) -> Result<String, String> {
     let write = pdf_enhance_writes()
         .lock()
         .unwrap_or_else(|poisoned| poisoned.into_inner())
@@ -1019,9 +1139,14 @@ pub(crate) async fn finalize_pdf_enhance_write(session_id: u64) -> Result<String
 
     let sync_result = file.sync_all();
     drop(file);
-    if bytes_written == 0 || bytes_written > MAX_PDF_ENHANCE_OUTPUT_BYTES || sync_result.is_err() {
+    if let Err(error) = sync_result {
+        pdf_runtime::log_pdf_io("TK-PDF-002", "enhance-output-sync", &error);
         let _ = std::fs::remove_file(&temporary_path);
-        return Err("pdf-enhance:enhancement-failed".to_string());
+        return Err("pdf-enhance:output-path".to_string());
+    }
+    if bytes_written == 0 || bytes_written > MAX_PDF_ENHANCE_OUTPUT_BYTES {
+        let _ = std::fs::remove_file(&temporary_path);
+        return Err("pdf-enhance:output-invalid".to_string());
     }
     if let Err(error) = validate_pdf_enhance_output(&temporary_path, expected_pages).await {
         let _ = std::fs::remove_file(&temporary_path);
@@ -1063,7 +1188,7 @@ mod pdf_enhance_write_tests {
             .duration_since(std::time::UNIX_EPOCH)
             .expect("clock must be after epoch")
             .as_nanos();
-        let directory = std::env::temp_dir().join(format!(
+        let directory = crate::test_temp_dir().join(format!(
             "toolknit-pdf-enhance-write-{}-{}",
             std::process::id(),
             suffix
@@ -1146,7 +1271,7 @@ mod pdf_enhance_write_tests {
         .expect("begin invalid PDF enhance write");
         append_pdf_enhance_chunk(session_id, b"%PDF-1.7\ninvalid".to_vec())
             .expect("append invalid PDF bytes");
-        assert!(finalize_pdf_enhance_write(session_id).await.is_err());
+        assert!(finalize_pdf_enhance_write(session_id, None).await.is_err());
         let entries = std::fs::read_dir(&directory)
             .expect("read PDF enhance test directory")
             .collect::<Result<Vec<_>, _>>()

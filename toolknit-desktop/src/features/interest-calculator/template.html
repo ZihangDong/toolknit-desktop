@@ -6,16 +6,16 @@
             <i data-lucide="arrow-left"></i>
             <span data-i18n="settings.back">返回首页</span>
           </button>
-          <span class="pdf-merge-v2-top-tag">INTEREST · TOOL PAGE 3.4</span>
+          <span class="pdf-merge-v2-top-tag">INTEREST · TOOL PAGE 3.5</span>
         </div>
         <div class="home-v2-top-actions pdf-merge-v2-top-actions">
           <button class="home-v2-nav-link" type="button" data-home-link="website">
             <i data-lucide="globe-2"></i>
-            <span>网页版本</span>
+            <span data-i18n="home.webVersion">网页版本</span>
           </button>
           <button class="home-v2-support-top" type="button" data-open-support>
             <i data-lucide="heart"></i>
-            <span>支持作者</span>
+            <span data-i18n="home.supportAuthor">支持作者</span>
           </button>
           <div class="home-v2-window-cluster" aria-label="窗口与设置">
             <button class="home-v2-icon-button" id="interestCalcV2Settings" type="button" data-i18n-title="nav.settings" title="设置" aria-label="设置">
@@ -36,13 +36,13 @@
           <p class="pdf-merge-v2-subtitle" data-i18n="home.interestCalc.subtitle">支持单利、复利、定投三种模式，计算本利和、利息总额、收益明细。</p>
           <div class="pdf-merge-v2-poster-note">
             <span>LOCAL ONLY</span>
-            <strong>所有收益结果仅在本机计算，适合快速做理财预估和对比。</strong>
+            <strong data-i18n="home.interestCalc.localNote">所有收益结果仅在本机计算，适合快速做理财预估和对比。</strong>
           </div>
           <div class="pdf-merge-v2-steps" aria-label="利息计算流程">
-            <div class="pdf-merge-v2-step is-active"><span>01</span><div><strong>选择模式</strong><p>单利、复利、定投三种路径分别计算。</p></div></div>
-            <div class="pdf-merge-v2-step"><span>02</span><div><strong>输入参数</strong><p>填写本金、利率、期限或每期投入金额。</p></div></div>
-            <div class="pdf-merge-v2-step"><span>03</span><div><strong>查看结果</strong><p>本利和、收益率和收益总额会实时汇总。</p></div></div>
-            <div class="pdf-merge-v2-step"><span>04</span><div><strong>展开明细</strong><p>按期查看投入、利息和余额变化。</p></div></div>
+            <div class="pdf-merge-v2-step is-active"><span>01</span><div><strong data-i18n="home.interestCalc.stepMode">选择模式</strong><p data-i18n="home.interestCalc.stepModeDetail">单利、复利、定投三种路径分别计算。</p></div></div>
+            <div class="pdf-merge-v2-step"><span>02</span><div><strong data-i18n="home.interestCalc.stepInput">输入参数</strong><p data-i18n="home.interestCalc.stepInputDetail">填写本金、利率、期限或每期投入金额。</p></div></div>
+            <div class="pdf-merge-v2-step"><span>03</span><div><strong data-i18n="home.interestCalc.stepResult">查看结果</strong><p data-i18n="home.interestCalc.stepResultDetail">计算后查看本利和、收益率和收益总额。</p></div></div>
+            <div class="pdf-merge-v2-step"><span>04</span><div><strong data-i18n="home.interestCalc.stepDetails">展开明细</strong><p data-i18n="home.interestCalc.stepDetailsDetail">按期查看投入、利息和余额变化。</p></div></div>
           </div>
         </aside>
 
@@ -51,12 +51,12 @@
             <div class="mortgage-calc-panel-head">
               <div>
                 <span class="pdf-merge-v2-section-kicker">RETURN MODE</span>
-                <h2>利息参数</h2>
+                <h2 data-i18n="home.interestCalc.parameters">利息参数</h2>
               </div>
-              <p>切换模式后会自动显示对应输入项。</p>
+              <p data-i18n="home.interestCalc.modeHint">切换模式后会自动显示对应输入项。</p>
             </div>
             <div class="mortgage-calc-form">
-              <div class="mortgage-calc-field">
+              <div class="mortgage-calc-field interest-calc-mode-field">
                 <label data-i18n="home.interestCalc.calcMode">计算模式</label>
                 <div class="mortgage-calc-method-tabs" id="interestCalcModeTabs">
                   <button class="mortgage-calc-method-tab active" type="button" data-mode="simple" data-i18n="home.interestCalc.simpleInterest">单利</button>
@@ -65,30 +65,30 @@
                 </div>
               </div>
               <div class="mortgage-calc-field" id="interestCalcPrincipalField">
-                <label data-i18n="home.interestCalc.principal">本金</label>
+                <label for="interestCalcPrincipal" data-i18n="home.interestCalc.principal">本金</label>
                 <div class="mortgage-calc-input-row">
-                  <input type="number" id="interestCalcPrincipal" placeholder="10000" value="10000" min="1" step="100">
+                  <input type="number" id="interestCalcPrincipal" placeholder="10000" value="10000" min="0" step="any" aria-describedby="interestCalcError">
                   <span class="mortgage-calc-unit" data-i18n="home.interestCalc.principalUnit">元</span>
                 </div>
               </div>
               <div class="mortgage-calc-field" id="interestCalcRegularField" style="display:none;">
-                <label data-i18n="home.interestCalc.regularAmount">每期投入</label>
+                <label for="interestCalcRegularAmount" data-i18n="home.interestCalc.regularAmount">每期投入</label>
                 <div class="mortgage-calc-input-row">
-                  <input type="number" id="interestCalcRegularAmount" placeholder="1000" value="1000" min="1" step="100">
+                  <input type="number" id="interestCalcRegularAmount" placeholder="1000" value="1000" min="0" step="any" aria-describedby="interestCalcError interestCalcAssumptions">
                   <span class="mortgage-calc-unit" data-i18n="home.interestCalc.principalUnit">元</span>
                 </div>
               </div>
               <div class="mortgage-calc-field">
-                <label data-i18n="home.interestCalc.annualRate">年利率</label>
+                <label for="interestCalcRate" data-i18n="home.interestCalc.annualRate">年利率</label>
                 <div class="mortgage-calc-input-row">
-                  <input type="number" id="interestCalcRate" placeholder="5" value="5" min="0.01" max="100" step="0.01">
+                  <input type="number" id="interestCalcRate" placeholder="5" value="5" min="0" max="100" step="any" aria-describedby="interestCalcError interestCalcAssumptions">
                   <span class="mortgage-calc-unit" data-i18n="home.interestCalc.annualRateUnit">%</span>
                 </div>
               </div>
               <div class="mortgage-calc-field">
-                <label data-i18n="home.interestCalc.term">投资期限</label>
+                <label for="interestCalcTerm" data-i18n="home.interestCalc.term">投资期限</label>
                 <div class="mortgage-calc-input-row">
-                  <input type="number" id="interestCalcTerm" placeholder="10" value="10" min="1" max="100" step="1">
+                  <input type="number" id="interestCalcTerm" placeholder="10" value="10" min="0" max="100" step="any" aria-describedby="interestCalcError interestCalcAssumptions">
                   <span class="mortgage-calc-unit" data-i18n="home.interestCalc.termUnit">年</span>
                 </div>
               </div>
@@ -100,6 +100,8 @@
                   <button class="mortgage-calc-method-tab" type="button" data-freq="daily" data-i18n="home.interestCalc.freqDaily">按日</button>
                 </div>
               </div>
+              <p class="interest-calc-assumptions" id="interestCalcAssumptions">按实际年数计算单利；明细按年汇总，最后一期可能不足一年。</p>
+              <p class="interest-calc-error" id="interestCalcError" role="alert" hidden></p>
               <button class="mortgage-calc-calc-btn" id="interestCalcBtn" type="button" data-i18n="home.interestCalc.calculate">计算</button>
             </div>
           </section>
@@ -110,15 +112,19 @@
                 <span class="pdf-merge-v2-section-kicker">RESULT VIEW</span>
                 <h2 data-i18n="home.interestCalc.result">计算结果</h2>
               </div>
-              <p>本利和、总利息、累计投入和收益率。</p>
+              <p data-i18n="home.interestCalc.resultHint">本利和、总利息、累计投入和收益率。</p>
             </div>
             <div class="mortgage-calc-result-empty" id="interestCalcResultEmpty">
               <div class="mortgage-calc-empty-icon-wrap">
                 <i data-lucide="trending-up"></i>
               </div>
-              <p data-i18n="home.interestCalc.result">计算结果</p>
+              <p id="interestCalcEmptyMessage">填写参数后点击“计算”。</p>
             </div>
             <div class="mortgage-calc-result-content" id="interestCalcResultContent" style="display:none;">
+              <div class="interest-calc-export-bar">
+                <button class="interest-calc-action" id="interestCalcExport" type="button" disabled data-i18n="home.interestCalc.exportCsv">导出完整 CSV</button>
+                <span id="interestCalcExportStatus" role="status"></span>
+              </div>
               <div class="mortgage-calc-cards">
                 <div class="mortgage-calc-card">
                   <div class="mortgage-calc-card-label" data-i18n="home.interestCalc.totalAmount">本利和</div>
@@ -145,13 +151,22 @@
                 <div class="mortgage-calc-schedule-title" data-i18n="home.interestCalc.growthDetail">收益明细</div>
                 <div class="mortgage-calc-schedule-table">
                   <div class="mortgage-calc-schedule-header">
-                    <span data-i18n="home.interestCalc.period">期</span>
+                    <span id="interestCalcPeriodHeading">年</span>
                     <span data-i18n="home.interestCalc.investAmount">投入</span>
                     <span data-i18n="home.interestCalc.interestEarned">利息</span>
                     <span data-i18n="home.interestCalc.balance">余额</span>
                   </div>
                   <div class="mortgage-calc-schedule-body" id="interestCalcScheduleBody"></div>
                 </div>
+                <nav class="interest-calc-pager" id="interestCalcPager" hidden data-i18n-aria-label="home.interestCalc.detailPages" aria-label="明细分页">
+                  <span id="interestCalcPageStatus" role="status"></span>
+                  <div class="interest-calc-page-buttons">
+                    <button class="interest-calc-action" type="button" data-page="first" data-i18n="home.interestCalc.firstPage">首页</button>
+                    <button class="interest-calc-action" type="button" data-page="previous" data-i18n="home.interestCalc.previousPage">上一页</button>
+                    <button class="interest-calc-action" type="button" data-page="next" data-i18n="home.interestCalc.nextPage">下一页</button>
+                    <button class="interest-calc-action" type="button" data-page="last" data-i18n="home.interestCalc.lastPage">末页</button>
+                  </div>
+                </nav>
               </div>
             </div>
           </section>

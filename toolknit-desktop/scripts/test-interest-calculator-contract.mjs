@@ -33,4 +33,11 @@ assert.match(tool, /dispose\(\)[\s\S]*lifecycle\.dispose\(\)/);
 assert.doesNotMatch(styles, /#interestCalcOverlay|\.interest-calc-v2/);
 assert.match(calculatorLightStyles, /html:root\[data-theme\][\s\S]*\.interest-calc-v2/);
 assert.match(calculatorLightStyles, /interest-calc-v2 \.mortgage-calc-method-tab/);
+const template = await readFile(new URL('../src/features/interest-calculator/template.html', import.meta.url), 'utf8');
+for (const locale of ['en', 'zh']) {
+  const messages = JSON.parse(await readFile(new URL(`../src/locales/${locale}.json`, import.meta.url), 'utf8'));
+  for (const [, key] of template.matchAll(/data-i18n(?:-title|-aria-label)?="([^"]+)"/g)) {
+    assert.equal(typeof key.split('.').reduce((value, segment) => value?.[segment], messages), 'string', `${locale}: ${key}`);
+  }
+}
 console.log('Interest calculator feature contract passed');

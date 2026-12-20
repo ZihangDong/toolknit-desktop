@@ -7,17 +7,30 @@ use std::{
 
 pub(crate) const NETWORK_IDLE_TIMEOUT: Duration = Duration::from_secs(20);
 pub(crate) const RESOURCE_ORIGIN: &str = "https://toolknit-downloads-u1ll6equ.cdn.7caiyun.com";
+pub(crate) const OCR_MIRROR_BASE: &str = "https://hqyx.website/toolknit-mirror";
+pub(crate) const RESOURCE_MIRROR_BASE: &str = "https://hqyx.website/toolknit-mirror";
 pub(crate) const FFMPEG_URL: &str = "https://toolknit-downloads-u1ll6equ.cdn.7caiyun.com/runtime/ffmpeg/ffmpeg-6.1.6-toolknit-r3-win32-x64.gz";
+pub(crate) const FFMPEG_MIRROR_URL: &str =
+    "https://hqyx.website/toolknit-mirror/runtime/ffmpeg/ffmpeg-6.1.6-toolknit-r3-win32-x64.gz";
 pub(crate) const LIBREOFFICE_URL: &str = "https://toolknit-downloads-u1ll6equ.cdn.7caiyun.com/runtime/libreoffice/toolknit-lo-26.2.5.2-cjk.7-win-x64.zip";
-pub(crate) const MATTING_URL: &str = "https://toolknit-downloads-u1ll6equ.cdn.7caiyun.com/models/modnet.onnx";
-pub(crate) const TRANSLATION_ENGINE_URL: &str = "https://toolknit-downloads-u1ll6equ.cdn.7caiyun.com/translation/4.0.33/mtranserver.exe";
+pub(crate) const LIBREOFFICE_MIRROR_URL: &str =
+    "https://hqyx.website/toolknit-mirror/runtime/libreoffice/toolknit-lo-26.2.5.2-cjk.7-win-x64.zip";
+pub(crate) const MATTING_URL: &str =
+    "https://toolknit-downloads-u1ll6equ.cdn.7caiyun.com/models/modnet.onnx";
+pub(crate) const MATTING_MIRROR_URL: &str =
+    "https://hqyx.website/toolknit-mirror/models/modnet.onnx";
+pub(crate) const TRANSLATION_ENGINE_URL: &str =
+    "https://toolknit-downloads-u1ll6equ.cdn.7caiyun.com/translation/4.0.33/mtranserver.exe";
 
 pub(crate) fn resource_url(path: &str) -> String {
     format!("{RESOURCE_ORIGIN}/{path}")
 }
 
 pub(crate) fn resource_candidates(path: &str) -> Vec<(&'static str, String)> {
-    vec![("7caiyun", resource_url(path))]
+    vec![
+        ("7caiyun", resource_url(path)),
+        ("hqyx", format!("{RESOURCE_MIRROR_BASE}/{path}")),
+    ]
 }
 
 // A deadline applies to each network wait, not the entire multi-GB transfer.
@@ -41,8 +54,16 @@ async fn network_with_timeout<T>(
             return Err("dependency-download:cancelled".into());
         }
         tokio::select! {
-            result = &mut future => return result.map_err(|_| "dependency-download:network".into()),
-            _ = &mut deadline => return Err("dependency-download:timeout".into()),
+            result = &mut future => return result.map_err(|error| {
+                // reqwest's Display may contain credentials or a signed URL.
+                let cause = if error.is_timeout() { "timeout" } else if error.is_connect() { "connect" } else if error.is_body() { "body" } else { "request" };
+                log::warn!(target: "toolknit::dependency", "error_id=TK-DEP-001 stage=network reason={cause} http_status={:?}", error.status().map(|status| status.as_u16()));
+                "dependency-download:network".into()
+            }),
+            _ = &mut deadline => {
+                log::warn!(target: "toolknit::dependency", "error_id=TK-DEP-001 stage=network reason=idle-timeout timeout_ms={}", timeout.as_millis());
+                return Err("dependency-download:timeout".into());
+            },
             _ = tokio::time::sleep(Duration::from_millis(50)) => {}
         }
     }
@@ -58,21 +79,27 @@ pub(crate) fn response_offset(
             .headers()
             .get(reqwest::header::CONTENT_RANGE)
             .and_then(|value| value.to_str().ok())
-            .ok_or("dependency-download:range")?;
+            .ok_or_else(|| {
+                log::warn!(target: "toolknit::dependency", "error_id=TK-DEP-002 stage=response-range reason=missing-or-invalid-header");
+                "dependency-download:range"
+            })?;
         validate_range(range, requested, size)?;
         if response
             .content_length()
             .is_some_and(|n| n != size - requested)
         {
+            log::warn!(target: "toolknit::dependency", "error_id=TK-DEP-002 stage=response-size reason=partial-size-mismatch expected_bytes={} actual_bytes={:?}", size - requested, response.content_length());
             return Err("dependency-download:size".into());
         }
         Ok(requested)
     } else if response.status() == reqwest::StatusCode::OK {
         if response.content_length().is_some_and(|n| n != size) {
+            log::warn!(target: "toolknit::dependency", "error_id=TK-DEP-002 stage=response-size reason=size-mismatch expected_bytes={size} actual_bytes={:?}", response.content_length());
             return Err("dependency-download:size".into());
         }
         Ok(0)
     } else {
+        log::warn!(target: "toolknit::dependency", "error_id=TK-DEP-001 stage=response reason=http-status http_status={}", response.status().as_u16());
         Err(format!(
             "dependency-download:http:{}",
             response.status().as_u16()
@@ -94,27 +121,35 @@ fn validate_range(value: &str, requested: u64, size: u64) -> Result<(), String> 
     if valid {
         Ok(())
     } else {
+        log::warn!(target: "toolknit::dependency", "error_id=TK-DEP-002 stage=response-range reason=range-mismatch requested_bytes={requested} expected_bytes={size}");
         Err("dependency-download:range".into())
     }
+}
+
+fn storage_error(stage: &'static str, error: &std::io::Error) -> &'static str {
+    log::warn!(target: "toolknit::dependency", "error_id=TK-DEP-003 stage={stage} reason=io io_kind={:?} os_code={:?}", error.kind(), error.raw_os_error());
+    "dependency-download:storage"
 }
 
 pub(crate) async fn verified_partial(path: &Path, size: u64, hash: &str) -> Result<bool, String> {
     let metadata = match std::fs::symlink_metadata(path) {
         Ok(meta) => {
             if !meta.is_file() || meta.file_type().is_symlink() {
+                log::warn!(target: "toolknit::dependency", "error_id=TK-DEP-003 stage=partial-metadata reason=non-regular-file");
                 return Err("dependency-download:storage".into());
             }
             #[cfg(windows)]
             {
                 use std::os::windows::fs::MetadataExt;
                 if meta.file_attributes() & 0x400 != 0 {
+                    log::warn!(target: "toolknit::dependency", "error_id=TK-DEP-003 stage=partial-metadata reason=reparse-point");
                     return Err("dependency-download:storage".into());
                 }
             }
             meta
         }
         Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(false),
-        Err(_) => return Err("dependency-download:storage".into()),
+        Err(error) => return Err(storage_error("partial-metadata", &error).into()),
     };
     if metadata.len() == size {
         let path = path.to_owned();
@@ -122,13 +157,13 @@ pub(crate) async fn verified_partial(path: &Path, size: u64, hash: &str) -> Resu
         return tokio::task::spawn_blocking(move || {
             use sha2::{Digest, Sha256};
             use std::io::Read;
-            let mut file = std::fs::File::open(&path).map_err(|_| "dependency-download:storage")?;
+            let mut file = std::fs::File::open(&path).map_err(|error| storage_error("partial-open", &error))?;
             let mut digest = Sha256::new();
             let mut buffer = [0; 64 * 1024];
             loop {
                 let count = file
                     .read(&mut buffer)
-                    .map_err(|_| "dependency-download:storage")?;
+                    .map_err(|error| storage_error("partial-read", &error))?;
                 if count == 0 {
                     break;
                 }
@@ -137,12 +172,16 @@ pub(crate) async fn verified_partial(path: &Path, size: u64, hash: &str) -> Resu
             if format!("{:x}", digest.finalize()) == expected {
                 Ok(true)
             } else {
-                std::fs::remove_file(path).map_err(|_| "dependency-download:storage")?;
+                log::warn!(target: "toolknit::dependency", "error_id=TK-DEP-002 stage=partial-verify reason=sha256-mismatch expected_bytes={size}");
+                std::fs::remove_file(path).map_err(|error| storage_error("partial-remove", &error))?;
                 Ok(false)
             }
         })
         .await
-        .map_err(|_| "dependency-download:verify")?;
+        .map_err(|error| {
+            log::warn!(target: "toolknit::dependency", "error_id=TK-DEP-002 stage=partial-verify reason=worker-join panicked={} cancelled={}", error.is_panic(), error.is_cancelled());
+            "dependency-download:verify"
+        })?;
     }
     Ok(false)
 }
@@ -162,7 +201,9 @@ mod tests {
                 request.extend_from_slice(&buffer[..count]);
                 assert!(request.len() <= 8192, "fixture request headers are bounded");
             }
-        }).await.expect("fixture request timed out");
+        })
+        .await
+        .expect("fixture request timed out");
     }
 
     async fn response_fixture(bytes: &'static [u8]) -> reqwest::Response {
@@ -285,7 +326,7 @@ mod tests {
     async fn complete_partial_is_verified_before_an_eof_range_request() {
         use sha2::{Digest, Sha256};
         let path =
-            std::env::temp_dir().join(format!("toolknit-download-{}.part", std::process::id()));
+            crate::test_temp_dir().join(format!("toolknit-download-{}.part", std::process::id()));
         std::fs::write(&path, b"good").unwrap();
         let hash = format!("{:x}", Sha256::digest(b"good"));
         assert!(verified_partial(&path, 4, &hash).await.unwrap());

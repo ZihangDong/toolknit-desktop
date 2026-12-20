@@ -9,8 +9,8 @@ ${toolTopbarMarkup({ tag: 'ToolKnit · <span data-wb-copy="workspace"></span>', 
 <button type="button" data-wb-tab="content-search">${word('search')}</button><button type="button" data-wb-tab="document-compare">${word('compare')}</button><button type="button" data-wb-tab="subtitle-workbench">${word('subtitles')}</button><button type="button" data-wb-tab="folder-automation">${word('folders')}</button></nav>
 <section data-wb-panel="content-search">
 ${heading('search', 'searchHint', button('index-folder','addFolder') + button('index-files','addFiles'))}
-<div class="wb-toolbar"><label class="wb-query"><span class="sr-only" data-wb-copy="search"></span><input data-content-query data-wb-placeholder="searchPlaceholder" maxlength="200"></label>${button('search','searchAction')}${button('cancel-index','cancel','hidden')}${button('clear-index','clearIndex')}</div>
-<p class="productivity-inline" data-index-status role="status" aria-live="polite"></p><progress data-index-progress max="100" hidden></progress>
+<div class="wb-toolbar"><label class="wb-query"><span class="sr-only" data-wb-copy="search"></span><input data-content-query data-wb-placeholder="searchPlaceholder" maxlength="200"></label>${button('search','searchAction')}${button('cancel-index','cancel','hidden')}${button('resume-index-migration','resumeSearchOptimization','hidden')}${button('clear-index','clearIndex')}</div>
+<p class="productivity-inline" data-index-status role="status" aria-live="polite"></p><progress data-index-progress data-wb-aria-label="indexProgress" max="100" hidden></progress>
 <p class="productivity-muted" data-wb-copy="searchLimits"></p><p class="productivity-muted" data-wb-copy="searchLocal"></p>
 <div class="wb-results" data-content-results></div><details data-index-errors hidden><summary>读取问题 / Read issues</summary><pre></pre></details>
 <input type="file" data-content-files multiple accept=".pdf,.docx,.txt,.md,.markdown,.csv,.tsv,.json,.html,.htm" hidden><input type="file" data-content-folder webkitdirectory multiple hidden>
@@ -25,11 +25,20 @@ ${heading('compare','compareHint',button('compare','compareAction')+button('expo
 <section data-wb-panel="subtitle-workbench" hidden>
 ${heading('subtitles','subtitleHint',button('import-subtitles','importSubtitles')+button('export-srt','exportSrt')+button('export-vtt','exportVtt'))}
 <div class="wb-subtitle-top"><div><div class="wb-media"><video data-subtitle-media controls preload="metadata"></video><div data-subtitle-caption class="wb-caption" aria-live="off"></div></div>
-<div class="wb-toolbar wb-media-toolbar">${button('choose-media','chooseMedia')}<label>${word('language')}<select data-subtitle-language><option value="auto" data-wb-copy="auto"></option><option value="zh">中文</option><option value="en">English</option></select></label>${button('transcribe','transcribe')}</div><p class="productivity-inline" data-media-status role="status"></p></div>
+<div class="wb-toolbar wb-media-toolbar">${button('choose-media','chooseMedia')}<label>${word('language')}<select data-subtitle-language><option value="auto" data-wb-copy="auto"></option><option value="zh">中文</option><option value="en">English</option></select></label>${button('transcribe','transcribe')}</div>
+<div class="wb-toolbar wb-media-toolbar" data-subtitle-output hidden>
+<label>${word('videoContainer')}<select data-subtitle-container><option value="mp4">MP4</option><option value="mov">MOV</option><option value="mkv">MKV</option><option value="webm">WebM</option></select></label>
+<label>${word('videoCodec')}<select data-subtitle-codec></select></label>
+${button('burn-subtitles','burnSubtitles')}
+</div><p class="productivity-inline" data-media-status role="status"></p></div>
 <div class="wb-cue-editor"><h2 data-wb-copy="cueEditor"></h2><div class="productivity-fields"><label>${word('startTime')}<input data-cue-start placeholder="00:00:00,000" maxlength="14"></label><label>${word('endTime')}<input data-cue-end placeholder="00:00:03,000" maxlength="14"></label></div>
 <label>${word('cueText')}<textarea data-cue-text maxlength="5000" rows="3"></textarea></label><div class="wb-actions">${button('add-cue','addCue')}${button('delete-cue','deleteCue')}${button('split-cue','splitCue')}</div>
 <div class="wb-toolbar"><label>${word('offset')}<input type="number" data-cue-offset value="0" min="-3600000" max="3600000"></label>${button('shift-cues','applyOffset')}</div><p class="productivity-muted" data-wb-copy="subtitleLimits"></p></div></div>
 <div class="wb-toolbar"><h2 data-wb-copy="subtitleList"></h2><div class="wb-actions">${button('previous-cues','previousPage')}<span data-cue-page></span>${button('next-cues','nextPage')}</div></div><p class="productivity-inline" data-subtitle-summary role="status" aria-live="polite"></p>
+<section class="wb-transcript-edit" data-transcript-edit hidden>
+<div class="wb-actions">${button('preview-text-cut','previewTextCut')}${button('queue-text-cut','queueTextCut')}${button('export-text-cut','exportTextCut')}</div>
+<div class="wb-actions" data-transcript-cuts hidden></div>
+</section>
 <div class="wb-cue-list" data-cue-list></div><input type="file" data-subtitle-file accept=".srt,.vtt" hidden><input type="file" data-media-file accept="audio/*,video/*" hidden>
 </section>
 <section data-wb-panel="folder-automation" hidden>

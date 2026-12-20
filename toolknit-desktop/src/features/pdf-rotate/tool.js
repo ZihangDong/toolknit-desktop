@@ -1,3 +1,6 @@
+import { createPdfFilePicker } from '../../shared/pdf-file-picker.js';
+import { readLimitedBinaryFile } from '../../platform/binary-input.js';
+import { reportFeatureFailure } from '../../platform/feature-diagnostics.js';
 import { createLifecycleScope } from '../../app/tool-lifecycle.js';
 import { PDF_ROTATE_LIMITS, assertPdfRotateSelection } from '../../pdf-rotate-core.js';
 import { tauriCorePromise } from '../../platform/tauri-runtime.js';
@@ -132,12 +135,8 @@ export function initPdfRotateTool({
 
   async function readFileData(file) {
     if (isTauri && file.path) {
-      const bytes = await (await tauriCorePromise).invoke('read_file_bytes', { path: file.path });
-      if (Array.isArray(bytes)) return Uint8Array.from(bytes);
-      if (bytes instanceof ArrayBuffer) return new Uint8Array(bytes);
-      if (bytes instanceof Uint8Array) return bytes;
-      if (bytes && typeof bytes.length === 'number') return Uint8Array.from(bytes);
-      throw new Error(`Invalid file data for ${file.name}`);
+      const bytes = await readLimitedBinaryFile((await tauriCorePromise).invoke, { path: file.path, maxBytes: PDF_ROTATE_LIMITS.maxInputBytes });
+      return bytes;
     }
     return new Uint8Array(await file.arrayBuffer());
   }
@@ -228,28 +227,20 @@ export function initPdfRotateTool({
       });
       owner.use(unlisten);
     } catch (error) {
-      if (isOpenSession(owner)) console.error('[PDF Rotate] native drop registration failed:', error);
+      if (isOpenSession(owner)) reportFeatureFailure('pdf-rotate', 'drag-register', error);
     }
   }
 
-  async function chooseFile() {
-    if (processing || exporter.busy) return;
-    if (!isTauri) {
-      input?.click();
-      return;
-    }
-    try {
-      const { open } = await import('@tauri-apps/plugin-dialog');
-      const selected = await open({
-        multiple: false,
-        filters: [{ name: 'PDF Files', extensions: ['pdf'] }]
-      });
-      if (typeof selected === 'string') {
-        addFiles([{ name: fileNameFromPath(selected), path: selected, size: 0 }]);
-      }
-    } catch (error) {
-      console.error('[PDF Rotate] file selection failed:', error);
-    }
+  const picker = createPdfFilePicker({
+    isTauri, input, onFiles: addFiles,
+    onError: error => reportFeatureFailure('pdf-rotate', 'file-open', error)
+  });
+  lifecycle.use(picker.dispose);
+
+  function chooseFile() {
+    const owner = session;
+    if (!isOpenSession(owner) || processing || exporter.busy) return;
+    return picker.choose(() => isOpenSession(owner));
   }
 
   async function loadDemoFile(owner) {
@@ -319,6 +310,7 @@ export function initPdfRotateTool({
   }
 
   function close() {
+    if (exporter.publishing) return false;
     runRevision += 1;
     activeRunId = 0;
     processing = false;
@@ -331,7 +323,7 @@ export function initPdfRotateTool({
     fileScope = null;
     fileList?.replaceChildren();
     fileList?.classList.remove('has-files');
-    if (input) input.value = '';
+    picker.reset();
     toggleProcessButton();
     hideDropZone();
     processMask?.classList.remove('visible');
@@ -343,7 +335,7 @@ export function initPdfRotateTool({
 
   const api = {
     open() {
-      close();
+      if (close() === false) return false;
       session = createLifecycleScope();
       exporter.open();
       overlay.classList.add('visible');
@@ -354,7 +346,7 @@ export function initPdfRotateTool({
     },
     close,
     dispose() {
-      close();
+      if (close() === false) return;
       preview.dispose();
       exporter.dispose();
       lifecycle.dispose();
@@ -369,10 +361,6 @@ export function initPdfRotateTool({
     api.close();
   });
   lifecycle.event(cta, 'click', () => { void chooseFile(); });
-  lifecycle.event(input, 'change', () => {
-    addFiles(input.files);
-    input.value = '';
-  });
   lifecycle.event(processButton, 'click', () => { void processSelection(); });
   lifecycle.event(processMask?.querySelector('[data-rotate-cancel]'), 'click', () => {
     if (exporter.busy) { exporter.cancel(); return; }

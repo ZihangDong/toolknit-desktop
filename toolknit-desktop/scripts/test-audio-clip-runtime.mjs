@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { mkdtemp, rm, stat, writeFile } from 'node:fs/promises';
-import os from 'node:os';
+import { testTempDir } from './lib/test-workspace.mjs';
 import path from 'node:path';
 import { clipAudio } from '../cli/lib/audio-clip-runtime.mjs';
 import { ToolKnitError } from '../cli/lib/errors.mjs';
@@ -27,7 +27,7 @@ function createToneWav(sampleRate = 44100, seconds = 4) {
   return output;
 }
 
-const directory = await mkdtemp(path.join(os.tmpdir(), 'toolknit-audio-clip-'));
+const directory = await mkdtemp(path.join(testTempDir(), 'toolknit-audio-clip-'));
 try {
   const input = path.join(directory, 'tone.wav');
   const outputDirectory = path.join(directory, 'clips');

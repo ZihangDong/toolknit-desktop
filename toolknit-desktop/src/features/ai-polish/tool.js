@@ -1,3 +1,4 @@
+import { reportFeatureFailure } from '../../platform/feature-diagnostics.js';
 import { createLifecycleScope } from '../../app/tool-lifecycle.js';
 import { AiProviderError, AI_PROVIDER_LIMITS } from '../../ai-provider-core.js';
 import {
@@ -236,7 +237,7 @@ export function initAiPolishTool({
       notify(copy('fileLoaded', { name: result.name }));
     } catch (error) {
       if (runId !== readRunId || !isCurrent(token)) return;
-      console.error('AI polish document read failed:', error);
+      reportFeatureFailure('ai-polish', 'document-read', error);
       notify(documentErrorMessage(error));
     } finally {
       if (runId === readRunId && isCurrent(token)) overlay.classList.remove('is-reading-file');
@@ -262,7 +263,7 @@ export function initAiPolishTool({
       }
     } catch (error) {
       if (!isCurrent(token)) return;
-      console.error('AI polish file picker failed:', error);
+      reportFeatureFailure('ai-polish', 'file-open', error);
       notify(copy('readFailed'));
     }
   }
@@ -287,7 +288,9 @@ export function initAiPolishTool({
   }
 
   function reportRequestError(error, controller, timedOut, phase) {
-    console.error(`[AI Polish] ${phase} error:`, error);
+    if (!controller.signal.aborted || timedOut || error?.code === 'timeout') {
+      reportFeatureFailure('ai-polish', phase === 'Analysis' ? 'ai-analysis-request' : 'ai-polish-request', timedOut || error?.code === 'timeout' ? 'ai-polish:request-timeout' : error);
+    }
     if (controller.signal.aborted || error?.code === 'timeout') {
       if (timedOut || error?.code === 'timeout') alert(copy('requestTimeout'));
     } else if (error instanceof AiPolishError) {
@@ -416,7 +419,7 @@ export function initAiPolishTool({
       dropCard,
       isTauri,
       onFile: loadDocument,
-      onError: error => console.error('AI polish drag registration failed:', error)
+      onError: error => reportFeatureFailure('ai-polish', 'drag-register', error)
     });
   }
 

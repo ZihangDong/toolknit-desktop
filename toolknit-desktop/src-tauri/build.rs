@@ -71,18 +71,39 @@ fn main() {
 fn search_service_revision() {
     use sha2::{Digest, Sha256};
     let base = "src/native_runtime/file_search";
-    let mut files = std::fs::read_dir(format!("{base}/accelerator")).expect("service sources")
-        .map(|entry| entry.expect("source entry").path()).filter(|p| p.extension().is_some_and(|v| v == "rs")
-            && p.file_name().is_some_and(|v| v != "integration_tests.rs")).collect::<Vec<_>>();
-    for name in ["protocol.rs", "scope_policy.rs", "ntfs.rs", "ntfs_tree.rs", "storage.rs"] { files.push(format!("{base}/{name}").into()); }
-    for name in ["Ntfs.cpp", "Ntfs.h", "ntfs-bridge.cpp"] { files.push(format!("vendor/winshun-search/{name}").into()); }
-    files.sort(); let mut hash = Sha256::new();
+    let mut files = std::fs::read_dir(format!("{base}/accelerator"))
+        .expect("service sources")
+        .map(|entry| entry.expect("source entry").path())
+        .filter(|p| {
+            p.extension().is_some_and(|v| v == "rs")
+                && p.file_name().is_some_and(|v| v != "integration_tests.rs")
+        })
+        .collect::<Vec<_>>();
+    for name in [
+        "protocol.rs",
+        "scope_policy.rs",
+        "ntfs.rs",
+        "ntfs_tree.rs",
+        "storage.rs",
+    ] {
+        files.push(format!("{base}/{name}").into());
+    }
+    for name in ["Ntfs.cpp", "Ntfs.h", "ntfs-bridge.cpp"] {
+        files.push(format!("vendor/winshun-search/{name}").into());
+    }
+    files.sort();
+    let mut hash = Sha256::new();
     // Dependency changes may carry security fixes even with identical sources.
     files.push("Cargo.lock".into());
     for path in files {
         println!("cargo:rerun-if-changed={}", path.display());
-        hash.update(path.to_string_lossy().as_bytes()); hash.update([0]);
-        hash.update(std::fs::read(path).expect("service revision input")); hash.update([0]);
+        hash.update(path.to_string_lossy().as_bytes());
+        hash.update([0]);
+        hash.update(std::fs::read(path).expect("service revision input"));
+        hash.update([0]);
     }
-    println!("cargo:rustc-env=TOOLKNIT_SEARCH_HOST_REVISION={:x}", hash.finalize());
+    println!(
+        "cargo:rustc-env=TOOLKNIT_SEARCH_HOST_REVISION={:x}",
+        hash.finalize()
+    );
 }

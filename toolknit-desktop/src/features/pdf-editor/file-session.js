@@ -5,7 +5,7 @@ import {
   assertPdfEditorMergeSelection,
   assertPdfEditorPageCount
 } from '../../pdf-editor-core.js';
-import { loadTauriDialog } from '../../platform/tauri-runtime.js';
+import { createPdfFilePicker } from '../../shared/pdf-file-picker.js';
 import { PdfEditorCancelledError } from './errors.js';
 import { destroyPdfDocument } from '../../shared/pdfjs-options.js';
 
@@ -20,6 +20,7 @@ export function createPdfEditorFileSession({
   windowRef = globalThis.window,
   fileInput = null,
   appendInput = null,
+  imagePickerPending = () => false,
   pageStrip = null,
   t = key => key,
   isDisposed = () => false,
@@ -241,37 +242,34 @@ export function createPdfEditorFileSession({
     }
   }
 
+  function selectSinglePdf(files, accept) {
+    if (files.length > 1) {
+      showToast(t('home.pdfEditor.singlePdfOnly'));
+      return;
+    }
+    if (files.length) void accept(files[0]);
+  }
+
+  const mainPicker = createPdfFilePicker({
+    isTauri, input: fileInput,
+    onFiles: files => selectSinglePdf(files, loadMainFile),
+    onError: error => showToast(messageForError(error, 'load'))
+  });
+  const appendPicker = createPdfFilePicker({
+    isTauri, input: appendInput,
+    onFiles: files => selectSinglePdf(files, appendSource),
+    onError: error => showToast(messageForError(error, 'append'))
+  });
+  const picking = () => mainPicker.pending || appendPicker.pending || imagePickerPending();
+
   function chooseMainFile() {
     if (getActiveOperation()) {
       showToast(t('home.pdfEditor.busy'));
       return;
     }
-    if (isTauri) {
-      const sourcesAtSelection = currentSources();
-      void (async () => {
-        try {
-          const { open } = await loadTauriDialog();
-          const selected = await open({
-            multiple: false,
-            filters: [{ name: 'PDF Files', extensions: ['pdf'] }]
-          });
-          if (!isDisposed() && sourcesAtSelection === currentSources() && typeof selected === 'string') {
-            await loadMainFile({
-              name: selected.split(/[\\/]/).pop() || selected,
-              path: selected,
-              size: 0
-            });
-          }
-        } catch (error) {
-          if (!isDisposed() && sourcesAtSelection === currentSources()) showToast(messageForError(error, 'load'));
-        }
-      })();
-      return;
-    }
-    if (fileInput) {
-      fileInput.value = '';
-      fileInput.click();
-    }
+    if (picking()) return;
+    const owner = currentSources();
+    return mainPicker.choose(() => !isDisposed() && owner === currentSources());
   }
 
   function chooseAppendFile() {
@@ -279,33 +277,13 @@ export function createPdfEditorFileSession({
       showToast(t('home.pdfEditor.busy'));
       return;
     }
+    if (picking()) return;
     if (!hasDocument()) {
       showToast(t('home.pdfEditor.appendNeedsFile'));
       return;
     }
-    if (isTauri) {
-      const sourcesAtSelection = currentSources();
-      void (async () => {
-        try {
-          const { open } = await loadTauriDialog();
-          const selected = await open({
-            multiple: false,
-            filters: [{ name: 'PDF Files', extensions: ['pdf'] }]
-          });
-          if (!isDisposed() && sourcesAtSelection === currentSources() && hasDocument() && typeof selected === 'string') {
-            const name = selected.split(/[\\/]/).pop() || selected;
-            await appendSource({ path: selected, name });
-          }
-        } catch (error) {
-          if (!isDisposed() && sourcesAtSelection === currentSources()) showToast(messageForError(error, 'append'));
-        }
-      })();
-      return;
-    }
-    if (appendInput) {
-      appendInput.value = '';
-      appendInput.click();
-    }
+    const owner = currentSources();
+    return appendPicker.choose(() => !isDisposed() && owner === currentSources() && hasDocument());
   }
 
   return {
@@ -314,6 +292,9 @@ export function createPdfEditorFileSession({
     appendFile: file => appendSource(file),
     chooseAppendFile,
     chooseMainFile,
-    loadMainFile
+    loadMainFile,
+    get choosingFile() { return mainPicker.pending || appendPicker.pending; },
+    resetPickers() { mainPicker.reset(); appendPicker.reset(); },
+    dispose() { mainPicker.dispose(); appendPicker.dispose(); }
   };
 }

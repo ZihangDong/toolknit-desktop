@@ -84,10 +84,6 @@ export function enhanceToolSelect(select, config = {}) {
   }
   function visibleButtons() { return optionButtons().filter(item => !item.disabled && !item.hidden); }
 
-  function selectedButton() {
-    return optionButtons().find(item => item.dataset.toolSelectValue === select.value) || optionButtons()[0];
-  }
-
   function positionMenu() {
     if (!open || menu.hidden) return;
     const rect = trigger.getBoundingClientRect();
@@ -138,8 +134,9 @@ export function enhanceToolSelect(select, config = {}) {
     menu.style.visibility = '';
     if (search) search.focus({ preventScroll: true });
     else if (focusDirection) {
-      const items = optionButtons().filter(item => !item.disabled);
-      const target = focusDirection < 0 ? items.at(-1) : selectedButton() || items[0];
+      const items = visibleButtons();
+      const target = focusDirection < 0 ? items.at(-1)
+        : items.find(item => item.dataset.toolSelectValue === select.value) || items[0];
       target?.focus({ preventScroll: true });
     }
   }
@@ -259,7 +256,7 @@ export function enhanceToolSelect(select, config = {}) {
     }
     if (!['ArrowDown', 'ArrowUp', 'Home', 'End'].includes(event.key)) return;
     event.preventDefault();
-    const items = optionButtons().filter(item => !item.disabled);
+    const items = visibleButtons();
     let index = items.indexOf(button);
     if (event.key === 'Home') index = 0;
     else if (event.key === 'End') index = items.length - 1;

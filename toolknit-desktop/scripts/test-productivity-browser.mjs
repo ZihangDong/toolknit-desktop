@@ -1,15 +1,18 @@
 import assert from 'node:assert/strict';
 import { createRequire } from 'node:module';
-import { mkdir, readFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, readFile, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { preview } from 'vite';
 import { PDFDocument } from 'pdf-lib';
 import sharp from 'sharp';
+import { WORKFLOW_PRESETS } from '../src/features/productivity/workflow-core.js';
 const require = createRequire(import.meta.url);
 const browserRequire = process.env.TOOLKNIT_TEST_MODULES ? createRequire(path.join(process.env.TOOLKNIT_TEST_MODULES, 'package.json')) : require;
 const { chromium } = browserRequire('playwright');
-const output = path.resolve('tmp/productivity-browser'); await mkdir(output, { recursive: true });
-const server = await preview({ configFile: false, preview: { host: '127.0.0.1', port: 0, open: false } });
+await mkdir('tmp/test-runs', { recursive: true });
+const output = process.env.TOOLKNIT_TEST_OUTPUT || await mkdtemp(path.resolve('tmp/test-runs/productivity-browser-'));
+await mkdir(output, { recursive: true });
+const server = await preview({ configFile: false, build: { outDir: process.env.TOOLKNIT_TEST_DIST || 'dist' }, preview: { host: '127.0.0.1', port: 0, open: false } });
 const browser = await chromium.launch({ headless: true, ...(process.env.TOOLKNIT_TEST_BROWSER ? { executablePath: process.env.TOOLKNIT_TEST_BROWSER } : { channel: 'msedge' }) });
 const page = await browser.newPage({ viewport: { width: 1440, height: 900 }, acceptDownloads: true });
 const errors = []; page.on('pageerror', error => errors.push(error.message));
@@ -41,7 +44,7 @@ try {
   await root.locator('[data-productivity-tab="tool-workflows"]').click();
   await root.locator('[name="presetName"]').fill('我的归档');
   await root.locator('[data-action="save-preset"]').click();
-  assert.equal(await root.locator('[name="preset"] option').count(), 3);
+  assert.equal(await root.locator('[name="preset"] option').count(), WORKFLOW_PRESETS.length + 1);
   const png = await sharp({ create: { width: 200, height: 120, channels: 3, background: '#e7c55a' } }).png().toBuffer();
   await root.locator('[data-flow-input]').setInputFiles([{ name: 'image.png', mimeType: 'image/png', buffer: png }]);
   const imageDownload = page.waitForEvent('download'); await root.locator('[data-action="run-flow"]').click();
@@ -87,7 +90,7 @@ try {
   await root.waitFor({ state: 'visible' });
   assert.equal(await root.locator('[data-state="succeeded"]').count(), 2, 'task history survives reload');
   await root.locator('[data-productivity-tab="tool-workflows"]').click();
-  assert.equal(await root.locator('[name="preset"] option').count(), 3, 'custom presets survive reload');
+  assert.equal(await root.locator('[name="preset"] option').count(), WORKFLOW_PRESETS.length + 1, 'custom presets survive reload');
   assert.equal(await root.locator('[data-action="delete-preset"]').isDisabled(), true);
   await page.evaluate(() => localStorage.setItem('toolknit-lang', 'en')); await page.reload();
   await page.locator('#homeToolGrid [data-home-tool]').first().waitFor();
@@ -106,4 +109,4 @@ try {
   await page.screenshot({ path: path.join(output, 'failure.png'), fullPage: true });
   console.error({ errors, search: await page.locator('#homeToolSearch').inputValue(), grid: await page.locator('#homeToolGrid').innerText() });
   throw error;
-} finally { await browser.close(); await server.close(); }
+} finally { await writeFile(path.join(output, 'report.json'), JSON.stringify({errors}, null, 2)); await browser.close(); await server.close(); }

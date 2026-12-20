@@ -64,8 +64,24 @@ pub(crate) async fn begin_pdf_compress_write(
     directory: String,
     expected_bytes: u64,
     target_bytes: Option<u64>,
+    diagnostic_incident_id: Option<String>,
 ) -> Result<u64, String> {
-    let guard = begin_conversion().map_err(|_| "pdf-compress:busy")?;
+    with_pdf_incident(
+        diagnostic_incident_id,
+        begin_pdf_compress_write_inner(input_path, directory, expected_bytes, target_bytes),
+    )
+    .await
+}
+
+async fn begin_pdf_compress_write_inner(
+    input_path: String,
+    directory: String,
+    expected_bytes: u64,
+    target_bytes: Option<u64>,
+) -> Result<u64, String> {
+    let id = WRITE_ID.fetch_add(1, Ordering::SeqCst);
+    let guard = begin_owned_conversion(ConversionOwner::PdfCompressWrite(id))
+        .map_err(|_| "pdf-compress:busy")?;
     super::compress::compression_target_bytes(None, target_bytes)?;
     let input = std::path::PathBuf::from(&input_path);
     let meta = std::fs::symlink_metadata(&input).map_err(|_| "pdf-compress:invalid-pdf")?;
@@ -85,12 +101,16 @@ pub(crate) async fn begin_pdf_compress_write(
     }
     let qpdf = get_qpdf_path().map_err(|_| "pdf-compress:qpdf-unavailable")?;
     let page_args = ["--show-npages".into(), input.as_os_str().into()];
+    let timeout_secs = 15;
     let pages = tokio::time::timeout(
-        Duration::from_secs(15),
+        Duration::from_secs(timeout_secs),
         super::compress::run_compress_qpdf(&qpdf, &page_args),
     )
     .await
-    .map_err(|_| "pdf-compress:timeout")??;
+    .map_err(|_| {
+        log_qpdf_timeout("qpdf-input-page-count", timeout_secs * 1000);
+        "pdf-compress:timeout"
+    })??;
     let expected_pages = super::compress::parse_pdf_compress_page_count(&pages)?;
     if expected_pages > PDF_COMPRESS_MAX_PAGES {
         return Err("pdf-compress:too-many-pages".into());
@@ -108,7 +128,6 @@ pub(crate) async fn begin_pdf_compress_write(
         .create_new(true)
         .open(&path)
         .map_err(|_| "pdf-compress:output-path")?;
-    let id = WRITE_ID.fetch_add(1, Ordering::SeqCst);
     let session = Arc::new(CompressWrite {
         state: Mutex::new(WriteState {
             data: Some(WriteData {
@@ -144,35 +163,68 @@ pub(crate) async fn append_pdf_compress_chunk(
     session_id: u64,
     offset: u64,
     bytes: Vec<u8>,
+    diagnostic_incident_id: Option<String>,
 ) -> Result<(), String> {
     if bytes.is_empty() || bytes.len() > CHUNK_LIMIT {
         return Err("pdf-compress:output-invalid".into());
     }
     tokio::task::spawn_blocking(move || {
-        let session = write_session(session_id)?;
-        let mut state = session.state.lock().unwrap_or_else(|e| e.into_inner());
-        if state.cancelled || Instant::now() >= session.deadline {
-            return Err("pdf-compress:cancelled".into());
-        }
-        let data = state.data.as_mut().ok_or("pdf-compress:write-session")?;
-        if data.written != offset || bytes.len() as u64 > data.expected_bytes.saturating_sub(offset)
-        {
-            return Err("pdf-compress:output-invalid".into());
-        }
-        data.file
-            .as_mut()
-            .ok_or("pdf-compress:write-session")?
-            .write_all(&bytes)
-            .map_err(|_| "pdf-compress:output-path")?;
-        data.written += bytes.len() as u64;
-        Ok(())
+        PDF_INCIDENT.sync_scope(pdf_incident_id(diagnostic_incident_id), || {
+            write_pdf_compress_chunk(session_id, offset, bytes)
+        })
     })
     .await
     .map_err(|_| "pdf-compress:output-path".to_string())?
 }
 
+#[derive(serde::Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+struct BinaryCompressChunk { session_id: u64, offset: u64 }
+
 #[tauri::command]
-pub(crate) async fn finalize_pdf_compress_write(session_id: u64) -> Result<String, String> {
+pub(crate) async fn append_pdf_compress_chunk_binary(
+    request: tauri::ipc::Request<'_>,
+) -> Result<(), String> {
+    let (metadata, bytes) = binary_session_chunk::<BinaryCompressChunk>(&request, CHUNK_LIMIT)
+        .map_err(|_| "pdf-compress:output-invalid".to_string())?;
+    let incident = request.headers().get("x-toolknit-incident")
+        .and_then(|v| v.to_str().ok()).filter(|v| v.len() <= 64).map(str::to_owned);
+    tokio::task::spawn_blocking(move || PDF_INCIDENT.sync_scope(pdf_incident_id(incident), ||
+        write_pdf_compress_chunk(metadata.session_id, metadata.offset, bytes)))
+        .await.map_err(|_| "pdf-compress:output-path".to_string())?
+}
+
+fn write_pdf_compress_chunk(session_id: u64, offset: u64, bytes: Vec<u8>) -> Result<(), String> {
+    let session = write_session(session_id)?;
+    let mut state = session.state.lock().unwrap_or_else(|e| e.into_inner());
+    if state.cancelled || Instant::now() >= session.deadline {
+        return Err("pdf-compress:cancelled".into());
+    }
+    let data = state.data.as_mut().ok_or("pdf-compress:write-session")?;
+    if data.written != offset || bytes.len() as u64 > data.expected_bytes.saturating_sub(offset) {
+        return Err("pdf-compress:output-invalid".into());
+    }
+    data.file
+        .as_mut()
+        .ok_or("pdf-compress:write-session")?
+        .write_all(&bytes)
+        .map_err(|error| {
+            log_pdf_io("TK-PDF-002", "compress-output-chunk", &error);
+            "pdf-compress:output-path"
+        })?;
+    data.written += bytes.len() as u64;
+    Ok(())
+}
+
+#[tauri::command]
+pub(crate) async fn finalize_pdf_compress_write(
+    session_id: u64,
+    diagnostic_incident_id: Option<String>,
+) -> Result<String, String> {
+    with_pdf_incident(diagnostic_incident_id, finalize_pdf_compress_write_inner(session_id)).await
+}
+
+async fn finalize_pdf_compress_write_inner(session_id: u64) -> Result<String, String> {
     let session = write_session(session_id)?;
     let mut data = session
         .state
@@ -186,7 +238,7 @@ pub(crate) async fn finalize_pdf_compress_write(session_id: u64) -> Result<Strin
             .take()
             .ok_or("pdf-compress:write-session")?
             .sync_all()
-            .map_err(|_| "pdf-compress:output-path")?;
+            .map_err(|error| { log_pdf_io("TK-PDF-002", "compress-output-sync", &error); "pdf-compress:output-path" })?;
         if data.written != data.expected_bytes
             || std::fs::metadata(&data.path)
                 .map_err(|_| "pdf-compress:output-path")?
@@ -214,7 +266,8 @@ pub(crate) async fn finalize_pdf_compress_write(session_id: u64) -> Result<Strin
             &["--show-npages".into(), qpdf_path.as_os_str().into()],
         )
         .await?;
-        if super::compress::parse_pdf_compress_page_count(&pages)? != data.expected_pages {
+        if super::compress::parse_pdf_compress_page_count(&pages)
+            .map_err(|_| "pdf-compress:output-invalid".to_string())? != data.expected_pages {
             return Err("pdf-compress:output-invalid".into());
         }
         let mut state = session.state.lock().unwrap_or_else(|e| e.into_inner());
@@ -243,8 +296,7 @@ pub(crate) fn discard_pdf_compress_write(session_id: u64) -> Result<(), String> 
         let mut state = session.state.lock().unwrap_or_else(|e| e.into_inner());
         if !state.committed {
             state.cancelled = true;
-            CANCEL_FLAG.store(true, Ordering::SeqCst);
-            terminate_conversion_process(CURRENT_CHILD_ID.load(Ordering::SeqCst));
+            cancel_owned_conversion(ConversionOwner::PdfCompressWrite(session_id));
             state.data.take();
         }
     }
@@ -300,7 +352,7 @@ mod tests {
         }
     }
     fn fixture() -> Fixture {
-        let root = std::env::temp_dir().join(format!(
+        let root = crate::test_temp_dir().join(format!(
             "toolknit-compress-write-{}-{}",
             std::process::id(),
             std::time::SystemTime::now()
@@ -345,16 +397,17 @@ mod tests {
                 fixture.0.to_string_lossy().into(),
                 candidate.len() as u64,
                 Some(51200),
+                None,
             )
             .await
             .unwrap();
-            assert!(append_pdf_compress_chunk(id, 1, candidate.clone())
+            assert!(append_pdf_compress_chunk(id, 1, candidate.clone(), None)
                 .await
                 .is_err());
-            append_pdf_compress_chunk(id, 0, candidate.clone())
+            append_pdf_compress_chunk(id, 0, candidate.clone(), None)
                 .await
                 .unwrap();
-            let output = finalize_pdf_compress_write(id).await.unwrap();
+            let output = finalize_pdf_compress_write(id, None).await.unwrap();
             assert_eq!(
                 std::fs::metadata(&output).unwrap().len(),
                 candidate.len() as u64
@@ -384,7 +437,8 @@ mod tests {
             input.to_string_lossy().into(),
             fixture.0.to_string_lossy().into(),
             60000,
-            Some(51200)
+            Some(51200),
+            None,
         )
         .await
         .is_err());
@@ -394,15 +448,16 @@ mod tests {
                 fixture.0.to_string_lossy().into(),
                 12,
                 None,
+                None,
             )
         };
         let id = begin().await.unwrap();
-        append_pdf_compress_chunk(id, 0, b"not a pdf!!!".to_vec())
+        append_pdf_compress_chunk(id, 0, b"not a pdf!!!".to_vec(), None)
             .await
             .unwrap();
-        assert!(finalize_pdf_compress_write(id).await.is_err());
+        assert!(finalize_pdf_compress_write(id, None).await.is_err());
         let id = begin().await.unwrap();
-        append_pdf_compress_chunk(id, 0, b"partial".to_vec())
+        append_pdf_compress_chunk(id, 0, b"partial".to_vec(), None)
             .await
             .unwrap();
         discard_pdf_compress_write(id).unwrap();

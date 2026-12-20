@@ -223,9 +223,15 @@ def stop_writer(office, desktop):
 
 @contextmanager
 def writer_session(soffice, profile):
-    prepare_profile(profile)
+    try:
+        prepare_profile(profile)
+    except OSError:
+        raise WordError("temp-profile-write") from None
     restore_extensions(soffice, profile)
-    office, desktop = start_writer(soffice, profile)
+    try:
+        office, desktop = start_writer(soffice, profile)
+    except OSError:
+        raise WordError("runtime-start-failed") from None
     try:
         remember_extensions(soffice, profile)
         yield desktop
@@ -264,9 +270,14 @@ def export_imported_document(desktop, import_source, source, destination, uno, A
             if field_update is not None:
                 field_update.update(summary)
         # No blanket document/field refresh. External/DDE updates stay disabled.
-        document.storeToURL(uno.systemPathToFileUrl(os.path.abspath(destination)),
-            (prop(uno, "FilterName", "writer_pdf_Export"), prop(uno, "Overwrite", False),
-             prop(uno, "FilterData", uno.Any("[]com.sun.star.beans.PropertyValue", (prop(uno, "ExportBookmarks", True), prop(uno, "ExportFormFields", False))))))
+        from com.sun.star.io import IOException
+
+        try:
+            document.storeToURL(uno.systemPathToFileUrl(os.path.abspath(destination)),
+                (prop(uno, "FilterName", "writer_pdf_Export"), prop(uno, "Overwrite", False),
+                 prop(uno, "FilterData", uno.Any("[]com.sun.star.beans.PropertyValue", (prop(uno, "ExportBookmarks", True), prop(uno, "ExportFormFields", False))))))
+        except (OSError, IOException):
+            raise WordError("temp-pdf-write") from None
         return notices
     finally:
         try:
@@ -288,7 +299,7 @@ def validate_pdf(destination):
         f.seek(max(0, size - 8192))
         tail = f.read()
     if start != b"%PDF-" or b"%%EOF" not in tail:
-        raise WordError("render-failed")
+        raise WordError("output-invalid")
 
 
 def write_batch_status(status_path, files):
@@ -304,11 +315,14 @@ def convert_batch_item(desktop, item, uno, AbortPrompts):
     row = {"index": int(item["index"]), "status": "failed", "code": "render-failed"}
     destination = item["destination"]
     try:
-        os.makedirs(os.path.dirname(destination), exist_ok=True)
         try:
-            os.remove(destination)
-        except FileNotFoundError:
-            pass
+            os.makedirs(os.path.dirname(destination), exist_ok=True)
+            try:
+                os.remove(destination)
+            except FileNotFoundError:
+                pass
+        except OSError:
+            raise WordError("temp-pdf-write") from None
         refresh_fields = item.get("refreshFields", False)
         summary = {}
         notices = convert_with_writer(desktop, item["source"], destination, uno, AbortPrompts, refresh_fields, summary)
@@ -326,8 +340,11 @@ def convert_batch_item(desktop, item, uno, AbortPrompts):
 
 
 def convert_batch(soffice, manifest_path, profile, status_path):
-    import uno
-    import unohelper
+    try:
+        import uno
+        import unohelper
+    except ImportError:
+        raise WordError("python-missing") from None
     AbortPrompts = make_abort_handler(uno, unohelper)
     with open(manifest_path, "r", encoding="utf-8") as f:
         items = json.load(f).get("items", [])
@@ -335,7 +352,10 @@ def convert_batch(soffice, manifest_path, profile, status_path):
     with writer_session(soffice, profile) as desktop:
         for item in items:
             results.append(convert_batch_item(desktop, item, uno, AbortPrompts))
-            write_batch_status(status_path, results)
+            try:
+                write_batch_status(status_path, results)
+            except OSError:
+                raise WordError("temp-status-write") from None
     return {"files": results}
 
 
@@ -361,5 +381,12 @@ if __name__ == "__main__":
         else:
             raise WordError("invalid-options")
     except Exception as error:
-        print(json.dumps({"ok": False, "code": str(error) if isinstance(error, WordError) else "render-failed"}))
-        sys.exit(1)
+        code = str(error) if isinstance(error, WordError) else "render-failed"
+        print(json.dumps({"ok": False, "code": code}))
+        # The desktop worker has no stdout pipe. Keep its startup and filesystem codes in sync.
+        sys.exit({
+            "python-missing": 10,
+            "runtime-start-failed": 11,
+            "temp-profile-write": 12,
+            "temp-status-write": 13,
+        }.get(code, 1))

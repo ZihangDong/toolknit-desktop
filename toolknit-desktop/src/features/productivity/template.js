@@ -20,7 +20,8 @@ ${toolTopbarMarkup({ tag: 'ToolKnit · <span data-i18n="productivity.workspace">
         <label class="productivity-check"><input name="regex" type="checkbox"><span data-i18n="productivity.regex">使用正则表达式</span></label>
         <button class="productivity-primary" type="button" data-action="rename" disabled data-i18n="productivity.applyRename">应用重命名</button>
         <button type="button" data-action="undo" disabled data-i18n="productivity.undo">撤销上次重命名</button>
-        <button type="button" data-action="recover-rename" hidden data-i18n="productivity.recoverRename"></button>
+        <button type="button" data-action="recover-rename" hidden disabled data-i18n="productivity.recoverRename">恢复中断的重命名</button>
+        <p class="productivity-error" data-rename-recovery-status role="status" hidden></p>
       </form>
       <div class="productivity-preview"><div class="productivity-toolbar"><h2 data-i18n="productivity.preview">名称预览</h2><div><button type="button" data-action="sort-rename" data-i18n="productivity.sort">按名称排序</button><button type="button" data-action="clear-rename" data-i18n="productivity.clear">清空</button></div></div>
         <p class="productivity-inline" data-rename-summary role="status" aria-live="polite"></p>
@@ -30,7 +31,7 @@ ${toolTopbarMarkup({ tag: 'ToolKnit · <span data-i18n="productivity.workspace">
     </div>
   </section>
   <section data-productivity-panel="task-center" hidden>
-    <div class="productivity-heading"><div><h1 data-i18n="productivity.tasks">任务中心</h1><p data-i18n="productivity.tasksHint">历史保存在本机。Word 任务可在重启后恢复到转换页；其他工具的重试适用于当前会话。</p></div><button type="button" data-action="clear-tasks" data-i18n="productivity.clearFinished">清除已结束记录</button></div>
+    <div class="productivity-heading"><div><h1 data-i18n="productivity.tasks">任务中心</h1><p data-i18n="productivity.tasksHint">历史保存在本机。Word、图片与音视频批量任务可在重启后恢复；重试会跳过已成功的文件，并检查源文件是否变更。</p></div><button type="button" data-action="clear-tasks" data-i18n="productivity.clearFinished">清除已结束记录</button></div>
     <p data-task-storage-warning class="productivity-error" data-i18n="productivity.storageUnavailable" hidden>本机存储不可用，当前历史仅在本次会话保留。</p>
     <div class="productivity-toolbar"><label class="productivity-search"><span class="sr-only" data-i18n="productivity.searchTasks">搜索任务</span><input data-task-search data-i18n-placeholder="productivity.searchTasks" placeholder="搜索任务"></label><label><span class="sr-only" data-i18n="productivity.filter">筛选状态</span><select data-task-filter><option value="all" data-i18n="productivity.all">全部状态</option><option value="active" data-i18n="productivity.active">处理中</option><option value="succeeded" data-i18n="productivity.succeeded">已完成</option><option value="failed" data-i18n="productivity.failed">失败</option><option value="cancelled" data-i18n="productivity.cancelled">已取消</option><option value="interrupted" data-i18n="productivity.interrupted">已中断</option></select></label></div>
     <p class="productivity-inline" data-task-summary role="status" aria-live="polite"></p><div data-task-rows></div>
@@ -44,6 +45,8 @@ ${toolTopbarMarkup({ tag: 'ToolKnit · <span data-i18n="productivity.workspace">
         <label><span data-i18n="productivity.input">输入类型</span><select name="input"><option value="images" data-i18n="productivity.images">图片</option><option value="pdf">PDF</option></select></label>
         <label><span data-i18n="productivity.quality">图片质量</span><select name="quality"><option value="clear" data-i18n="productivity.qualityClear">清晰</option><option value="balanced" data-i18n="productivity.qualityBalanced">均衡</option><option value="small" data-i18n="productivity.qualitySmall">较小文件</option></select></label>
         <label class="productivity-check"><input name="number" type="checkbox" checked><span data-i18n="productivity.addNumbers">添加连续页码</span></label>
+        <label class="productivity-check"><input name="grayscale" type="checkbox"><span data-flow-grayscale>图片转为灰度</span></label>
+        <label class="productivity-check"><input name="reverse" type="checkbox"><span data-flow-reverse>倒序排列全部页面</span></label>
         <label><span data-i18n="productivity.startPage">页码从此开始</span><input name="start" type="number" min="1" max="999999" value="1"></label>
         <label><span data-i18n="productivity.presetName">自定义预设名称</span><input name="presetName" maxlength="60" autocomplete="off"></label>
         <div class="productivity-fields"><button type="button" data-action="save-preset" data-i18n="productivity.savePreset">保存预设</button><button type="button" data-action="delete-preset" disabled data-i18n="productivity.deletePreset">删除预设</button></div>

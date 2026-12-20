@@ -1,10 +1,10 @@
 import assert from 'node:assert/strict';
 import { mkdtemp, mkdir, writeFile, rm } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
+import { testTempDir } from './lib/test-workspace.mjs';
 import path from 'node:path';
 import { checkInstalledDependencies } from './check-dependency-lock.mjs';
 
-const root = await mkdtemp(path.join(tmpdir(), 'toolknit-dependency-lock-'));
+const root = await mkdtemp(path.join(testTempDir(), 'toolknit-dependency-lock-'));
 const write = (file, value) => writeFile(path.join(root, file), JSON.stringify(value));
 try {
   await mkdir(path.join(root, 'node_modules/parser'), { recursive: true });

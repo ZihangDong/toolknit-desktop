@@ -1,3 +1,4 @@
+import { getLocalStorage } from './platform/safe-storage.js';
 import { readResponseTextLimited } from './core/bounded-response.js';
 
 export const UPDATE_DOWNLOAD_PAGE = 'https://toolknit.com/exe.html';
@@ -105,7 +106,7 @@ function readCache(storage) {
 }
 
 export function createUpdateService({
-  fetchImpl = globalThis.fetch?.bind(globalThis), storage = globalThis.localStorage,
+  fetchImpl = globalThis.fetch?.bind(globalThis), storage = getLocalStorage(),
   now = () => Date.now(), timeoutMs = REQUEST_TIMEOUT_MS
 } = {}) {
   let inFlight = null;

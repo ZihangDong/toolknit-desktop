@@ -1,4 +1,12 @@
-# ToolKnit Desktop V3.0 维护规范
+# ToolKnit Desktop V3 维护规范
+
+## 3.5.0 发布候选版维护入口
+
+- [源码构建与双安装包打包](../../BUILD.md#生产构建)
+- [应用内更新、首次公告及许可维护](UPDATE_AND_LICENSE_MAINTENANCE.zh-CN.md)
+- [安装包验收与分发校验](RELEASE_INSTALLER_GATE.zh-CN.md)
+- [离线安装与 WebView2 启动验证](WINDOWS_INSTALLER_VALIDATION.zh-CN.md#v35-验收步骤)
+- [3.5.0 发布说明](../../docs/desktop-update.md) · [English](../../docs/desktop-update.en.md)
 
 ## V3.3 Word 转 PDF（2026-11-02）
 
@@ -6,7 +14,7 @@
 
 转换页不再预览 PDF，点击后先显示遮罩，结果可定位文件、交接 PDF 编辑器或关闭重置。编辑器 `openWithFile` 返回导入结果；交接清理原页，关闭/重开隔离迟到结果。运行时仅缓存生成的扩展注册，保留每批独立配置、禁用宏和外链更新，不缓存用户资料。
 
-## 当前开发版本：V3.3（2026-10-28）
+## V3.3 开发记录（2026-10-28）
 
 记录模式的三个功能独立于截图快捷键注册。原生 `quick_screenshot/configure` 默认只在快捷键值改变时注册，前端快捷键保存/重置/禁用传可选 `updateShortcut: true` 支持原值重试，历史开关与记录模式不传该意图。快照是进入模式前的恢复目标，不是实时状态；不能仅凭快照全 false 判断当前三个功能均关闭。失败反馈只输出稳定错误代码与步骤，不回显原生异常里的路径或私人数据。
 
@@ -14,7 +22,7 @@ PDF 多页派生输出使用 `core/pdf-page-copy.js`：按目标/来源复用资
 
 编辑器预览与导出选择互相独立：首次载入全选，点击缩略图切页，勾选/反选控制导出；部分导出不标记整个文档已保存。最近画布最多 3 张、合计 1,600 万像素；解码页面默认保留 6 个，进行中的租约不提前清理。重置和销毁必须释放缓存，过期文本提取不得清理或覆盖新画面。回归入口为 `test:pdf-editor`、`test:pdf-editor-exporter` 和 `test:pdf-editor-creation-browser`。
 
-当前工作分支为 `V3.3`，源码内部版本 3.3.0，尚未发布；正式桌面版与 npm CLI/MCP 均为 3.2.0。73 个工具、12 个分类、77 项 CLI/MCP 是 V3.3 的继承基线；新增 Word 转 PDF 后，当前开发目录为 74 个桌面工具、12 个分类、78 项 CLI/MCP。只有本轮新增能力进入首页「V3.3 新功能」。后续变化写入根目录 `changelog.md` 的 V3.3 未发布节；`docs/desktop-update.md` 保持 V3.2 正式内容。
+这一阶段的 `V3.3` 分支使用源码版本 3.3.0，当时的正式桌面版与 npm CLI/MCP 均为 3.2.0。73 个工具、12 个分类、77 项 CLI/MCP 是 V3.3 的继承基线。新增 Word 转 PDF 后，该开发目录包含 74 个桌面工具、12 个分类、78 项 CLI/MCP。只有这一轮新增能力进入首页「V3.3 新功能」。当时的开发变化记入根目录 `changelog.md` 的 V3.3 未发布节，`docs/desktop-update.md` 沿用 V3.2 正式说明。
 
 升版同步 package/锁文件、Tauri/Cargo、运行时回退、CLI/MCP 版本、网络 User-Agent、界面与法律版本；CLI 目录标题由 package 版本生成，官方 SDK 测试从 manifest 核对版本。用户数据、存储键、模型、许可正文和旧发布记录不变；下方均为既有维护规范或历史验证。
 
@@ -371,7 +379,7 @@ PDF 压缩的保结构/图像化、目标字节、写入和共享核心边界见
 
 ## 提交与发布
 
-- 版本检查、强制更新弹框与许可变更按 [版本与许可维护说明](UPDATE_AND_LICENSE_MAINTENANCE.zh-CN.md) 核对；准备好官网安装包后再发布正式标签，保留既有 Apache-2.0 和第三方授权。
+- 按维护指南核对应用内更新、首次公告和许可声明。确认两个安装包通过验收，官网与七彩云文件可用，再公开上游 GitHub Release。 [更新与许可维护](UPDATE_AND_LICENSE_MAINTENANCE.zh-CN.md) · [发布维护步骤](../../docs/desktop-update.md#发布维护)
 
 - 每个独立阶段使用一个语义明确的本地 Git checkpoint。
 - 提交前检查 `git status`、`git diff --check`、测试结果和生成物是否被忽略。

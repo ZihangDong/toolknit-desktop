@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { mkdtemp, rm, stat } from 'node:fs/promises';
-import os from 'node:os';
+import { testTempDir } from './lib/test-workspace.mjs';
 import path from 'node:path';
 import { convertVideoBatch } from '../cli/lib/video-runtime.mjs';
 import { ToolKnitError } from '../cli/lib/errors.mjs';
@@ -16,7 +16,7 @@ async function makeVideo(command, filePath, frequency) {
   assert.equal(result.code, 0, result.stderr);
 }
 
-const directory = await mkdtemp(path.join(os.tmpdir(), 'toolknit-video-convert-'));
+const directory = await mkdtemp(path.join(testTempDir(), 'toolknit-video-convert-'));
 try {
   const command = await resolveFfmpeg();
   const firstInput = path.join(directory, 'first.mp4');

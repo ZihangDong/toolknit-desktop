@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { mkdtemp, writeFile, readFile, readdir, rm, mkdir, symlink, link } from 'node:fs/promises';
 import path from 'node:path';
-import os from 'node:os';
+import { testTempDir } from './lib/test-workspace.mjs';
 import { execFileSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { PDFDocument, StandardFonts, degrees } from 'pdf-lib';
@@ -11,7 +11,7 @@ import { listTools, executeTool } from '../cli/lib/tool-registry.mjs';
 import { readInputFile, writeOutputFile } from '../cli/lib/safe-files.mjs';
 import { EXTENDED_OPERATIONS } from '../cli/lib/extended-tools.mjs';
 
-const root = await mkdtemp(path.join(os.tmpdir(), 'toolknit-v32-cli-'));
+const root = await mkdtemp(path.join(testTempDir(), 'toolknit-v32-cli-'));
 const call = (name, args, options = {}) => executeTool(`toolknit_${name}`, args, options);
 const denied = (work, code) => assert.rejects(work, error => error.code === code);
 try {
@@ -49,6 +49,10 @@ try {
   await denied(call('uuid', { count: '2' }), 'INVALID_ARGUMENT');
   const jwt = `${Buffer.from('{"alg":"none"}').toString('base64url')}.${Buffer.from('{"sub":"fixture"}').toString('base64url')}.signature`;
   const decoded = await call('jwt_decode', { text: jwt }); assert.equal(decoded.signature_verified, false); assert.equal(decoded.signature, undefined); assert.equal(decoded.payload.sub, 'fixture');
+  const claims = '{"loginid":393012345678906098,"exp":1700000000}';
+  const exact = await call('jwt_decode', { text: `e30.${Buffer.from(claims).toString('base64url')}.` });
+  assert.deepEqual(exact.payload, { loginid: '393012345678906098', exp: 1700000000 });
+  assert.equal((await call('json', { text: claims, indent: 'compact' })).text, claims);
   assert.equal((await call('hash', { text: 'abc' })).checksum, createHash('sha256').update('abc').digest('hex'));
   assert.equal((await call('timestamp', { timestamp: 0, unit: 'seconds' })).iso, '1970-01-01T00:00:00.000Z');
   await denied(call('timestamp', { iso: '2026-10-22' }), 'INVALID_ARGUMENT');

@@ -1,3 +1,5 @@
+import { readLimitedBinaryFile } from '../../platform/binary-input.js';
+import { reportFeatureFailure } from '../../platform/feature-diagnostics.js';
 import pdfWorkerUrl from 'pdfjs-dist/legacy/build/pdf.worker.mjs?url';
 import { pdfjsDocumentOptions, destroyPdfDocument } from '../../shared/pdfjs-options.js';
 import { createLifecycleScope } from '../../app/tool-lifecycle.js';
@@ -308,7 +310,7 @@ export function initPdfPageNumberTool({
   async function readFileBytes(file) {
     if (isTauri && file.path) {
       const invoke = await getInvoke();
-      return asUint8Array(await invoke('read_file_bytes', { path: file.path }));
+      return asUint8Array(await readLimitedBinaryFile(invoke, { path: file.path, maxBytes: PDF_PAGE_NUMBER_LIMITS.maxTotalBytes }));
     }
     return new Uint8Array(await file.arrayBuffer());
   }
@@ -538,7 +540,7 @@ export function initPdfPageNumberTool({
       view.focus(successOk || successOpenFolder);
     } catch (error) {
       if (!operation.silent && isOpenSession(owner) && !isCancellation(error)) {
-        console.error('[PDF Page Number] export failed:', error);
+        reportFeatureFailure('pdf-page-number', 'export', error);
         showToast(exportErrorMessage(error), 9000);
       }
     } finally {
@@ -553,7 +555,7 @@ export function initPdfPageNumberTool({
       const invoke = await getInvoke();
       await invoke('open_path', { path: result.outputPath || result.outputDir });
     } catch (error) {
-      console.error('[PDF Page Number] open output folder failed:', error);
+      reportFeatureFailure('pdf-page-number', 'output-open', error);
       showToast(t('home.pdfPageNumber.openFolderFailed'));
     }
   }
@@ -592,7 +594,7 @@ export function initPdfPageNumberTool({
       owner.use(unlisten);
     } catch (error) {
       if (isOpenSession(owner)) {
-        console.error('[PDF Page Number] native drag-drop setup failed:', error);
+        reportFeatureFailure('pdf-page-number', 'drag-register', error);
       }
     }
   }

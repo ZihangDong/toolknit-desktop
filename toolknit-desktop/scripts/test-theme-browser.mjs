@@ -6,10 +6,11 @@ import path from 'node:path';
 import { preview } from 'vite';
 import { THEME_PRESETS, APPEARANCE_STORAGE_KEY } from '../src/app/theme-palette.js';
 import { auditVisibleColors } from './lib/theme-color-audit.mjs';
+import { captureBrowserFailure } from './lib/browser-failure-evidence.mjs';
 const require=createRequire(process.env.TOOLKNIT_TEST_MODULES ? path.join(process.env.TOOLKNIT_TEST_MODULES,'package.json') : import.meta.url);
 const {chromium}=require('playwright');
-const output=path.resolve('tmp/theme-browser');await mkdir(output,{recursive:true});
-const server=await preview({configFile:false,logLevel:'error',preview:{host:'127.0.0.1',port:0,open:false}});
+const output=path.resolve(process.env.TOOLKNIT_TEST_OUTPUT||'tmp/test-runs/theme-browser');await mkdir(output,{recursive:true});
+const server=await preview({configFile:false,build:{outDir:process.env.TOOLKNIT_TEST_DIST||'dist'},logLevel:'error',preview:{host:'127.0.0.1',port:0,open:false}});
 const url=server.resolvedUrls.local[0];
 const browser=await chromium.launch({headless:true,executablePath:process.env.TOOLKNIT_TEST_BROWSER,args:['--autoplay-policy=no-user-gesture-required']});
 const context=await browser.newContext({viewport:{width:1400,height:900},reducedMotion:'reduce'});
@@ -135,5 +136,6 @@ try{
   await page.locator('#homeV2Settings').click();await settle();await page.locator('[data-palette-choice="rose"]').click();await second.waitForFunction(()=>document.documentElement.dataset.palette==='rose');await second.close();
   done('same-origin windows synchronize saved appearance');
   assert.deepEqual(report.errors,[]);
-}finally{await writeFile(path.join(output,'report.json'),JSON.stringify(report,null,2));await browser.close();await server.close();}
+}catch(error){report.failure=error.stack||String(error);await captureBrowserFailure(browser,output,error);throw error;}
+finally{await writeFile(path.join(output,'report.json'),JSON.stringify(report,null,2));await browser.close();await server.close();}
 console.log(`Appearance browser checks passed. Report: ${output}`);

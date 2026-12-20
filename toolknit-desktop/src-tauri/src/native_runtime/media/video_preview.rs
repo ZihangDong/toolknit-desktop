@@ -493,7 +493,7 @@ mod video_preview_contract_tests {
             .duration_since(std::time::UNIX_EPOCH)
             .expect("system clock is valid")
             .as_nanos();
-        let directory = std::env::temp_dir().join(format!(
+        let directory = crate::test_temp_dir().join(format!(
             "toolknit-video-preview-{}-{}",
             std::process::id(),
             unique
@@ -583,9 +583,10 @@ pub(crate) async fn extract_video_frame(
     output_dir: String,
     timestamp_ms: u64,
     format: String,
+    task_id: Option<String>,
 ) -> Result<VideoFrameResult, String> {
     use tauri::Emitter;
-    let _guard = begin_conversion()?;
+    let _guard = begin_task_conversion(task_id.as_deref())?;
     let input = validate_audio_extract_input(&input_path)?;
     if timestamp_ms > 24 * 60 * 60 * 1000 {
         return Err("video-frame:invalid-timestamp".to_string());
@@ -640,16 +641,21 @@ pub(crate) async fn extract_video_frame(
     {
         command.creation_flags(0x08000000);
     }
-    let result = command
+    let child = command
+        .kill_on_drop(true)
         .spawn()
-        .map_err(|_| "video-frame:engine-failed".to_string())?
-        .wait_with_output()
-        .await
         .map_err(|_| "video-frame:engine-failed".to_string())?;
+    let process = track_conversion_child(child.id());
+    let result = child.wait_with_output().await;
+    drop(process);
     if CANCEL_FLAG.load(Ordering::SeqCst) {
         let _ = std::fs::remove_file(&temporary);
         return Err("video-frame:cancelled".to_string());
     }
+    let result = result.map_err(|_| {
+        let _ = std::fs::remove_file(&temporary);
+        "video-frame:engine-failed".to_string()
+    })?;
     if !result.status.success()
         || !temporary.is_file()
         || std::fs::metadata(&temporary).map(|m| m.len()).unwrap_or(0) == 0
@@ -731,11 +737,12 @@ pub(crate) async fn extract_video_gif(
     frame_rate: Option<u32>,
     width: Option<u32>,
     quality: Option<String>,
+    task_id: Option<String>,
 ) -> Result<VideoGifResult, String> {
     use tauri::Emitter;
     const MAX_GIF_DURATION_MS: u64 = 30_000;
     const MAX_GIF_OUTPUT_BYTES: u64 = 500 * 1024 * 1024;
-    let _guard = begin_conversion()?;
+    let _guard = begin_task_conversion(task_id.as_deref())?;
     let input = validate_audio_extract_input(&input_path)?;
     if end_ms <= start_ms || end_ms - start_ms > MAX_GIF_DURATION_MS || end_ms > 24 * 60 * 60 * 1000
     {
@@ -796,16 +803,21 @@ pub(crate) async fn extract_video_gif(
     {
         command.creation_flags(0x08000000);
     }
-    let result = command
+    let child = command
+        .kill_on_drop(true)
         .spawn()
-        .map_err(|_| "video-gif:engine-failed".to_string())?
-        .wait_with_output()
-        .await
         .map_err(|_| "video-gif:engine-failed".to_string())?;
+    let process = track_conversion_child(child.id());
+    let result = child.wait_with_output().await;
+    drop(process);
     if CANCEL_FLAG.load(Ordering::SeqCst) {
         let _ = std::fs::remove_file(&temporary);
         return Err("video-gif:cancelled".to_string());
     }
+    let result = result.map_err(|_| {
+        let _ = std::fs::remove_file(&temporary);
+        "video-gif:engine-failed".to_string()
+    })?;
     let metadata =
         std::fs::metadata(&temporary).map_err(|_| "video-gif:engine-failed".to_string())?;
     if !result.status.success() || !metadata.is_file() || metadata.len() == 0 {

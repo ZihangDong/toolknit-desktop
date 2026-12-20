@@ -1,6 +1,8 @@
+import { reportFeatureFailure } from '../../platform/feature-diagnostics.js';
 import { createLifecycleScope } from '../../app/tool-lifecycle.js';
 import { onLangChange, t as defaultTranslate } from '../../i18n.js';
 import { loadTauriDialog, loadTauriWebview, tauriCorePromise, tauriEventPromise } from '../../platform/tauri-runtime.js';
+import { createSessionFilePicker } from '../../shared/session-file-picker.js';
 import {
   AudioExtractError,
   assertAudioExtractInput,
@@ -82,13 +84,19 @@ export function createAudioExtractController({
   const successPath = query('[data-audio-extract-success-path]');
 
   let session = null;
-  let sessionSequence = 0;
   let operationSequence = 0;
   let activeOperation = null;
   let plasma = null;
   let nativeDropUnlisten = null;
   let state = createEmptyState();
   let disposed = false;
+  const selectFile = createSessionFilePicker({
+    isTauri,
+    loadDialog,
+    getSession: () => session,
+    isCurrent,
+    canPick: () => !state.processing
+  });
 
   function createEmptyState() {
     return { inputPath: '', fileName: '', fileSize: 0, outputPath: '', targetFormat: 'MP3', trackIndex: null, tracks: [], ready: false, processing: false };
@@ -99,7 +107,7 @@ export function createAudioExtractController({
   }
 
   function isCurrent(owner, operationId = null) {
-    return !disposed && session === owner && !owner.closed && overlay.classList.contains('visible')
+    return Boolean(owner) && !disposed && session === owner && !owner.disposed && overlay.classList.contains('visible')
       && (operationId === null || activeOperation?.id === operationId);
   }
 
@@ -170,8 +178,10 @@ export function createAudioExtractController({
   }
 
   function resetState() {
-    if (activeOperation?.processing && isTauri) {
-      void tauriCore.then(({ invoke }) => invoke('cancel_convert', { toolknitTaskTool: 'audio-extract' })).catch(() => {});
+    operationSequence += 1;
+    const taskId = activeOperation?.taskId;
+    if (taskId) {
+      void tauriCore.then(({ invoke }) => invoke('cancel_convert', { taskId })).catch(() => {});
     }
     activeOperation = null;
     state = createEmptyState();
@@ -187,37 +197,33 @@ export function createAudioExtractController({
     return keys[code] ? copy(keys[code]) : copy('failed');
   }
 
-  async function chooseFile() {
-    if (!session || state.processing) return;
-    const owner = session;
-    if (isTauri) {
-      try {
-        const { open } = await loadDialog();
-        const selected = await open({ multiple: false, filters: [{ name: 'Video Files', extensions: VIDEO_EXTENSIONS }] });
-        if (isCurrent(owner) && typeof selected === 'string') await loadVideoFile({ path: selected, name: fileNameFromPath(selected) });
-      } catch (error) {
-        notify(errorMessage(error));
-      }
-      return;
-    }
-    const input = documentRef.createElement('input');
-    input.type = 'file';
-    input.accept = VIDEO_EXTENSIONS.map(extension => `.${extension}`).join(',');
-    input.addEventListener('change', () => { const file = input.files?.[0]; if (file) void loadVideoFile(file); }, { once: true });
-    input.click();
+  function chooseFile() {
+    const revision = operationSequence;
+    return selectFile({
+      nativeOptions: { multiple: false, filters: [{ name: 'Video Files', extensions: VIDEO_EXTENSIONS }] },
+      browserOptions: { document: documentRef, accept: VIDEO_EXTENSIONS.map(extension => `.${extension}`).join(',') },
+      onSelected: selected => {
+        if (revision !== operationSequence) return;
+        const file = typeof selected === 'string' ? { path: selected, name: fileNameFromPath(selected) } : selected[0];
+        return loadVideoFile(file);
+      },
+      onError: error => notify(errorMessage(error))
+    });
   }
 
   async function loadVideoFile(file) {
     const owner = session;
     if (!owner || state.processing) return;
     const runId = ++operationSequence;
-    state = { ...createEmptyState(), targetFormat: state.targetFormat, fileName: file?.name || fileNameFromPath(file?.path), inputPath: file?.path || '', fileSize: Number(file?.size) || 0 };
+    const inputPath = file?.path || '';
+    state = { ...createEmptyState(), targetFormat: state.targetFormat, fileName: file?.name || fileNameFromPath(inputPath), inputPath, fileSize: Number(file?.size) || 0 };
     renderState();
     try {
       let invoke = null;
-      if (isTauri && state.inputPath) {
+      if (isTauri && inputPath) {
         ({ invoke } = await tauriCore);
-        const size = Number(await invoke('get_file_size', { path: state.inputPath }));
+        if (!isCurrent(owner) || runId !== operationSequence) return;
+        const size = Number(await invoke('get_file_size', { path: inputPath }));
         if (!isCurrent(owner) || runId !== operationSequence) return;
         state.fileSize = size;
       }
@@ -230,7 +236,7 @@ export function createAudioExtractController({
         renderState();
         return;
       }
-      const probe = await invoke('probe_video', { inputPath: state.inputPath });
+      const probe = await invoke('probe_video', { inputPath });
       if (!isCurrent(owner, null) || runId !== operationSequence) return;
       state.tracks = Array.isArray(probe?.audio_tracks) ? probe.audio_tracks : [];
       state.fileMeta = state.tracks.length ? [formatDuration(probe.duration), formatFileSize(probe.file_size)].join(' · ') : copy('noAudioTrack');
@@ -253,7 +259,8 @@ export function createAudioExtractController({
     }
     let targetFormat;
     try { targetFormat = normalizeAudioExtractFormat(state.targetFormat); } catch (error) { notify(errorMessage(error)); return; }
-    const operation = { id: ++operationSequence, owner, processing: true };
+    const operation = { id: ++operationSequence, taskId: null };
+    const { inputPath, trackIndex } = state;
     activeOperation = operation;
     state.processing = true;
     renderState();
@@ -262,17 +269,22 @@ export function createAudioExtractController({
     let unlisten = null;
     try {
       const [{ invoke }, { listen }] = await Promise.all([tauriCore, tauriEvents]);
+      if (!isCurrent(owner, operation.id)) return;
       const outputDir = await getOutputDir('Audio');
       if (!isCurrent(owner, operation.id)) return;
       if (!await ensureFfmpegAvailable()) throw new Error('audio-extract:runtime-unavailable');
       if (!isCurrent(owner, operation.id)) return;
-      unlisten = await listen('audio-extract-progress', event => {
+      const rawUnlisten = await listen('audio-extract-progress', event => {
         if (!isCurrent(owner, operation.id)) return;
         const data = event?.payload || {};
         const value = Number(data.progress);
         setProgress(Number.isFinite(value) ? Math.min(98, Math.max(4, Math.round(value * 100))) : 20, progressMessage(data.status));
       });
-      const result = await invoke('extract_audio', { inputPath: state.inputPath, outputDir, targetFormat, trackIndex: normalizeAudioTrackIndex(state.trackIndex) });
+      unlisten = owner.use(rawUnlisten);
+      if (!isCurrent(owner, operation.id)) return;
+      const taskId = operation.taskId = crypto.randomUUID();
+      const result = await invoke('extract_audio', { inputPath, outputDir, targetFormat, trackIndex: normalizeAudioTrackIndex(trackIndex), taskId });
+      operation.taskId = null;
       if (!isCurrent(owner, operation.id)) return;
       if (!result?.success || !result.output_path) throw new Error(result?.error || 'audio-extract:failed');
       state.outputPath = result.output_path;
@@ -285,9 +297,10 @@ export function createAudioExtractController({
     } catch (error) {
       if (isCurrent(owner, operation.id)) notify(errorMessage(error));
     } finally {
+      operation.taskId = null;
       unlisten?.();
-      if (activeOperation === operation) activeOperation = null;
-      if (isCurrent(owner, null)) {
+      if (isCurrent(owner, operation.id)) {
+        activeOperation = null;
         state.processing = false;
         processMask?.classList.remove('visible');
         setProgress(0);
@@ -298,8 +311,7 @@ export function createAudioExtractController({
 
   function close() {
     if (!session) return;
-    session.closed = true;
-    operationSequence += 1;
+    session.dispose();
     resetState();
     plasma && disposeStandardToolPlasma(plasma);
     plasma = null;
@@ -310,8 +322,8 @@ export function createAudioExtractController({
 
   function open() {
     if (disposed) return;
-    if (session && !session.closed) return;
-    session = { id: ++sessionSequence, closed: false };
+    if (session) return;
+    session = createLifecycleScope();
     overlay.classList.add('visible');
     overlay.setAttribute('aria-hidden', 'false');
     if (background && !plasma) plasma = initStandardToolPlasma(background);
@@ -353,7 +365,7 @@ export function createAudioExtractController({
     try {
       const { getCurrentWebview } = await loadTauriWebview();
       const unlisten = await getCurrentWebview().onDragDropEvent(event => {
-        if (!session || session.closed || !overlay.classList.contains('visible') || state.processing) return;
+        if (!isCurrent(session) || state.processing) return;
         const payload = event?.payload || {};
         if (payload.type === 'enter' || payload.type === 'over') setDropVisible(true);
         else if (payload.type === 'leave') setDropVisible(false);
@@ -366,7 +378,7 @@ export function createAudioExtractController({
       if (disposed) unlisten?.();
       else nativeDropUnlisten = unlisten;
     } catch (error) {
-      console.warn('Cannot register audio extract drag and drop:', error);
+      reportFeatureFailure('audio-extract', 'drag-register', error);
     }
   }
 

@@ -26,6 +26,7 @@
         "screenshot-windows",
         "desktop-feedback",
         "file-search-windows",
+        "recording-toolbar",
         {
           "identifier": "qa-devtools",
           "description": "Local DevTools shortcut for explicitly requested test installers.",
@@ -33,7 +34,8 @@
             "main"
           ],
           "permissions": [
-            "core:webview:allow-internal-toggle-devtools"
+            "core:webview:allow-internal-toggle-devtools",
+            "core:path:allow-resolve-directory"
           ]
         }
       ]

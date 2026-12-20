@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
 import { copyFile, mkdir, mkdtemp, readFile, rm, stat, writeFile } from 'node:fs/promises';
 import { createServer } from 'node:http';
-import os from 'node:os';
+import { testTempDir } from './lib/test-workspace.mjs';
 import path from 'node:path';
 import JSZip from 'jszip';
 import { PDFDocument } from 'pdf-lib';
@@ -185,7 +185,7 @@ function createMcpClient(environment = {}) {
   };
 }
 
-const fixtureDirectory = await mkdtemp(path.join(os.tmpdir(), 'toolknit-cli-mcp-'));
+const fixtureDirectory = await mkdtemp(path.join(testTempDir(), 'toolknit-cli-mcp-'));
 let providerServer;
 try {
   const firstPdf = path.join(fixtureDirectory, 'first.pdf');

@@ -1,5 +1,5 @@
 {
-  "version": "3.4.0",
+  "version": "3.5.0",
   "node": ">=22.13.0",
   "tools": [
     {
@@ -4127,6 +4127,12 @@
       "note": "PDF page selection, visual redaction and verification require the desktop editor."
     },
     {
+      "desktop": "pdf-to-excel",
+      "scope": "desktop-only",
+      "tools": [],
+      "note": "PDF OCR, table review and spreadsheet export require the desktop workbench; no CLI/MCP entry exists."
+    },
+    {
       "desktop": "table-scan",
       "scope": "desktop-only",
       "tools": [],
@@ -4185,6 +4191,12 @@
       "scope": "desktop-only",
       "tools": [],
       "note": "Interactive selection, annotations and pinned windows require a visible desktop session."
+    },
+    {
+      "desktop": "screen-recording",
+      "scope": "desktop-only",
+      "tools": [],
+      "note": "Selecting and recording a display or app window requires an interactive Windows desktop session."
     },
     {
       "desktop": "clipboard-history",
@@ -4553,6 +4565,12 @@
         "toolknit_image_icons"
       ],
       "note": ""
+    },
+    {
+      "desktop": "logo-design",
+      "scope": "desktop-only",
+      "tools": [],
+      "note": "Logo editing, live preview and SVG/PNG export are available in the desktop designer."
     },
     {
       "desktop": "taskbar-appearance",

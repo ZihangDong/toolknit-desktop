@@ -273,20 +273,20 @@ pub(crate) async fn convert_video_file(
     extension: &'static str,
     current: usize,
     total: usize,
-) -> Result<(), String> {
-    use tauri::Emitter;
+    diagnostic_incident_id: Option<&str>,
+    task_id: Option<&str>,
+) -> Result<(), MediaConvertError> {
     use tokio::io::{AsyncBufReadExt, AsyncReadExt, BufReader};
 
     if CANCEL_FLAG.load(Ordering::SeqCst) {
-        return Err("video-convert:cancelled".to_string());
+        return Err(MediaConvertError::new("CANCELLED", "video-convert:cancelled"));
     }
     let file_name = input
         .file_name()
         .and_then(|value| value.to_str())
         .unwrap_or("video")
         .to_string();
-    let _ = app_handle.emit(
-        "convert-progress",
+    let _ = conversion_history::emit_progress(&app_handle, task_id,
         ConvertProgress {
             file_name: file_name.clone(),
             current,
@@ -299,9 +299,10 @@ pub(crate) async fn convert_video_file(
         .await
         .unwrap_or(0.0);
     if CANCEL_FLAG.load(Ordering::SeqCst) {
-        return Err("video-convert:cancelled".to_string());
+        return Err(MediaConvertError::new("CANCELLED", "video-convert:cancelled"));
     }
-    let temporary_path = create_video_convert_temp_path(&output_dir, extension)?;
+    let temporary_path = create_video_convert_temp_path(&output_dir, extension)
+        .map_err(|error| MediaConvertError::new(MEDIA_OUTPUT, error))?;
     let mut command = tokio::process::Command::new(&ffmpeg_path);
     command
         .arg("-y")
@@ -353,52 +354,46 @@ pub(crate) async fn convert_video_file(
     }
 
     let mut child = command
+        .kill_on_drop(true)
         .spawn()
-        .map_err(|_| "video-convert:failed".to_string())?;
+        .map_err(|error| {
+            log::warn!(target: "toolknit::media", "error_id=TK-MEDIA-001 stage=video-convert-spawn reason=io io_kind={:?} os_code={:?}", error.kind(), error.raw_os_error());
+            MediaConvertError::new(MEDIA_START, "video-convert:failed")
+        })?;
     let child_id = match child.id() {
         Some(id) => id,
         None => {
+            log::warn!(target: "toolknit::media", "error_id=TK-MEDIA-001 stage=video-convert-spawn reason=process-id-unavailable");
             let _ = child.kill().await;
             let _ = std::fs::remove_file(&temporary_path);
-            return Err("video-convert:failed".to_string());
+            return Err(MediaConvertError::new(MEDIA_START, "video-convert:failed"));
         }
     };
-    active_video_children()
-        .lock()
-        .unwrap_or_else(|poisoned| poisoned.into_inner())
-        .insert(child_id);
-    if CANCEL_FLAG.load(Ordering::SeqCst) {
-        terminate_conversion_process(child_id);
-    }
+    let process = track_conversion_child(Some(child_id));
 
     let stdout = match child.stdout.take() {
         Some(stdout) => stdout,
         None => {
+            log::warn!(target: "toolknit::media", "error_id=TK-MEDIA-003 stage=video-convert-stdout reason=pipe-unavailable");
             terminate_conversion_process(child_id);
-            active_video_children()
-                .lock()
-                .unwrap_or_else(|poisoned| poisoned.into_inner())
-                .remove(&child_id);
             let _ = child.wait().await;
             let _ = std::fs::remove_file(&temporary_path);
-            return Err("video-convert:failed".to_string());
+            return Err(MediaConvertError::new(MEDIA_PROCESS, "video-convert:failed"));
         }
     };
     let stderr = match child.stderr.take() {
         Some(stderr) => stderr,
         None => {
+            log::warn!(target: "toolknit::media", "error_id=TK-MEDIA-003 stage=video-convert-stderr reason=pipe-unavailable");
             terminate_conversion_process(child_id);
-            active_video_children()
-                .lock()
-                .unwrap_or_else(|poisoned| poisoned.into_inner())
-                .remove(&child_id);
             let _ = child.wait().await;
             let _ = std::fs::remove_file(&temporary_path);
-            return Err("video-convert:failed".to_string());
+            return Err(MediaConvertError::new(MEDIA_PROCESS, "video-convert:failed"));
         }
     };
     let progress_app = app_handle.clone();
     let progress_name = file_name.clone();
+    let progress_task_id = task_id.map(str::to_owned);
     let progress_task = tokio::spawn(async move {
         let mut lines = BufReader::new(stdout).lines();
         while let Ok(Some(line)) = lines.next_line().await {
@@ -408,8 +403,7 @@ pub(crate) async fn convert_video_file(
                 } else {
                     0.0
                 };
-                let _ = progress_app.emit(
-                    "convert-progress",
+                let _ = conversion_history::emit_progress(&progress_app, progress_task_id.as_deref(),
                     ConvertProgress {
                         file_name: progress_name.clone(),
                         current,
@@ -428,27 +422,26 @@ pub(crate) async fn convert_video_file(
         String::from_utf8_lossy(&bytes).into_owned()
     });
     let status = child.wait().await;
-    active_video_children()
-        .lock()
-        .unwrap_or_else(|poisoned| poisoned.into_inner())
-        .remove(&child_id);
+    drop(process);
     let _ = progress_task.await;
     let stderr = stderr_task.await.unwrap_or_default();
 
     if CANCEL_FLAG.load(Ordering::SeqCst) {
         let _ = std::fs::remove_file(&temporary_path);
-        return Err("video-convert:cancelled".to_string());
+        return Err(MediaConvertError::new("CANCELLED", "video-convert:cancelled"));
     }
     match status {
         Ok(status) if status.success() => {
-            publish_video_convert_output(
-                &temporary_path,
-                &output_dir,
-                &video_convert_file_stem(&input),
-                extension,
-            )?;
-            let _ = app_handle.emit(
-                "convert-progress",
+            let published = validate_media_convert_output(&temporary_path, "video-convert-output")
+                .and_then(|()| {
+                    publish_video_convert_output(&temporary_path, &output_dir, &video_convert_file_stem(&input), extension)
+                        .map_err(|error| MediaConvertError::new(MEDIA_OUTPUT, error))
+                });
+            if let Err(error) = published {
+                let _ = std::fs::remove_file(&temporary_path);
+                return Err(error);
+            }
+            let _ = conversion_history::emit_progress(&app_handle, task_id,
                 ConvertProgress {
                     file_name,
                     current,
@@ -459,9 +452,19 @@ pub(crate) async fn convert_video_file(
             );
             Ok(())
         }
-        _ => {
+        failure => {
+            let code = match failure {
+                Ok(status) => {
+                    log_ffmpeg_exit("video-convert", status.code(), diagnostic_incident_id);
+                    MEDIA_EXIT
+                }
+                Err(error) => {
+                    log::warn!(target: "toolknit::media", "error_id={MEDIA_PROCESS} stage=video-convert-wait reason=io io_kind={:?} os_code={:?}", error.kind(), error.raw_os_error());
+                    MEDIA_PROCESS
+                }
+            };
             let _ = std::fs::remove_file(&temporary_path);
-            Err(compact_video_convert_error(&stderr))
+            Err(MediaConvertError::new(code, compact_video_convert_error(&stderr)))
         }
     }
 }
@@ -472,15 +475,19 @@ pub(crate) async fn convert_video_batch(
     input_paths: Vec<String>,
     output_dir: String,
     target_format: String,
-) -> Result<BatchConvertResult, String> {
-    use tauri::Emitter;
+    diagnostic_incident_id: Option<String>,
+    task_id: Option<String>,
+) -> Result<BatchConvertResult, MediaConvertError> {
 
-    let _conversion_guard = begin_conversion()?;
-    let input_paths = validate_video_convert_inputs(&input_paths)?;
-    let output_dir = validate_video_convert_output_dir(&output_dir)?;
-    let (nvenc_encoder, cpu_encoder, audio_encoder, extension) =
-        video_convert_profile(&target_format)?;
-    let ffmpeg_path = get_ffmpeg_path()?;
+    let _conversion_guard = begin_task_conversion(task_id.as_deref()).map_err(|error| MediaConvertError::new(MEDIA_SETTINGS, error))?;
+    let conversion_guard = std::sync::Arc::new(_conversion_guard);
+    let input_paths = validate_video_convert_inputs(&input_paths)
+        .map_err(|error| MediaConvertError::new(MEDIA_INPUT, error))?;
+    let output_dir = validate_video_convert_output_dir(&output_dir)
+        .map_err(|error| MediaConvertError::new(MEDIA_OUTPUT, error))?;
+    let (nvenc_encoder, cpu_encoder, audio_encoder, extension) = video_convert_profile(&target_format)
+        .map_err(|error| MediaConvertError::new(MEDIA_SETTINGS, error))?;
+    let ffmpeg_path = get_ffmpeg_path().map_err(|error| MediaConvertError::new(MEDIA_DEPENDENCY, error))?;
     let video_encoder = match nvenc_encoder {
         Some(encoder) if has_video_nvenc_encoder(&ffmpeg_path, encoder).await => encoder,
         _ => cpu_encoder,
@@ -491,7 +498,33 @@ pub(crate) async fn convert_video_batch(
     let mut success_count = 0usize;
     let mut fail_count = 0usize;
     let mut errors = Vec::new();
+    let mut diagnostic_codes = Vec::new();
     let mut join_set = tokio::task::JoinSet::new();
+    let mut record_result = |result: Result<(usize, String, Result<(), MediaConvertError>), tokio::task::JoinError>| {
+        match result {
+            Ok((_, _, Ok(()))) => success_count += 1,
+            Ok((current, file_name, Err(error))) if error.code != "CANCELLED" => {
+                fail_count += 1;
+                diagnostic_codes.push(error.code);
+                errors.push(format!("{file_name}: {}", error.message));
+                let _ = conversion_history::emit_progress(&app_handle, task_id.as_deref(),
+                    ConvertProgress {
+                        file_name,
+                        current,
+                        total,
+                        progress: 1.0,
+                        status: "error".to_string(),
+                    },
+                );
+            }
+            Ok(_) => {}
+            Err(error) => {
+                fail_count += 1;
+                diagnostic_codes.push(MEDIA_PROCESS);
+                errors.push(format!("Video worker failed: {error}"));
+            }
+        }
+    };
 
     for (index, input) in input_paths.into_iter().enumerate() {
         if CANCEL_FLAG.load(Ordering::SeqCst) {
@@ -507,7 +540,11 @@ pub(crate) async fn convert_video_batch(
         let worker_app_handle = app_handle.clone();
         let video_encoder = video_encoder.clone();
         let audio_encoder = audio_encoder.to_string();
+        let diagnostic_incident_id = diagnostic_incident_id.clone();
+        let worker_task_id = task_id.clone();
+        let worker_guard = std::sync::Arc::clone(&conversion_guard);
         join_set.spawn(async move {
+            let _guard = worker_guard;
             let result = convert_video_file(
                 worker_app_handle,
                 ffmpeg_path,
@@ -518,6 +555,8 @@ pub(crate) async fn convert_video_batch(
                 extension,
                 index + 1,
                 total,
+                diagnostic_incident_id.as_deref(),
+                worker_task_id.as_deref(),
             )
             .await;
             (index + 1, file_name, result)
@@ -525,65 +564,24 @@ pub(crate) async fn convert_video_batch(
 
         while join_set.len() >= max_parallel {
             if let Some(result) = join_set.join_next().await {
-                match result {
-                    Ok((_current, _file_name, Ok(()))) => success_count += 1,
-                    Ok((current, file_name, Err(error))) if error != "video-convert:cancelled" => {
-                        fail_count += 1;
-                        errors.push(format!("{}: {}", file_name, error));
-                        let _ = app_handle.emit(
-                            "convert-progress",
-                            ConvertProgress {
-                                file_name,
-                                current,
-                                total,
-                                progress: 1.0,
-                                status: "error".to_string(),
-                            },
-                        );
-                    }
-                    Ok(_) => {}
-                    Err(error) => {
-                        fail_count += 1;
-                        errors.push(format!("Video worker failed: {}", error));
-                    }
-                }
+                record_result(result);
             }
         }
     }
 
     while let Some(result) = join_set.join_next().await {
-        match result {
-            Ok((_current, _file_name, Ok(()))) => success_count += 1,
-            Ok((current, file_name, Err(error))) if error != "video-convert:cancelled" => {
-                fail_count += 1;
-                errors.push(format!("{}: {}", file_name, error));
-                let _ = app_handle.emit(
-                    "convert-progress",
-                    ConvertProgress {
-                        file_name,
-                        current,
-                        total,
-                        progress: 1.0,
-                        status: "error".to_string(),
-                    },
-                );
-            }
-            Ok(_) => {}
-            Err(error) => {
-                fail_count += 1;
-                errors.push(format!("Video worker failed: {}", error));
-            }
-        }
+        record_result(result);
     }
 
     if CANCEL_FLAG.load(Ordering::SeqCst) {
-        return Err("video-convert:cancelled".to_string());
+        return Err(MediaConvertError::new("CANCELLED", "video-convert:cancelled"));
     }
     Ok(BatchConvertResult {
         success_count,
         fail_count,
         output_dir: output_dir.to_string_lossy().to_string(),
         errors,
+        diagnostic_codes,
         original_size: None,
         compressed_size: None,
     })
@@ -598,7 +596,7 @@ mod video_conversion_tests {
             .duration_since(std::time::UNIX_EPOCH)
             .expect("system clock is valid")
             .as_nanos();
-        let directory = std::env::temp_dir().join(format!(
+        let directory = crate::test_temp_dir().join(format!(
             "toolknit-video-{}-{}-{}",
             label,
             std::process::id(),

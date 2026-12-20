@@ -4,13 +4,13 @@ import { mkdtemp, readFile, readdir, rm, writeFile } from 'node:fs/promises';
 import { createHash } from 'node:crypto';
 import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
-import os from 'node:os';
+import { testTempDir } from './lib/test-workspace.mjs';
 import path from 'node:path';
 import JSZip from 'jszip';
 import { executeTool } from '../cli/lib/tool-registry.mjs';
 import { generateTableFromPrompt } from '../cli/lib/ai-table-project-runtime.mjs';
 
-const root = await mkdtemp(path.join(os.tmpdir(), 'toolknit-ai-failure-'));
+const root = await mkdtemp(path.join(testTempDir(), 'toolknit-ai-failure-'));
 const env = { TOOLKNIT_AI_API_KEY: 'local-regression-credential', TOOLKNIT_AI_API_URL: 'https://provider.example.test/', TOOLKNIT_AI_MODEL: 'fixture' };
 const call = (name, args, options) => executeTool(`toolknit_${name}`, args, options);
 const response = value => new Response(JSON.stringify({ choices: [{ message: { content: JSON.stringify(value) }, finish_reason: 'stop' }] }));

@@ -1,13 +1,15 @@
 import assert from 'node:assert/strict';
 import { createRequire } from 'node:module';
-import { mkdir } from 'node:fs/promises';
+import { mkdir, mkdtemp } from 'node:fs/promises';
 import path from 'node:path';
 import { preview } from 'vite';
 const require = createRequire(process.env.TOOLKNIT_TEST_MODULES ? path.join(process.env.TOOLKNIT_TEST_MODULES, 'package.json') : import.meta.url);
 const { chromium } = require('playwright');
 const version = createRequire(import.meta.url)('../package.json').version;
 const storageKey='toolknit_release_notice_acknowledged_version';
-const out=path.resolve('tmp/release-announcement');await mkdir(out,{recursive:true});
+const testRuns = path.resolve('tmp/test-runs');
+await mkdir(testRuns, { recursive: true });
+const out = await mkdtemp(path.join(testRuns, 'release-announcement-'));
 const server=await preview({configFile:false,preview:{host:'127.0.0.1',port:0,open:false}});
 const url=server.resolvedUrls.local[0]+'?preview=release-notice';
 const browser=await chromium.launch({headless:true,...(process.env.TOOLKNIT_TEST_BROWSER?{executablePath:process.env.TOOLKNIT_TEST_BROWSER}:{channel:'msedge'})});
@@ -32,10 +34,17 @@ try {
   assert(Number.parseFloat(await button.evaluate(n=>getComputedStyle(n).borderRadius))>=22,'confirmation is a capsule');
   await page.waitForTimeout(1300);assert(await button.isDisabled());
   assert.match(await button.textContent(),/[89]/,'visible countdown starts without native focus');
-  const beforeHidden=await button.textContent();
-  await page.evaluate(()=>{window.qaHidden=true;Object.defineProperty(document,'visibilityState',{configurable:true,get:()=>window.qaHidden?'hidden':'visible'});document.dispatchEvent(new Event('visibilitychange'));});
+  const frozenCountdown = await page.evaluate(() => {
+    window.qaHidden = true;
+    Object.defineProperty(document, 'visibilityState', {
+      configurable: true,
+      get: () => window.qaHidden ? 'hidden' : 'visible'
+    });
+    document.dispatchEvent(new Event('visibilitychange'));
+    return document.getElementById('releaseNoticeAcknowledge').textContent;
+  });
   await page.waitForTimeout(1200);assert(await button.isDisabled(),'background time does not count');
-  assert.equal(await button.textContent(),beforeHidden,'hidden notice pauses its countdown');
+  assert.equal(await button.textContent(), frozenCountdown, 'hidden notice pauses its countdown');
   await page.evaluate(()=>{window.qaHidden=false;document.dispatchEvent(new Event('visibilitychange'));});
   await page.waitForFunction(()=>!document.getElementById('releaseNoticeAcknowledge').disabled);
   assert(await page.evaluate(()=>performance.now()-noticeShownAt>=11000),'ten visible seconds plus hidden time precede confirmation');

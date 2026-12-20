@@ -1,11 +1,11 @@
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
 import { mkdtempSync, writeFileSync, unlinkSync, rmSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { testTempDir } from './lib/test-workspace.mjs';
 import { join } from 'node:path';
 import { listSourceFiles } from './lib/source-inventory.mjs';
 
-const root = mkdtempSync(join(tmpdir(), 'toolknit-source-audit-'));
+const root = mkdtempSync(join(testTempDir(), 'toolknit-source-audit-'));
 const git = args => execFileSync('git', args, { cwd: root, windowsHide: true, stdio: 'pipe' });
 try {
   git(['init', '--quiet']);

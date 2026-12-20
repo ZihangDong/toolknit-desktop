@@ -124,7 +124,7 @@ fn image_pdf_png_alpha_and_non_tiff_page_validation() {
 
 #[test]
 fn image_pdf_file_and_result_validation_reject_untrusted_paths() {
-    let folder = std::env::temp_dir().join(format!(
+    let folder = crate::test_temp_dir().join(format!(
         "toolknit-image-pdf-test-{}-{}",
         std::process::id(),
         std::time::SystemTime::now()
@@ -261,7 +261,7 @@ async fn image_pdf_native_publication_matrix() {
     let report: serde_json::Value =
         serde_json::from_slice(&std::fs::read(matrix.join("exports/bridge-report.json")).unwrap())
             .unwrap();
-    let folder = std::env::temp_dir().join(format!(
+    let folder = crate::test_temp_dir().join(format!(
         "toolknit-image-pdf-publish-{}-{}",
         std::process::id(),
         std::time::SystemTime::now()
@@ -288,8 +288,8 @@ async fn image_pdf_native_publication_matrix() {
             ids.push(id);
         }
         let (first, second) = tokio::join!(
-            finalize_pdf_enhance_write(ids[0]),
-            finalize_pdf_enhance_write(ids[1])
+            finalize_pdf_enhance_write(ids[0], None),
+            finalize_pdf_enhance_write(ids[1], None)
         );
         let first = first.unwrap();
         let second = second.unwrap();
@@ -315,7 +315,7 @@ async fn image_pdf_native_publication_matrix() {
         )
         .unwrap();
         append_pdf_enhance_chunk(broken, b"%PDF-1.7 broken document".to_vec()).unwrap();
-        assert!(finalize_pdf_enhance_write(broken).await.is_err());
+        assert!(finalize_pdf_enhance_write(broken, None).await.is_err());
         assert!(!folder.join("broken.pdf").exists());
     }
     assert!(std::fs::read_dir(&folder).unwrap().all(|entry| entry

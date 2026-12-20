@@ -1,3 +1,4 @@
+import { reportFeatureFailure } from '../../platform/feature-diagnostics.js';
 import { createLifecycleScope } from '../../app/tool-lifecycle.js';
 import { moveFocusOutOfHiddenRegion } from '../../shared/tool-page-shell.js';
 import { getLang, onLangChange, t } from '../../i18n.js';
@@ -299,7 +300,7 @@ export function initPdfEnhanceTool({
         size: 0
       }], owner);
     } catch (error) {
-      if (isOpenSession(owner)) console.error('[PDF Enhance] file selection failed:', error);
+      if (isOpenSession(owner)) reportFeatureFailure('pdf-enhance', 'file-open', error);
     }
   }
 
@@ -374,7 +375,7 @@ export function initPdfEnhanceTool({
       finishOperation(operation);
     }
     if (failure && isOpenSession(owner)) {
-      console.error('[PDF Enhance] Error:', failure);
+      reportFeatureFailure('pdf-enhance', 'enhance', failure);
       window.alert(t('common.errorOccurred', { error: errorMessage(failure) }));
       return;
     }
@@ -393,7 +394,7 @@ export function initPdfEnhanceTool({
       const { invoke } = await tauriCorePromise;
       await invoke('open_path', { path: lastResult.path });
     } catch (error) {
-      console.error('[PDF Enhance] open folder failed:', error);
+      reportFeatureFailure('pdf-enhance', 'output-open', error);
     }
   }
 
@@ -421,7 +422,7 @@ export function initPdfEnhanceTool({
       }
       owner.use(unlisten);
     } catch (error) {
-      if (isOpenSession(owner)) console.error('[PDF Enhance] native drag-drop setup failed:', error);
+      if (isOpenSession(owner)) reportFeatureFailure('pdf-enhance', 'drag-register', error);
     }
   }
 

@@ -7,6 +7,7 @@ import { applyTheme } from '../../app/theme-palette.js';
 import { createOutputRuntime } from '../../app/output-runtime.js';
 import { createModalSession } from '../../app/modal-runtime.js';
 import { createToastManager } from '../../app/toast-manager.js';
+import { showCaptureReport, validCaptureOperation } from '../../platform/capture-diagnostics.js';
 import { createPageTransitionRuntime } from '../../app/page-transition-runtime.js';
 import { GripVertical } from 'lucide';
 import { errorKey } from './core.js';
@@ -41,11 +42,37 @@ const output=createOutputRuntime({isTauri,tauriCorePromise,translate:t,notify});
 let context={},controller,bootRevision=0,loadingSession=null,requestedSession=null,disposed=false,dialogAction,dialogDismiss,dialogPath='',dialogKeepOpen=false,openingFolder=false,bootQueue=Promise.resolve(),captureBootAbort=null;
 root.innerHTML=role==='toast'?feedbackMarkup:role==='history-menu'?historyMenuMarkup:role==='history'?historyMarkup:role==='viewer'?viewerMarkup:captureMarkup;
 document.body.classList.add(`shot-${role}-body`);
+if (role === 'viewer') root.querySelector('.shot-viewer-preview').append(document.getElementById('toastContainer'));
 const dialogRoot=q('Dialog');
 if(role==='history')lifecycle.event(root,'click',event=>{if(!controller&&event.target.closest('[data-shot-action="retry-history"],[data-shot-action="expand-history"]'))void boot();});
 const modal=createModalSession({root:dialogRoot,background:role==='history'?q('HistoryPanel'):role==='viewer'?q('Viewer'):q('Editor'),initialFocus:role==='history'?q('DialogCancel'):q('DialogOk'),onClose:()=>closeDialog()});
 function refresh(){applyTranslations();createIcons({icons});}
-function applyContext(next,updateController=true){context=next||{};applyTheme(document.documentElement,context.appearance||{mode:context.theme});setLangWithoutFade(context.lang==='en'?'en':'zh');refresh();if(updateController)controller?.contextChanged?.(context);}
+function captureError(error, operationId) {
+  if (!validCaptureOperation(operationId)) { notify(tr(errorKey(error))); return; }
+  const notice = toast.show(tr(errorKey(error)), { kind: 'error' });
+  const message = notice?.el.querySelector('.app-toast-message');
+  if (!message) return;
+  message.querySelector('.capture-diagnostic-actions')?.remove();
+  const actions = document.createElement('div');
+  actions.className = 'capture-diagnostic-actions';
+  const button = document.createElement('button');
+  button.type = 'button';
+  button.textContent = t('captureDiagnostics.open');
+  button.addEventListener('click', () => void showCaptureReport(operationId));
+  actions.append(button);
+  message.append(actions);
+}
+let contextRevision=0;
+async function applyContext(next,updateController=true){
+  const revision=++contextRevision;
+  const incoming=next||{};
+  await setLangWithoutFade(incoming.lang==='en'?'en':'zh');
+  if(disposed||revision!==contextRevision)return;
+  context=incoming;
+  applyTheme(document.documentElement,context.appearance||{mode:context.theme});
+  refresh();
+  if(updateController)controller?.contextChanged?.(context);
+}
 function closeDialog(){modal.close();dialogAction=null;const dismiss=dialogDismiss;dialogDismiss=null;dismiss?.();}
 function showDialog(title,content,{onConfirm,onDismiss,confirmLabel,keepOpen=false,folder='',copyText='',iconOnly=false}={}){
   closeDialog();dialogAction=onConfirm;dialogDismiss=onDismiss;dialogPath=folder;q('DialogTitle').textContent=title;q('DialogContent').replaceChildren(content);
@@ -90,7 +117,8 @@ async function bootSession(revision,signal){
     data=await wait(runtime.call(role==='history-menu'?'menu-boot':'boot',role==='capture'?{binary:true}:{}));if(disposed||revision!==bootRevision)return;
     mark('boot');
     if(role==='capture'&&Number.isSafeInteger(data.session))requestedSession=data.session;
-    applyContext(data.context,role!=='history-menu');
+    await wait(applyContext(data.context,role!=='history-menu'));
+    if(disposed||revision!==bootRevision)return;
     if(role==='capture'&&data.prepared){await wait(import('./capture-editor.js'));await prewarmCaptureSource({signal}).catch(()=>{});if(!disposed&&revision===bootRevision){refresh();await wait(runtime.call('prepared'));}return;}
     if(role==='history-menu'&&controller){await controller.update(data);return;}
     if(role==='capture'&&controller?.session===data.session)return;
@@ -99,17 +127,33 @@ async function bootSession(revision,signal){
     const module=await wait(role==='toast'?import('./feedback-window.js'):role==='history-menu'?import('./history-menu-window.js'):role==='history'?import('./history-window.js'):role==='viewer'?import('./viewer-window.js'):import('./capture-editor.js'));
     if(disposed||revision!==bootRevision)return;
     mark('module');
-    const next=await module.createController({...services,mark,signal,isCurrent:()=>!disposed&&revision===bootRevision},data);
+    const next=await module.createController({
+      ...services, mark, signal, isCurrent:()=>!disposed&&revision===bootRevision,
+      captureError: error => captureError(error, data.operationId)
+    },data);
     if(disposed||revision!==bootRevision){next.dispose();return;}
     controller=next;if(role==='capture')next.session=data.session;refresh();
     mark('editor');
     if(role==='capture'){mark('ready');await wait(runtime.call('ready',{session:data.session,timing}));if(!disposed&&revision===bootRevision)next.afterReady?.();}
-  }catch(e){if(!disposed&&revision===bootRevision){controller?.dispose();controller=null;q('Desktop')?.removeAttribute('src');notify(tr(errorKey(e)));const session=data?.session??requestedSession;if(role==='capture'&&isTauri&&Number.isSafeInteger(session))void runtime.call('cancel',{session}).catch(()=>{});}}
+  } catch (error) {
+    if (disposed || revision !== bootRevision) return;
+    controller?.dispose();
+    controller = null;
+    q('Desktop')?.removeAttribute('src');
+    const session = data?.session ?? requestedSession;
+    if (role === 'capture' && isTauri && Number.isSafeInteger(session)) {
+      if (String(error?.message ?? error) !== 'screenshot:expired') {
+        void runtime.call('editor-failed', { session }).catch(() => {});
+      }
+    } else {
+      notify(tr(errorKey(error)));
+    }
+  }
   finally{if(revision===bootRevision)loadingSession=null;}
 }
 function boot(session){if(role==='capture'&&Number.isSafeInteger(session)&&(session===loadingSession||session===controller?.session))return bootQueue;const revision=++bootRevision;if(role==='capture'){requestedSession=Number.isSafeInteger(session)?session:null;captureBootAbort?.abort();captureBootAbort=new AbortController();}const signal=captureBootAbort?.signal;bootQueue=bootQueue.catch(()=>{}).then(()=>bootSession(revision,signal));return bootQueue;}
 async function bind(){
-  const handlers=[['screenshot-context-changed',async()=>{try{const data=await runtime.call('metadata');if(!disposed)applyContext(data.context);}catch{/* window is closing */}}]];
+  const handlers=[['screenshot-context-changed',async()=>{try{const data=await runtime.call('metadata');if(!disposed)await applyContext(data.context);}catch{/* window is closing */}}]];
   if(role==='capture'){
     handlers.unshift(['screenshot-opened',boot],['screenshot-ended',session=>{if(Number.isSafeInteger(session)&&session!==(requestedSession??loadingSession??controller?.session))return;bootRevision++;captureBootAbort?.abort();loadingSession=requestedSession=null;controller?.dispose();controller=null;q('Desktop')?.removeAttribute('src');closeDialog();}]);
   }

@@ -1,8 +1,10 @@
+import { readLimitedBinaryFile } from '../platform/binary-input.js';
+import { reportFeatureFailure } from '../platform/feature-diagnostics.js';
 import { createLifecycleScope } from './tool-lifecycle.js';
 
 const CUSTOM_FONT_DEFAULTS = Object.freeze({
-  'cn-medium': Object.freeze({ family: 'ToolKnitRuntimeCn', weight: '100 500', path: '/assets/fonts/Alibaba-PuHuiTi-Medium.ttf', name: 'Alibaba PuHuiTi Medium' }),
-  'cn-bold': Object.freeze({ family: 'ToolKnitRuntimeCn', weight: '600 900', path: '/assets/fonts/Alibaba-PuHuiTi-Bold.ttf', name: 'Alibaba PuHuiTi Bold' }),
+  'cn-medium': Object.freeze({ family: 'ToolKnitRuntimeCn', weight: '100 500', local: 'local("Microsoft YaHei UI"), local("Microsoft YaHei"), local("PingFang SC"), local("Noto Sans CJK SC"), local("WenQuanYi Micro Hei")', name: 'System Chinese font' }),
+  'cn-bold': Object.freeze({ family: 'ToolKnitRuntimeCn', weight: '600 900', local: 'local("Microsoft YaHei UI Bold"), local("Microsoft YaHei Bold"), local("PingFang SC Semibold"), local("Noto Sans CJK SC Bold"), local("WenQuanYi Micro Hei")', name: 'System Chinese font (bold)' }),
   'en-regular': Object.freeze({ family: 'ToolKnitRuntimeEn', weight: '100 500', path: '/assets/fonts/Montserrat-Regular.otf', name: 'Montserrat Regular' }),
   'en-bold': Object.freeze({ family: 'ToolKnitRuntimeEn', weight: '600 900', path: '/assets/fonts/Montserrat-Bold.otf', name: 'Montserrat Bold' })
 });
@@ -15,7 +17,7 @@ export function createFontSettingsRuntime({
   tauriCorePromise,
   normalizeDesktopBytes,
   translate = key => key,
-  onError = error => console.warn('Font settings runtime:', error)
+  onError = error => reportFeatureFailure('font-settings', 'preferences', error)
 } = {}) {
   const scope = createLifecycleScope({ onError });
   const bindEvent = (target, type, listener, options) => target?.addEventListener
@@ -75,8 +77,8 @@ export function createFontSettingsRuntime({
       }
       const parseFontMetadata = await customFontMetadataParserPromise;
       if (typeof parseFontMetadata !== 'function') return asset;
-      const rawBytes = await invoke('read_file_bytes_limited', { path: asset.path, maxBytes: 40 * 1024 * 1024 });
-      const metadata = await parseFontMetadata(normalizeDesktopBytes(rawBytes));
+      const rawBytes = await readLimitedBinaryFile(invoke, { path: asset.path, maxBytes: 40 * 1024 * 1024 });
+      const metadata = await parseFontMetadata(rawBytes);
       return metadata?.displayName ? { ...asset, ...metadata } : asset;
     } catch (error) {
       onError(error);
@@ -94,18 +96,20 @@ export function createFontSettingsRuntime({
     if (typeof FontFace === 'undefined') throw new Error('FontFace is unavailable');
     const loadedFaces = [];
     for (const [slot, defaults] of Object.entries(CUSTOM_FONT_DEFAULTS)) {
-      const source = fontAssets.has(slot) ? await resolveCustomFontSource(fontAssets.get(slot)) : defaults.path;
+      const source = fontAssets.has(slot) ? `url(${JSON.stringify(await resolveCustomFontSource(fontAssets.get(slot)))})`
+        : defaults.local || `url(${JSON.stringify(defaults.path)})`;
       if (!source) throw new Error('Custom font source is unavailable');
-      const face = new FontFace(defaults.family, `url(${JSON.stringify(source)})`, { style: 'normal', weight: defaults.weight, display: 'swap' });
-      await face.load();
-      loadedFaces.push(face);
+      const face = new FontFace(defaults.family, source, { style: 'normal', weight: defaults.weight, display: 'swap' });
+      try { await face.load(); loadedFaces.push(face); }
+      catch (error) { if (fontAssets.has(slot) || !defaults.local) throw error; }
     }
     for (const slot of ['cn-bold', 'en-bold']) {
       const defaults = CUSTOM_FONT_DEFAULTS[slot];
-      const source = fontAssets.has(slot) ? await resolveCustomFontSource(fontAssets.get(slot)) : defaults.path;
-      const face = new FontFace(slot === 'cn-bold' ? 'ToolKnitRuntimeCnHeading' : 'ToolKnitRuntimeEnHeading', `url(${JSON.stringify(source)})`, { style: 'normal', weight: '100 900', display: 'swap' });
-      await face.load();
-      loadedFaces.push(face);
+      const source = fontAssets.has(slot) ? `url(${JSON.stringify(await resolveCustomFontSource(fontAssets.get(slot)))})`
+        : defaults.local || `url(${JSON.stringify(defaults.path)})`;
+      const face = new FontFace(slot === 'cn-bold' ? 'ToolKnitRuntimeCnHeading' : 'ToolKnitRuntimeEnHeading', source, { style: 'normal', weight: '100 900', display: 'swap' });
+      try { await face.load(); loadedFaces.push(face); }
+      catch (error) { if (fontAssets.has(slot) || !defaults.local) throw error; }
     }
     removeRuntimeFontFaces();
     loadedFaces.forEach(face => root?.fonts?.add?.(face));

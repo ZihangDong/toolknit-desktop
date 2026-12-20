@@ -53,6 +53,17 @@ assert.equal(rows[1].status, 'failed');
 assert.deepEqual(rows[1].fontNotices, [], 'retry results clear stale font warnings');
 assert.equal(wordErrorCode('private details at C:\\secret'), 'render-failed');
 assert.equal(wordErrorCode('word-render:timeout'), 'timeout');
+for (const language of ['zh', 'en']) {
+  const locale = JSON.parse(await readFile(`src/locales/${language}.json`, 'utf8'));
+  const codes = ['temp-dir-create', 'temp-status-write', 'output-dir-rejected', 'output-write', 'output-publish', 'output-invalid', 'runtime-response-invalid'];
+  const messages = codes.map(code => {
+    assert.equal(wordErrorCode(`word-render:${code}`), code);
+    const message = locale.home.wordPdf.errors[code];
+    assert.ok(message, `${language} is missing ${code}`);
+    return message;
+  });
+  assert.equal(new Set(messages).size, codes.length);
+}
 assert.ok(TOOL_DEFINITIONS.find((t) => t.name === 'toolknit_word_to_pdf'));
 const template = await readFile('src/features/word-to-pdf/template.js', 'utf8');
 assert.match(template, /toolTopbarMarkup/);

@@ -1,3 +1,5 @@
+import { readLimitedBinaryFile } from '../../platform/binary-input.js';
+import { reportFeatureFailure } from '../../platform/feature-diagnostics.js';
 import { createLifecycleScope } from '../../app/tool-lifecycle.js';
 import { tauriCorePromise, tauriEventPromise } from '../../platform/tauri-runtime.js';
 import { calculateStitchLayout, normalizeStitchSettings, IMAGE_STITCH_GRIDS } from './core.js';
@@ -6,7 +8,7 @@ import { PDF_EDITOR_LIMITS } from '../../core/limits/pdf.js';
 import { bindPointerSortableFileList } from '../../shared/sortable-file-list.js';
 import pdfWorkerUrl from 'pdfjs-dist/legacy/build/pdf.worker.mjs?url';
 import { pdfjsDocumentOptions } from '../../shared/pdfjs-options.js';
-import { createIcons, icons } from 'lucide';
+import { createIcons, icons } from '../../shared/icons.js';
 
 function escapeHtml(value) {
   const text = String(value ?? '');
@@ -34,7 +36,7 @@ export function createImageStitchController({
   const listen = (target, type, handler, options) => target
     ? lifecycle.event(target, type, handler, options)
     : () => {};
-  const lifecycle = createLifecycleScope({ onError: error => console.error('[Image Stitch] dispose error:', error) });
+  const lifecycle = createLifecycleScope({ onError: error => reportFeatureFailure('image-stitch', 'dispose', error) });
   let disposed = false;
   let nativeDropCleanup = null;
   let nativeDropRegistration = null;
@@ -101,14 +103,14 @@ export function createImageStitchController({
     imageStitchSessionRevision += 1;
     imageStitchCancelRequested = true;
     imageStitchPdfImportCancelled = true;
-    const activeJobId = imageStitchJobId;
+    const taskId = imageStitchOperation?.nativeTaskId;
     imageStitchJobId = '';
     if (imageStitchProgressUnlisten) {
       imageStitchProgressUnlisten();
       imageStitchProgressUnlisten = null;
     }
-    if (imageStitchBusy && isTauri && activeJobId) {
-      tauriCore.then(({ invoke }) => invoke('cancel_convert', { toolknitTaskTool: 'image-stitch' })).catch(() => {});
+    if (taskId) {
+      tauriCore.then(({ invoke }) => invoke('cancel_convert', { taskId })).catch(() => {});
     }
     if (imageStitchPdfLoadingTask) {
       try {
@@ -204,7 +206,7 @@ export function createImageStitchController({
       const { invoke } = await tauriCore;
       await invoke('discard_image_stitch_pdf_session', { sessionId });
     } catch (error) {
-      console.warn('Cannot clean image stitch PDF session:', error);
+      reportFeatureFailure('image-stitch', 'preview-session-release', error);
     }
   }
   
@@ -226,7 +228,7 @@ export function createImageStitchController({
         const { invoke } = await tauriCore;
         await invoke('discard_image_stitch_pdf_session', { sessionId: session.id });
       } catch (error) {
-        console.warn('Cannot clean image stitch PDF session:', error);
+        reportFeatureFailure('image-stitch', 'preview-session-release', error);
       }
     }));
     if (removeQueuedPages && (revision === imageStitchSessionRevision || !isOpen())) renderImageStitchQueue();
@@ -398,12 +400,12 @@ export function createImageStitchController({
       imageStitchOperation = operation;
       session = await invoke('create_image_stitch_pdf_session');
       if (!isCurrentOperation(operation)) throw new Error('image-stitch:pdf-import-cancelled');
-      const rawBytes = await invoke('read_file_bytes_limited', { path: inputPath, maxBytes: PDF_EDITOR_LIMITS.maxInputBytes });
+      const rawBytes = await readLimitedBinaryFile(invoke, { path: inputPath, maxBytes: PDF_EDITOR_LIMITS.maxInputBytes });
       if (!isCurrentOperation(operation) || imageStitchPdfImportCancelled) throw new Error('image-stitch:pdf-import-cancelled');
       const pdfjsLib = await import('pdfjs-dist/legacy/build/pdf.mjs');
       if (!isCurrentOperation(operation)) throw new Error('image-stitch:pdf-import-cancelled');
       pdfjsLib.GlobalWorkerOptions.workerSrc = pdfWorkerUrl;
-      const bytes = Array.isArray(rawBytes) ? Uint8Array.from(rawBytes) : new Uint8Array(rawBytes);
+      const bytes = rawBytes;
       imageStitchPdfLoadingTask = pdfjsLib.getDocument(pdfjsDocumentOptions({ data: bytes }, documentRef.baseURI));
       const documentProxy = await imageStitchPdfLoadingTask.promise;
       if (!isCurrentOperation(operation)) throw new Error('image-stitch:pdf-import-cancelled');
@@ -569,7 +571,7 @@ export function createImageStitchController({
     let outputName;
     try { outputName = imageStitchOutputName(); } catch (error) { return window.showToast?.(imageStitchErrorMessage(error)); }
     const operation = {
-      id: globalThis.crypto?.randomUUID?.() || `stitch-${Date.now()}`,
+      id: crypto.randomUUID(),
       revision: imageStitchSessionRevision
     };
     imageStitchJobId = operation.id;
@@ -583,11 +585,14 @@ export function createImageStitchController({
       if (!isCurrentOperation(operation)) return;
       if (!await ensureImageStitchProgressListener(operation)) return;
       const { invoke } = await tauriCore;
-      if (!isCurrentOperation(operation)) return;
+      if (!isCurrentOperation(operation) || imageStitchCancelRequested) return;
+      const outputDir = await getOutputDir('Images/Image Stitch');
+      if (!isCurrentOperation(operation) || imageStitchCancelRequested) return;
       const settings = imageStitchSettings();
+      const taskId = operation.nativeTaskId = operation.id;
       const result = await invoke('stitch_images', {
         inputPaths: imageStitchFiles.map(file => file.path),
-         outputDir: await getOutputDir('Images/Image Stitch'),
+        outputDir,
         outputName,
         mode: settings.mode,
         reference: settings.reference,
@@ -596,8 +601,10 @@ export function createImageStitchController({
         format: settings.format,
         jpegQuality: settings.jpeg_quality,
         backgroundRgba: settings.background_rgba,
-        jobId: imageStitchJobId
+        jobId: operation.id,
+        taskId
       });
+      operation.nativeTaskId = null;
       if (!isCurrentOperation(operation)) return;
       await cleanupAllImageStitchPdfSessions(true, operation.revision);
       if (!isCurrentOperation(operation)) return;
@@ -607,8 +614,11 @@ export function createImageStitchController({
       byId('imageStitchSuccessPath').textContent = displayFilesystemPath(lastImageStitchOutputPath);
       byId('imageStitchSuccessOverlay').classList.add('visible');
     } catch (error) {
-      if (isCurrentOperation(operation) && !String(error).includes('cancelled')) window.showToast?.(imageStitchErrorMessage(error));
+      if (isCurrentOperation(operation) && !imageStitchCancelRequested && !String(error).includes('cancelled')) {
+        window.showToast?.(imageStitchErrorMessage(error));
+      }
     } finally {
+      operation.nativeTaskId = null;
       if (ownsOperation(operation)) {
         if (imageStitchCancelRequested) await cleanupAllImageStitchPdfSessions(true, operation.revision);
         if (imageStitchProgressUnlisten) {
@@ -629,7 +639,8 @@ export function createImageStitchController({
       return;
     }
     imageStitchCancelRequested = true;
-    tauriCore.then(({ invoke }) => invoke('cancel_convert', { toolknitTaskTool: 'image-stitch' })).catch(() => {});
+    const taskId = imageStitchOperation?.nativeTaskId;
+    if (taskId) tauriCore.then(({ invoke }) => invoke('cancel_convert', { taskId })).catch(() => {});
   });
   listen(byId('imageStitchSuccessOk'), 'click', () => byId('imageStitchSuccessOverlay')?.classList.remove('visible'));
   listen(byId('imageStitchOpenFolder'), 'click', () => { if (lastImageStitchOutputPath) openOutputFolder(lastImageStitchOutputPath).catch(() => {}); byId('imageStitchSuccessOverlay')?.classList.remove('visible'); });
@@ -661,7 +672,7 @@ export function createImageStitchController({
         if (disposed || !isOpen()) unlisten?.();
         else nativeDropCleanup = unlisten;
       } catch (error) {
-        if (!disposed) console.error('[Image Stitch] drag registration failed:', error);
+        if (!disposed) reportFeatureFailure('image-stitch', 'drag-register', error);
       } finally {
         nativeDropRegistration = null;
       }

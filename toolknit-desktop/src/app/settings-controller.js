@@ -1,5 +1,6 @@
+import { getLocalStorage } from '../platform/safe-storage.js';
 /** Settings state facade. Feature controllers receive this instead of touching storage ad hoc. */
-export function createSettingsController({ storage = globalThis.localStorage, prefix = 'toolknit.' } = {}) {
+export function createSettingsController({ storage = getLocalStorage(), prefix = 'toolknit.' } = {}) {
   const key = name => `${prefix}${name}`;
   const read = (name, fallback = null) => {
     try { return storage?.getItem(key(name)) ?? fallback; } catch { return fallback; }

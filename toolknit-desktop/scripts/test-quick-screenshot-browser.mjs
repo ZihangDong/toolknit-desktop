@@ -174,7 +174,7 @@ async function open(role,theme,width=1400,height=900,dpr=1,{warmMenu=false,deskt
             return 'C:/TestOutput/Screenshots/test.png';
           }
           if(r.action==='ocr')return {text:'Scrambled fallback',lines:[{id:1,text:'Second line',x:50,y:110,width:240,height:24},{id:0,text:'Sample text',x:50,y:50,width:240,height:44}]};
-          if((r.action==='confirm'&&!window.__shotInspectOnly)||r.action==='cancel'||r.action==='pin')window.__shotEmit('screenshot-ended');
+          if((r.action==='confirm'&&!window.__shotInspectOnly)||r.action==='cancel'||r.action==='editor-failed'||r.action==='pin')window.__shotEmit('screenshot-ended');
           return null;
         }
         throw new Error(`Unexpected command: ${command}`);
@@ -203,6 +203,26 @@ try{
     const toolbar = await page.locator('#shotToolbar').boundingBox();
     assert.ok(toolbar && toolbar.x >= 708 && toolbar.x + toolbar.width <= 1392
       && toolbar.y >= 78 && toolbar.y + toolbar.height <= 812, JSON.stringify(toolbar));
+    const grip = page.locator('#shotToolbarGrip');
+    const handle = await grip.boundingBox();
+    await page.mouse.move(handle.x + handle.width / 2, handle.y + handle.height / 2);
+    await page.mouse.down();
+    await page.mouse.move(110, 190, { steps: 12 });
+    await page.mouse.up();
+    const moved = await page.locator('#shotToolbar').boundingBox();
+    assert.ok(moved.x >= 8 && moved.x + moved.width <= 692 && moved.y < toolbar.y, JSON.stringify(moved));
+    assert.equal(await grip.getAttribute('data-dragging'), null);
+    assert.equal(await page.locator('#shotDimensions').textContent(), '490 × 165');
+    assert.equal(await page.evaluate(({ x, y }) => document.elementFromPoint(x, y).id, {
+      x: handle.x + handle.width / 2, y: handle.y + handle.height / 2
+    }), 'shotCanvas');
+    await grip.focus();
+    await page.keyboard.press('ArrowDown');
+    const nudged = await page.locator('#shotToolbar').boundingBox();
+    assert.equal(nudged.y, moved.y + 16);
+    await page.locator('[data-shot-action="rectangle"]').click();
+    assert.equal(await page.locator('[data-shot-action="rectangle"]').getAttribute('aria-pressed'), 'true');
+    assert.deepEqual(await page.locator('#shotToolbar').boundingBox(), nudged);
     await page.keyboard.press('Control+c');
     await page.waitForFunction(() => window.__shotCalls.some(call => call.args?.request?.action === 'confirm'));
     const request = await page.evaluate(() =>
@@ -215,7 +235,7 @@ try{
     for (const x of [650, 1000]) {
       assert.deepEqual(cropped.getImageData(x - 610, 40, 1, 1).data, ctx.getImageData(x, 330, 1, 1).data);
     }
-    results.push('simulated offset monitors at DPR 1.25: cross-monitor crop, toolbar bounds and exported pixels');
+    results.push('simulated offset monitors at DPR 1.25: drag and nudge the toolbar, preserve its position and the exported crop');
     await context.close();
   }
   for(const [theme,width,height,dpr]of [['light',1400,900,1],['dark',1400,900,1],['light',740,480,2],['dark',740,480,2]]){
@@ -239,7 +259,7 @@ try{
     assert.ok(box.x>=8&&box.y>=8&&box.x+box.width<=width-7&&box.y+box.height<=height-7,JSON.stringify(box));
     if(width===1400)assert.ok(box.width<1000,'toolbar must fit its contents instead of stretching to the screen edge');
     assert.ok(await page.locator('#shotToolbar').evaluate(el=>{
-      const bounds=el.getBoundingClientRect();return [...el.querySelectorAll('button,input')].every(control=>{
+      const bounds=el.getBoundingClientRect();return [...el.querySelectorAll('button,input')].filter(control=>control.getClientRects().length).every(control=>{
         const r=control.getBoundingClientRect();return r.left>=bounds.left&&r.right<=bounds.right&&r.bottom<=bounds.bottom;
       });
     }),'toolbar controls wrap within the available width');
@@ -529,7 +549,7 @@ try{
       await page.waitForFunction(()=>document.getElementById('shotDesktop').getAttribute('src')===null);
       await page.evaluate(()=>{window.__captureSession=205;window.__hangCaptureBoot=true;window.__shotEmit('screenshot-opened',205);});
       await page.waitForFunction(()=>typeof window.__releaseCaptureBoot==='function');
-      await page.waitForFunction(()=>window.__shotCalls.some(c=>c.args?.request?.action==='cancel'&&c.args.request.session===205),null,{timeout:11000});
+      await page.waitForFunction(()=>window.__shotCalls.some(c=>c.args?.request?.action==='editor-failed'&&c.args.request.session===205),null,{timeout:11000});
       const ready=await page.evaluate(()=>window.__shotCalls.filter(c=>c.args?.request?.action==='ready').length);
       await page.evaluate(()=>{window.__hangCaptureBoot=false;window.__captureSession=206;window.__shotEmit('screenshot-opened',206);});
       await page.waitForFunction(n=>window.__shotCalls.filter(c=>c.args?.request?.action==='ready').length===n+1,ready);
@@ -540,7 +560,7 @@ try{
     results.push(`capture ${theme} ${width}x${height} DPR${dpr}: compact toolbar, continuous annotation, manual selection, fixed brush/mosaic, stroke pixels, undo/redo, hold compare, ordered OCR, AI success/error Toast, missing key, cancel/late result, provider change, output, reopen`);await context.close();
   }
   for(const theme of ['light','dark']){
-    const {page,context}=await open('viewer',theme,1000,720);
+    const {page,context}=await open('viewer',theme,1000,720,theme==='dark'?2:1);
     await page.locator('#shotZoomValue').waitFor();await page.locator('[data-shot-action="actual"]').click();
     assert.equal(await page.locator('.tool-page-v2-title').count(),0,'viewer must not render the duplicate right-side title');
     assert.match(await page.locator('.tool-page-v2-tag').textContent(),/SCREENSHOT VIEWER/);
@@ -556,17 +576,52 @@ try{
     await page.waitForFunction(()=>window.__shotCalls.some(c=>c.command==='open_path'&&c.args.path==='C:/TestOutput/Screenshots/test.png'));
     assert.ok(await page.locator('#shotViewImage').isVisible(),'revealing a file keeps the viewer open');
     assert.ok(await page.evaluate(()=>!window.__shotCalls.some(c=>c.args?.request?.action==='cancel')),'viewer reveal must not cancel another capture');
-    for(const [vw,vh] of [[480,320],[320,220]]){
+    for(const [vw,vh] of [[781,420],[780,420],[701,360],[480,320],[434,252],[400,240],[320,220],[324,216],[259,172],[216,144]]){
       await page.setViewportSize({width:vw,height:vh});
-      await page.waitForTimeout(60);
+      await page.locator('[data-shot-action="fit"]').click();
       assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth>innerWidth),false,'compact viewer has no horizontal overflow');
-      assert(await page.locator('#shotViewImage').evaluate(n=>parseFloat(n.style.width)>0&&parseFloat(n.style.height)>0),'fit stays positive in tiny work areas');
-      assert(await page.locator('#shotViewerStage').evaluate(n=>n.clientHeight>=60),'compact chrome leaves usable image height');
-      assert(await page.locator('.tk-tool-nav').evaluate(n=>n.getBoundingClientRect().height<=48),'compact viewer keeps navigation in one row');
+      const stage=await page.locator('#shotViewerStage').boundingBox();
+      const image=await page.locator('#shotViewImage').boundingBox();
+      assert(stage.height>=(vh>=220?60:24),`image area remains usable at ${vw}x${vh}`);
+      assert(image.width>=16&&image.height>=16&&image.width<=stage.width&&image.height<=stage.height,`fit keeps the full image visible at ${vw}x${vh}`);
+      const nav=await page.locator('.tk-tool-nav').boundingBox();
+      assert(nav.height<=(vw<=780?48:68),'viewer keeps navigation in one row');
+      const closeInset=await page.locator('.tk-tool-nav').evaluate(nav=>{
+        const close=nav.querySelector('[data-tool-window="close"]');
+        return nav.getBoundingClientRect().right-close.getBoundingClientRect().right-parseFloat(getComputedStyle(nav).paddingRight);
+      });
+      assert(Math.abs(closeInset)<=1,`window controls align to the right edge at ${vw}px (offset ${closeInset}px)`);
       assert.notEqual(await page.locator('#shotZoomValue').textContent(),'0%');
-      for(const action of ['copy','save','close']){
-        const r=await page.locator(`[data-shot-action="${action}"]`).boundingBox();
-        assert(r&&r.y>=0&&r.y+r.height<=vh,`${action} stays reachable in ${vw}x${vh}`);
+      for(const control of await page.locator('#shotViewer button:visible, #shotPin').all()){
+        const r=await control.boundingBox();
+        const identity=await control.getAttribute('aria-label')||await control.getAttribute('title');
+        assert(r&&r.x>=0&&r.y>=0&&r.x+r.width<=vw&&r.y+r.height<=vh,`${identity} stays in bounds at ${vw}x${vh}`);
+        assert(await control.evaluate(el=>{
+          const rect=el.getBoundingClientRect();
+          return el.contains(document.elementFromPoint(rect.x+rect.width/2,rect.y+rect.height/2));
+        }),`${identity} stays clickable at ${vw}x${vh}`);
+      }
+      if(vw===320||vw===216){
+        const [first,second]=await Promise.all((await page.locator('.shot-viewer-controls').all()).map(row=>row.boundingBox()));
+        assert(first.y+first.height<=second.y,'zoom and file controls occupy separate rows');
+        await page.locator('#shotPin').check();
+        await page.locator('#shotPin').uncheck();
+        await page.locator('[data-shot-action="copy"]').click();
+        await page.waitForFunction(()=>window.__shotCalls.some(c=>c.args?.request?.action==='copy'));
+        const toast=page.locator('.shot-viewer-preview .toast-container');
+        await toast.locator('.app-toast').waitFor({state:'visible'});
+        const toastBounds=await toast.boundingBox();
+        const footer=await page.locator('.shot-viewer-footer').boundingBox();
+        assert(toastBounds.y+toastBounds.height<=footer.y,'copy feedback never covers the controls');
+        await toast.locator('.app-toast-close').click();
+        await toast.locator('.app-toast').waitFor({state:'detached'});
+        await page.locator('[data-shot-action="actual"]').click();
+        assert.equal(await page.locator('#shotZoomValue').textContent(),'100%');
+        await page.locator('[data-shot-action="fit"]').click();
+        await page.locator('[data-shot-action="save"]').click();
+        await page.locator('#shotDialogFolder').waitFor({state:'visible'});
+        await page.screenshot({path:path.join(out,`viewer-save-${theme}-${vw}.png`)});
+        await page.locator('#shotDialogOk').click();
       }
       await page.screenshot({path:path.join(out,`viewer-${theme}-${vw}.png`)});
     }

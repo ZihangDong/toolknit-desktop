@@ -214,7 +214,7 @@ try {
   await page.evaluate(() => { Object.assign(window.fixture.progress, { cleanup_stage: 'recycling', cleanup_verified: 32, cleanup_completed: 10, cleanup_succeeded: 9, cleanup_failed: 1 }); });
   await page.waitForFunction(() => document.getElementById('duplicateCleanupPercent').textContent === '19%');
   for (const lang of ['zh', 'en']) for (const theme of ['light', 'dark']) {
-    await page.evaluate(({ lang, theme }) => { window.fixture.setLang(lang); window.fixture.setTheme(theme); }, { lang, theme });
+    await page.evaluate(async ({ lang, theme }) => { await window.fixture.setLang(lang); window.fixture.setTheme(theme); }, { lang, theme });
     await page.locator('#duplicateFileCleanupOverlay [data-tool-website]').hover();
     await page.waitForTimeout(200);
     const navHover = await page.locator('#duplicateFileCleanupOverlay [data-tool-website]').evaluate(node => { const css = getComputedStyle(node); return { transform: css.transform, background: css.backgroundColor, radius: css.borderRadius }; });
@@ -235,7 +235,7 @@ try {
     }
   }
   await page.setViewportSize({ width: 1440, height: 900 });
-  await page.evaluate(() => { window.fixture.setLang('zh'); window.fixture.finishCleanup(); });
+  await page.evaluate(async () => { await window.fixture.setLang('zh'); window.fixture.finishCleanup(); });
   await page.waitForFunction(() => document.getElementById('duplicateCleanupLayer').dataset.outcome === 'partial');
   assert.equal(await page.locator('#duplicateCleanupFailed').textContent(), '1');
   assert.equal(await page.locator('#duplicateCleanupSucceeded').textContent(), '50');
@@ -284,7 +284,7 @@ try {
   assert.equal(await page.locator('#duplicateCleanupLayer').isVisible(), false, 'late cleanup result cannot overlay a reopened session');
   await page.locator('#duplicateChoose').click(); await page.locator('#duplicateScan').click();
   for (const lang of ['zh', 'en']) for (const theme of ['light', 'dark']) {
-    await page.evaluate(({ lang, theme }) => { window.fixture.setLang(lang); window.fixture.setTheme(theme); }, { lang, theme });
+    await page.evaluate(async ({ lang, theme }) => { await window.fixture.setLang(lang); window.fixture.setTheme(theme); }, { lang, theme });
     for (const [width, height] of [[1440, 900], [1000, 700], [780, 560], [390, 844]]) {
       await page.setViewportSize({ width, height });
       const overflow = await page.locator('#duplicateFileCleanupOverlay :is(button, input, .cleanup-v2-path)').evaluateAll(nodes => nodes.filter(node => node.getBoundingClientRect().width && node.scrollWidth > node.clientWidth + 3).map(node => node.id || node.className));
@@ -295,12 +295,12 @@ try {
     }
   }
   await page.setViewportSize({ width: 1440, height: 900 });
-  await page.evaluate(() => { window.fixture.setLang('zh'); window.fixture.scanMode = 'partial'; });
+  await page.evaluate(async () => { await window.fixture.setLang('zh'); window.fixture.scanMode = 'partial'; });
   await page.locator('#duplicateScan').click();
   await page.locator('#duplicateWarning').waitFor({ state: 'visible' });
   assert.match(await page.locator('#duplicateWarning').textContent(), /100000/);
   assert.match(await page.locator('#duplicateStatus').textContent(), /部分扫描结束/);
-  await page.evaluate(() => { window.fixture.setLang('zh'); window.fixture.scanMode = 'pending'; });
+  await page.evaluate(async () => { await window.fixture.setLang('zh'); window.fixture.scanMode = 'pending'; });
   await page.locator('#duplicateScan').click();
   await page.locator('#duplicateCancel').click();
   await page.evaluate(() => window.fixture.finishScan());

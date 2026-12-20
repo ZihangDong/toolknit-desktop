@@ -1,10 +1,12 @@
+import { createPdfFilePicker } from '../../shared/pdf-file-picker.js';
+import { readLimitedBinaryFile } from '../../platform/binary-input.js';
 import pdfWorkerUrl from 'pdfjs-dist/legacy/build/pdf.worker.mjs?url';
 import { createPdfWorkbench } from '../../shared/pdf-workbench.js';
 import { pdfjsDocumentOptions, destroyPdfDocument } from '../../shared/pdfjs-options.js';
 import { moveFocusOutOfHiddenRegion } from '../../shared/tool-page-shell.js';
 import { createLifecycleScope } from '../../app/tool-lifecycle.js';
 import { createModalSession, setModalInteractivity } from '../../app/modal-runtime.js';
-import { tauriCorePromise, loadTauriDialog, loadTauriWebview } from '../../platform/tauri-runtime.js';
+import { tauriCorePromise, loadTauriWebview } from '../../platform/tauri-runtime.js';
 import { onLangChange, t } from '../../i18n.js';
 import { DEFAULT_SCAN_SETTINGS, SCAN_LIMITS, scanError, scanErrorCode, scanPageRange, validateScanInput, validateScanPages } from './core.js';
 import { createScanWorker } from './worker-client.js';
@@ -29,7 +31,7 @@ export function createPdfScanController({ overlay, isTauri = false, getOutputDir
   const passwordModal = createModalSession({ root: passwordRoot, background: overlay, initialFocus: byId('Password'), onClose: () => cancel() });
   const successModal = createModalSession({ root: successRoot, background: overlay, initialFocus: byId('SuccessOk'), onClose: () => successModal.close() });
 
-  workbench = createPdfWorkbench({ root: overlay, pageStrip: pagesRoot, back, actions, tag: 'PDF TO SCAN · TOOL PAGE 3.4',
+  workbench = createPdfWorkbench({ root: overlay, pageStrip: pagesRoot, back, actions, tag: 'PDF TO SCAN · TOOL PAGE 3.5',
     labels: { back: 'settings.back', selectedCount: 'home.pdfScan.selected', sourcePage: 'home.pdfScan.sourcePage' },
     onChange: () => { if (workbench) updateControls(); }, refreshIcons,
     async transformPreview(canvas, entry, isCurrent) {
@@ -127,16 +129,17 @@ export function createPdfScanController({ overlay, isTauri = false, getOutputDir
     try { op.renderTask?.cancel(); } catch {}
     op.worker?.dispose();
     void op.loadingTask?.destroy().catch(() => {});
-    passwordUpdate = null; byId('Password').value = '';
-    passwordModal.close(); processModal.close();
+    byId('Password').value = '';
+    end(op);
     setStatus('cancelled');
   }
   function end(op) {
     op.clearTimeout();
-    if (operation !== op) return;
+    if (operation !== op) return false;
     operation = null; passwordUpdate = null;
     passwordModal.close(); processModal.close();
     workbench.setLocked(false); byId('Cancel').disabled = false; updateControls();
+    return true;
   }
   function report(error) {
     const code = scanErrorCode(error);
@@ -154,7 +157,7 @@ export function createPdfScanController({ overlay, isTauri = false, getOutputDir
         const { invoke } = await tauriCorePromise; check();
         candidate = { ...candidate, size: Number(await invoke('get_file_size', { path: candidate.path })) }; check();
         validateScanInput(candidate);
-        bytes = Uint8Array.from(await invoke('read_file_bytes_limited', { path: candidate.path, maxBytes: SCAN_LIMITS.inputBytes }));
+        bytes = await readLimitedBinaryFile(invoke, { path: candidate.path, maxBytes: SCAN_LIMITS.inputBytes });
       } else { validateScanInput(candidate); bytes = new Uint8Array(await candidate.arrayBuffer()); }
       check(); validateScanInput({ name: candidate.name, size: bytes.length });
       const pdfjs = await import('pdfjs-dist/legacy/build/pdf.mjs'); check();
@@ -176,20 +179,20 @@ export function createPdfScanController({ overlay, isTauri = false, getOutputDir
     finally {
       if (loaded) void destroyPdfDocument(loaded);
       if (task && !adopted) void task.destroy().catch(() => {});
-      end(op);
-      if (ownerCurrent(op.owner) && pdf) byId('Export').focus({ preventScroll: true });
+      if (end(op) && ownerCurrent(op.owner) && pdf) byId('Export').focus({ preventScroll: true });
     }
   }
-  async function pick() {
-    if (!session || operation) return;
+  const picker = createPdfFilePicker({
+    isTauri, input: fileInput,
+    onFiles: ([candidate]) => { void loadFile(candidate); },
+    onError: () => setStatus('error.read', {}, true)
+  });
+  scope.use(picker.dispose);
+
+  function pick() {
     const owner = session;
-    if (!isTauri) { fileInput.click(); return; }
-    try {
-      const { open } = await loadTauriDialog();
-      if (!ownerCurrent(owner)) return;
-      const path = await open({ multiple: false, filters: [{ name: 'PDF', extensions: ['pdf'] }] });
-      if (path && ownerCurrent(owner)) await loadFile({ path, name: path.split(/[\\/]/).pop() });
-    } catch { if (ownerCurrent(owner)) setStatus('error.read', {}, true); }
+    if (!ownerCurrent(owner) || operation) return;
+    return picker.choose(() => ownerCurrent(owner));
   }
   function releaseDocument() {
     workbench.clear(); previewWorker?.dispose(); previewWorker = null;
@@ -205,7 +208,7 @@ export function createPdfScanController({ overlay, isTauri = false, getOutputDir
     sidebar.inert = false; sidebar.setAttribute('aria-hidden', 'false');
     settings = { ...DEFAULT_SCAN_SETTINGS }; previewMode = 'effect';
     for (const key of ['Noise', 'Warmth', 'Skew']) byId(key).value = String(settings[key.toLowerCase()]);
-    byId('Range').value = ''; byId('Advanced').open = false; fileInput.value = '';
+    byId('Range').value = ''; byId('Advanced').open = false; picker.reset();
     status = null; renderStatus(); updateControls();
     byId('Pick').focus({ preventScroll: true });
   }
@@ -228,7 +231,7 @@ export function createPdfScanController({ overlay, isTauri = false, getOutputDir
       }
       result = output; renderResult(); setStatus('success');
       end(op); successModal.open();
-    } catch (error) { if (ownerCurrent(op.owner)) report(error); }
+    } catch (error) { if (current(op)) report(error); }
     finally { end(op); }
   }
   function refreshPreview() { workbench.refreshPages([workbench.currentIndex()]); }
@@ -268,10 +271,6 @@ export function createPdfScanController({ overlay, isTauri = false, getOutputDir
     // Delay only the preview, leaving slider feedback immediate.
     const owner = session, revision = owner?.token();
     owner?.timeout(() => { if (ownerCurrent(owner) && owner.isCurrent(revision)) refreshPreview(); }, 160);
-  });
-  scope.event(fileInput, 'change', () => {
-    const candidate = fileInput.files?.[0]; fileInput.value = '';
-    if (candidate) void loadFile(candidate);
   });
   scope.event(byId('PasswordForm'), 'submit', event => {
     event.preventDefault();
@@ -314,15 +313,16 @@ export function createPdfScanController({ overlay, isTauri = false, getOutputDir
     } catch { if (ownerCurrent(owner)) setStatus('dropUnavailable'); }
   }
   function open() {
-    if (disposed) return;
-    if (session) close();
+    if (disposed || (session && close() === false)) return false;
     session = createLifecycleScope(); overlay.classList.add('visible'); setModalInteractivity(overlay, true);
     reset(); translate(); refreshIcons();
     if (isTauri) void bindNativeDrop(session);
   }
   function close() {
+    if (operation?.committing) return false;
     const owner = session; session = null;
-    if (operation && !operation.committing) {
+    picker.reset();
+    if (operation) {
       operation.cancelled = true; try { operation.renderTask?.cancel(); } catch {}
       operation.worker?.dispose(); void operation.loadingTask?.destroy().catch(() => {});
     }
@@ -332,5 +332,5 @@ export function createPdfScanController({ overlay, isTauri = false, getOutputDir
     moveFocusOutOfHiddenRegion(overlay); overlay.classList.remove('visible'); setModalInteractivity(overlay, false);
   }
   translate(); refreshIcons();
-  return { open, close, dispose() { if (disposed) return; close(); disposed = true; workbench.dispose(); scope.dispose(); } };
+  return { open, close, dispose() { if (disposed || close() === false) return; disposed = true; workbench.dispose(); scope.dispose(); } };
 }

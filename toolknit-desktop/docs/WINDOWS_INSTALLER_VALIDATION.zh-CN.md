@@ -1,10 +1,20 @@
 # Windows 安装与 WebView2 验证
 
-以下为 V3.1 的历史验收记录。V3.2 的卸载/覆盖升级修复和最新隔离验证见 [2026-10-22 升级修复记录](WINDOWS_UPGRADE_REPAIR_20261022.zh-CN.md)。
+## V3.5 验收步骤
+
+使用 3.5.0 候选安装包执行以下验证。
+
+1. 在断网且缺少 WebView2 的 Windows 虚拟机中运行安装包，检查安装完成且应用程序与 `WebView2-Setup-Guide.txt` 一起落盘。
+2. 打开 ToolKnit，确认图形界面启动前出现原生提示，并能打开本地指南。 [WebView2 安装指南](../src-tauri/windows/WebView2-Setup-Guide.txt)
+3. 按指南从联网电脑下载 Microsoft Evergreen 独立安装程序，复制到虚拟机并手动安装。保持虚拟机断网，重新启动 ToolKnit 并确认主窗口打开。
+
+## V3.1 历史验收记录
+
+V3.2 的卸载与覆盖升级验证见 [2026-10-22 升级修复记录](WINDOWS_UPGRADE_REPAIR_20261022.zh-CN.md)。
 
 日期：2026-10-14。版本：3.1.0，未发布。修补责任边界为 `src-tauri/windows/installer.nsi`，没有修改应用的 Tauri command、事件、storage key 或版本。
 
-## 修补结果
+### 修补结果
 
 - 安装前检查系统/当前用户注册表中的有效 WebView2 `pv`；空值、零版本和格式错误不会被视为已安装。保留配置中的最低版本要求。
 - `/UPDATE` 也会补装缺失运行时。引导程序退出 0 后重新检测；未检测到运行时则停止安装，不再错误报告成功。
@@ -13,7 +23,7 @@
 - 运行时安装器解压到独立的 `$PLUGINSDIR`，避免并发安装共享固定临时文件。
 - 多用户初始化保留显式 `/D=` 目标路径。卸载按实际 `ToolKnitDesktop` 名称清理自启动，且只删除指向本次卸载目录的命令；兼容旧名称，不影响其他安装目录。
 
-## 已完成的验证
+### 已完成的验证
 
 | 验证 | 结果 |
 | --- | --- |
@@ -31,7 +41,7 @@
 
 最终矩阵证据：`tmp/installer-native-7d7d7b0e33ba4a7f9d5bffde5464fce9/results.json`；发布门禁日志：`tmp/windows-installer-release-tests.log`。测试文件不提交、不打进安装包；隔离安装与注册表项已清理，编译脚本及日志保留。
 
-## 当前安装包
+### V3.1 验收安装包
 
 路径：`src-tauri/target/release/bundle/nsis/toolknit-desktop_3.1.0_x64-setup.exe`。
 
@@ -43,13 +53,13 @@
 
 微软依据：[WebView2 分发文档](https://learn.microsoft.com/en-us/microsoft-edge/webview2/concepts/distribution)、[官方运行时下载页](https://developer.microsoft.com/en-us/microsoft-edge/webview2/#download-section)。
 
-## 干净虚拟机验收
+### V3.1 干净虚拟机验收计划
 
 可以使用 Windows 虚拟机验证。优先选择支持快照与真实重启的 Hyper-V、VMware 或 VirtualBox；Windows Sandbox 适合一次性联网安装冒烟，不能替代持久化的重启/登录场景。
 
 本机为 Windows 10 Pro，硬件支持虚拟化，但 Hypervisor 未运行，没有可用的虚拟机管理器、沙箱或已准备的 Windows 镜像；当前进程也没有启用系统功能所需的管理员权限。本轮没有启用宿主机功能、卸载共享 WebView2、修改用户实际自启动或重启宿主机。
 
-### 基线与快照
+#### 基线与快照
 
 1. 准备 Windows 10/11 x64 客户机及独立测试账号。建议 4 vCPU、8 GB RAM、至少 40 GB 虚拟磁盘，并与用户工作资料隔离。
 2. 不安装 ToolKnit、WebView2 或会自动带入它的软件。Windows 镜像可能自带 WebView2，不能根据“没有手工安装”认定缺失。
@@ -75,7 +85,7 @@ foreach ($hive in @('LocalMachine', 'CurrentUser')) {
 }
 ```
 
-### 验收矩阵
+#### 验收矩阵
 
 | 场景 | 必须观察的结果 |
 | --- | --- |

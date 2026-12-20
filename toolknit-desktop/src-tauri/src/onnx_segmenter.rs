@@ -723,7 +723,7 @@ pub async fn download_matting_model(
 
     let partial = target.with_extension("onnx.part");
     let client = reqwest::Client::builder()
-        .user_agent("ToolKnit/3.4.0 matting-model-manager")
+        .user_agent("ToolKnit/3.5.0 matting-model-manager")
         .https_only(true)
         .redirect(reqwest::redirect::Policy::none())
         .connect_timeout(std::time::Duration::from_secs(12))
@@ -734,7 +734,10 @@ pub async fn download_matting_model(
         .trim()
         .to_ascii_lowercase();
     let candidates = match requested.as_str() {
-        "china" | "official" | "auto" | "auto-china" | "auto-official" | "7caiyun" => [dependency_download::MATTING_URL],
+        "china" | "official" | "auto" | "auto-china" | "auto-official" | "7caiyun" => vec![
+            dependency_download::MATTING_URL,
+            dependency_download::MATTING_MIRROR_URL,
+        ],
         _ => return Err("matting:unknown-source".into()),
     };
     let mut last_error = String::from("matting:download-failed");
@@ -770,7 +773,7 @@ pub async fn download_matting_model(
                     if MATTING_DOWNLOAD_CANCEL.load(Ordering::SeqCst) {
                         return Err("dependency-download:cancelled".into());
                     }
-                    last_error = error;
+                    last_error = format!("matting:download-connect:{error}");
                     continue;
                 }
             };
@@ -847,7 +850,9 @@ pub async fn download_matting_model(
                 break;
             }
             last_error = "dependency-download:verify".into();
-            if checksum_retries.insert(candidate) { retry = Some(candidate); }
+            if checksum_retries.insert(candidate) {
+                retry = Some(candidate);
+            }
         } else {
             last_error = "dependency-download:size".into();
         }
@@ -884,7 +889,9 @@ pub async fn download_matting_model(
 fn matting_model_source(source: Option<&str>) -> Result<String, String> {
     let source = source.unwrap_or("auto").trim().to_ascii_lowercase();
     let url = match source.as_str() {
-        "official" | "china" | "auto" | "auto-china" | "auto-official" | "7caiyun" => dependency_download::MATTING_URL,
+        "official" | "china" | "auto" | "auto-china" | "auto-official" | "7caiyun" => {
+            dependency_download::MATTING_URL
+        }
         _ => return Err("matting:unknown-source".to_string()),
     };
     Ok(url.to_string())
@@ -1170,8 +1177,18 @@ mod matting_tests {
 
     #[test]
     fn legacy_matting_sources_use_only_7caiyun() {
-        for source in ["auto", "auto-china", "auto-official", "official", "china", "7caiyun"] {
-            assert_eq!(matting_model_source(Some(source)).unwrap(), dependency_download::MATTING_URL);
+        for source in [
+            "auto",
+            "auto-china",
+            "auto-official",
+            "official",
+            "china",
+            "7caiyun",
+        ] {
+            assert_eq!(
+                matting_model_source(Some(source)).unwrap(),
+                dependency_download::MATTING_URL
+            );
         }
         assert!(matting_model_source(Some("https://example.invalid")).is_err());
     }

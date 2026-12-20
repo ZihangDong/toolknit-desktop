@@ -4,7 +4,7 @@ const tr = key => `data-i18n="home.ocrEditor.${key}"`;
 const button = (id,key,extra='') => `<button id="ocrEdit${id}" type="button" ${extra} ${tr(key)}></button>`;
 const field = (id,key,type='number',extra='',labelExtra='') => `<label ${labelExtra}><span ${tr(key)}></span><input id="ocrEdit${id}" type="${type}" ${extra}></label>`;
 export default `<div id="ocrEditOverlay" class="ocr-edit-tool pdf-merge-overlay pdf-merge-v2 tool-page-v2-overlay" role="dialog" aria-modal="true" aria-labelledby="ocrEditTitle" aria-hidden="true" inert>
-${toolTopbarMarkup({ tag:'OCR EDIT · TOOL PAGE 3.4',closeAttr:'data-ocr-edit-close' })}
+${toolTopbarMarkup({ tag:'OCR EDIT · TOOL PAGE 3.5',closeAttr:'data-ocr-edit-close' })}
 <main class="ocr-edit-layout"><section class="ocr-edit-controls" aria-labelledby="ocrEditTitle"><h1 id="ocrEditTitle" ${tr('title')}></h1><p class="ocr-edit-muted" ${tr('intro')}></p>
 ${button('Pick','pick','data-primary')}${button('JumpPreview','jumpPreview','class="ocr-edit-mobile-link"')}<p id="ocrEditStatus" role="status" aria-live="polite"></p>${button('Cancel','cancel','hidden')}
 <p id="ocrEditSource" class="ocr-edit-muted"></p><label for="ocrEditPage" ${tr('page')}></label><select id="ocrEditPage"></select>

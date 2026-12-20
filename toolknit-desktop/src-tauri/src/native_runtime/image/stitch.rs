@@ -198,6 +198,16 @@ impl Drop for PdfToImageJobGuard {
     }
 }
 
+#[cfg(windows)]
+pub(crate) fn cancel_pdf_to_image_for_uninstall() {
+    let jobs = pdf_to_image_jobs()
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner());
+    for job in jobs.values().filter(|job| job.active) {
+        job.cancelled.store(true, Ordering::SeqCst);
+    }
+}
+
 #[tauri::command]
 pub(crate) fn cancel_pdf_to_image(job_id: String) -> Result<(), String> {
     if !valid_pdf_to_image_job_id(&job_id) {
@@ -685,9 +695,11 @@ pub(crate) async fn stitch_images(
     jpeg_quality: u8,
     background_rgba: String,
     job_id: Option<String>,
+    task_id: Option<String>,
 ) -> Result<ImageStitchResult, String> {
-    let _guard = begin_conversion()?;
+    let _guard = begin_task_conversion(task_id.as_deref())?;
     tokio::task::spawn_blocking(move || {
+        let _guard = _guard;
         let job_id = job_id.unwrap_or_else(|| "desktop".to_string());
         stitch_images_blocking(
             ImageStitchOptions {

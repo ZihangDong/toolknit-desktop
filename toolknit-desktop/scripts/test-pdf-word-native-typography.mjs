@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { createCanvas } from '@napi-rs/canvas';
+import { createCanvas, GlobalFonts } from '@napi-rs/canvas';
 import { calibrateNativeTypography } from '../src/features/pdf-to-word/adapters/native-typography.js';
 import { createOcrTypography } from '../src/features/pdf-to-word/adapters/ocr-typography.js';
 import { ocrFrameLayout } from '../src/features/pdf-to-word/core/ocr-frame-layout.js';
@@ -16,6 +16,7 @@ import { renderResultPage } from '../src/features/pdf-to-word/result-preview.js'
 import { measureLineBox } from '../src/features/pdf-to-word/adapters/text-layout.js';
 import { createWordBytes } from '../src/features/pdf-to-word/adapters/docx.js';
 import JSZip from 'jszip';
+import { pinnedFontCanvas } from './lib/pdf-word-font-fixture.mjs';
 
 // One source font can contain ASCII text and Unicode-encoded math styles.
 // A strong ASCII donor must not overwrite the mathematical face, or vice versa.
@@ -217,45 +218,67 @@ try{
   canvas.width=canvas.height=0;
 }
 {
-  const canvas=createCanvas(1200,270),ctx=canvas.getContext('2d');
-  ctx.fillStyle='white';ctx.fillRect(0,0,1200,270);ctx.fillStyle='black';ctx.font='bold 100px "SimHei"';ctx.fontKerning='none';
-  const glyphPositions=[];let x=40;
-  for(const text of'车辆'){
-    const m=ctx.measureText(text);ctx.fillText(text,x,180);
-    glyphPositions.push({text,rect:{x:(x-m.actualBoundingBoxLeft)/3,y:(180-m.actualBoundingBoxAscent)/3,
-      width:(m.actualBoundingBoxLeft+m.actualBoundingBoxRight)/3,height:(m.actualBoundingBoxAscent+m.actualBoundingBoxDescent)/3}});x+=m.width;
+  // Use the same bundled outlines for drawing, scoring and repainting on every runner.
+  const displayAlias = 'NativeDisplayFixtureAlibaba';
+  const controlAlias = 'NativeDisplayFixtureNoto';
+  let displayFont, controlFont, canvas;
+  try {
+    displayFont = GlobalFonts.registerFromPath('public/assets/fonts/Alibaba-PuHuiTi-Medium.ttf', displayAlias);
+    controlFont = GlobalFonts.registerFromPath('public/assets/fonts/NotoSansSC-Regular.ttf', controlAlias);
+    assert(displayFont && controlFont, 'bundled native display fixture fonts must register');
+    const fixtureCanvas = pinnedFontCanvas(new Map([['SimHei', displayAlias], ['黑体', displayAlias]]), controlAlias);
+    canvas = fixtureCanvas(1200, 270);
+    const ctx = canvas.getContext('2d');
+    ctx.fillStyle='white';ctx.fillRect(0,0,1200,270);ctx.fillStyle='black';ctx.font='bold 100px "SimHei"';ctx.fontKerning='none';
+    const glyphPositions=[];let x=40;
+    for(const text of'车辆'){
+      const m=ctx.measureText(text);ctx.fillText(text,x,180);
+      glyphPositions.push({text,rect:{x:(x-m.actualBoundingBoxLeft)/3,y:(180-m.actualBoundingBoxAscent)/3,
+        width:(m.actualBoundingBoxLeft+m.actualBoundingBoxRight)/3,height:(m.actualBoundingBoxAscent+m.actualBoundingBoxDescent)/3}});x+=m.width;
+    }
+    const left=Math.min(...glyphPositions.map(g=>g.rect.x)),top=Math.min(...glyphPositions.map(g=>g.rect.y));
+    const right=Math.max(...glyphPositions.map(g=>g.rect.x+g.rect.width)),bottom=Math.max(...glyphPositions.map(g=>g.rect.y+g.rect.height));
+    const item={id:'display',type:'text',text:'车辆',font:'UnavailableHeavyDisplay',size:100/3,baseline:60,
+      rect:{x:left,y:top,width:right-left,height:bottom-top},glyphPositions,sourceIds:['display'],color:'000000'};
+    assert(nativeDisplayCandidate(item));
+    for(const mutate of[
+      i=>{i.ocr=true;},i=>{i.raster=true;},i=>{i.font='SimHei';},i=>{i.sourceIds=['other'];},
+      i=>{i.glyphPositions.pop();},i=>{i.size=12;},i=>{i.text='x=1';},
+    ]){const rejected=structuredClone(item);mutate(rejected);assert(!nativeDisplayCandidate(rejected),'unproven/ordinary text cannot enter display-font proposals');}
+    const scene={number:1,width:400,height:90,items:[item],sources:[{id:'display',text:'车辆',rect:item.rect,disposition:'editable'}],rules:[],risks:[],characters:2};
+    const pixels=ctx.getImageData(0,0,1200,270).data,source=pixels.slice(),ledger=structuredClone(scene.sources);
+    const control=structuredClone(scene),canvases=[];
+    // The Node canvas backend substitutes default dimensions for zero. Observe
+    // the reset operations themselves; browser worker disposal is checked apart.
+    const create=(w,h)=>{
+      const c=fixtureCanvas(w,h),record={widthReset:false,heightReset:false};canvases.push(record);
+      return new Proxy(c,{get(target,key){const v=Reflect.get(target,key,target);return typeof v==='function'?v.bind(target):v;},
+        set(target,key,value){if(value===0&&key==='width')record.widthReset=true;if(value===0&&key==='height')record.heightReset=true;return Reflect.set(target,key,value,target);}});
+    };
+    calibrateNativeTypography(control,pixels,1200,270,createOcrTypography(fixtureCanvas));
+    control.items[0].words=control.items[0].words.map(w=>({...w,font:'KaiTi',fontFamily:'KaiTi',bold:false}));
+    const refined=structuredClone(control);
+    createNativeDisplayFitter(create)(refined,pixels,1200,270,new Map([['display',structuredClone(item)]]));
+    const paint = async scene => {
+      const target = fixtureCanvas(1200, 270);
+      try {
+        await renderResultPage(inferDocument([scene], { preserveGeometry: true }).pages[0], target, new Map());
+        return target.getContext('2d').getImageData(0, 0, 1200, 270).data;
+      } finally {
+        target.width = target.height = 0;
+      }
+    };
+    const errors=data=>{let n=0;for(let i=0;i<data.length;i+=4)if((data[i]<180)!==(source[i]<180))n++;return n;};
+    const prior=errors(await paint(control)),current=errors(await paint(refined));
+    assert(current<prior*.9,'actual serialized text painting must improve the independent source glyph pixels');
+    assert(refined.items[0].words.every(w=>w.bold),'native bold proposals are not downgraded by the blurry-scan policy');
+    assert.deepEqual(refined.sources,ledger);assert.deepEqual(pixels,source);
+    assert(!Object.hasOwn(refined.items[0],'nativePixelProbe'),'private experiment diagnostics do not enter the product scene');
+    assert(canvases.every(c=>c.widthReset&&c.heightReset),'all owned signature/physical-scoring canvases receive their final reset');
+  } finally {
+    if (canvas) canvas.width = canvas.height = 0;
+    if (controlFont) GlobalFonts.remove(controlFont);
+    if (displayFont) GlobalFonts.remove(displayFont);
   }
-  const left=Math.min(...glyphPositions.map(g=>g.rect.x)),top=Math.min(...glyphPositions.map(g=>g.rect.y));
-  const right=Math.max(...glyphPositions.map(g=>g.rect.x+g.rect.width)),bottom=Math.max(...glyphPositions.map(g=>g.rect.y+g.rect.height));
-  const item={id:'display',type:'text',text:'车辆',font:'UnavailableHeavyDisplay',size:100/3,baseline:60,
-    rect:{x:left,y:top,width:right-left,height:bottom-top},glyphPositions,sourceIds:['display'],color:'000000'};
-  assert(nativeDisplayCandidate(item));
-  for(const mutate of[
-    i=>{i.ocr=true;},i=>{i.raster=true;},i=>{i.font='SimHei';},i=>{i.sourceIds=['other'];},
-    i=>{i.glyphPositions.pop();},i=>{i.size=12;},i=>{i.text='x=1';},
-  ]){const rejected=structuredClone(item);mutate(rejected);assert(!nativeDisplayCandidate(rejected),'unproven/ordinary text cannot enter display-font proposals');}
-  const scene={number:1,width:400,height:90,items:[item],sources:[{id:'display',text:'车辆',rect:item.rect,disposition:'editable'}],rules:[],risks:[],characters:2};
-  const pixels=ctx.getImageData(0,0,1200,270).data,source=pixels.slice(),ledger=structuredClone(scene.sources);
-  const control=structuredClone(scene),canvases=[];
-  // The Node canvas backend substitutes default dimensions for zero. Observe
-  // the reset operations themselves; browser worker disposal is checked apart.
-  const create=(w,h)=>{
-    const c=createCanvas(w,h),record={widthReset:false,heightReset:false};canvases.push(record);
-    return new Proxy(c,{get(target,key){const v=Reflect.get(target,key,target);return typeof v==='function'?v.bind(target):v;},
-      set(target,key,value){if(value===0&&key==='width')record.widthReset=true;if(value===0&&key==='height')record.heightReset=true;return Reflect.set(target,key,value,target);}});
-  };
-  calibrateNativeTypography(control,pixels,1200,270,createOcrTypography(createCanvas));
-  control.items[0].words=control.items[0].words.map(w=>({...w,font:'KaiTi',fontFamily:'KaiTi',bold:false}));
-  const refined=structuredClone(control);
-  createNativeDisplayFitter(create)(refined,pixels,1200,270,new Map([['display',structuredClone(item)]]));
-  const paint=async scene=>{const target=createCanvas(1200,270);await renderResultPage(inferDocument([scene],{preserveGeometry:true}).pages[0],target,new Map());const data=target.getContext('2d').getImageData(0,0,1200,270).data;target.width=target.height=0;return data;};
-  const errors=data=>{let n=0;for(let i=0;i<data.length;i+=4)if((data[i]<180)!==(source[i]<180))n++;return n;};
-  const prior=errors(await paint(control)),current=errors(await paint(refined));
-  assert(current<prior*.9,'actual serialized text painting must improve the independent source glyph pixels');
-  assert(refined.items[0].words.every(w=>w.bold),'native bold proposals are not downgraded by the blurry-scan policy');
-  assert.deepEqual(refined.sources,ledger);assert.deepEqual(pixels,source);
-  assert(!Object.hasOwn(refined.items[0],'nativePixelProbe'),'private experiment diagnostics do not enter the product scene');
-  assert(canvases.every(c=>c.widthReset&&c.heightReset),'all owned signature/physical-scoring canvases receive their final reset');
-  canvas.width=canvas.height=0;
 }
 console.log('Native typography: known source text, actual display-font pixels, missing-font isolation, ledger preservation and bounded/released canvases passed.');

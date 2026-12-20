@@ -1,10 +1,11 @@
 import assert from 'node:assert/strict';
 import { createRequire } from 'node:module';
-import { mkdir, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, writeFile } from 'node:fs/promises';
 import { preview } from 'vite';
 
 const { chromium } = createRequire(import.meta.url)('playwright');
-const output = 'tmp/shared-input-focus'; await mkdir(output, { recursive: true });
+await mkdir('tmp/test-runs', { recursive: true });
+const output = await mkdtemp('tmp/test-runs/shared-input-focus-');
 const server = await preview({ configFile: false, logLevel: 'error', preview: { host: '127.0.0.1', port: 0 } });
 const url = server.resolvedUrls.local[0];
 const browser = await chromium.launch({ headless: true, executablePath: process.env.TOOLKNIT_TEST_BROWSER });
@@ -41,10 +42,14 @@ try {
         for (const el of fields.slice(0, 20)) {
           const before = el.getBoundingClientRect(); el.focus({ preventScroll: true });
           if (document.activeElement !== el) continue;
-          await new Promise(resolve => setTimeout(resolve, 240));
-          const after = el.getBoundingClientRect(), css = getComputedStyle(el);
           const shell = el.closest('.home-search-field,.clipboard-search,.shot-history-search,.image-stitch-number-field,.color-space-compare-hex-row,.color-space-compare-value-group,.ai-doc-style-number');
-          const surface = getComputedStyle(shell || el);
+          // Wait for the actual focus transitions, including on slower renderers.
+          const target = shell || el;
+          const transitions = target.getAnimations().filter(animation =>
+            ['--tk-field-fill', '--tk-field-height'].includes(animation.transitionProperty));
+          await Promise.all(transitions.map(animation => animation.finished));
+          const after = el.getBoundingClientRect(), css = getComputedStyle(el);
+          const surface = getComputedStyle(target);
           out.push({ id: el.id || el.className, outline: css.outlineStyle, shadow: css.boxShadow,
             shellShadow: surface.boxShadow, shellOutline: surface.outlineStyle,
             fill: surface.getPropertyValue('--tk-field-fill').trim(), height: surface.getPropertyValue('--tk-field-height').trim(),

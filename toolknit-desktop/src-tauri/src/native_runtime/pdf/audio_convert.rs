@@ -258,20 +258,20 @@ pub(crate) async fn convert_audio_file(
     extension: &'static str,
     current: usize,
     total: usize,
-) -> Result<String, String> {
-    use tauri::Emitter;
+    diagnostic_incident_id: Option<&str>,
+    task_id: Option<&str>,
+) -> Result<String, MediaConvertError> {
     use tokio::io::{AsyncBufReadExt, AsyncReadExt, BufReader};
 
     if CANCEL_FLAG.load(Ordering::SeqCst) {
-        return Err("audio-convert:cancelled".to_string());
+        return Err(MediaConvertError::new("CANCELLED", "audio-convert:cancelled"));
     }
     let file_name = input
         .file_name()
         .and_then(|value| value.to_str())
         .unwrap_or("audio")
         .to_string();
-    let _ = app_handle.emit(
-        "convert-progress",
+    let _ = conversion_history::emit_progress(&app_handle, task_id,
         ConvertProgress {
             file_name: file_name.clone(),
             current,
@@ -284,9 +284,10 @@ pub(crate) async fn convert_audio_file(
         .await
         .unwrap_or(0.0);
     if CANCEL_FLAG.load(Ordering::SeqCst) {
-        return Err("audio-convert:cancelled".to_string());
+        return Err(MediaConvertError::new("CANCELLED", "audio-convert:cancelled"));
     }
-    let temporary_path = create_audio_convert_temp_path(&output_dir, extension)?;
+    let temporary_path = create_audio_convert_temp_path(&output_dir, extension)
+        .map_err(|error| MediaConvertError::new(MEDIA_OUTPUT, error))?;
     let mut command = tokio::process::Command::new(&ffmpeg_path);
     command
         .arg("-y")
@@ -308,42 +309,50 @@ pub(crate) async fn convert_audio_file(
     }
 
     let mut child = command
+        .kill_on_drop(true)
         .spawn()
-        .map_err(|_| "audio-convert:failed".to_string())?;
+        .map_err(|error| {
+            log::warn!(target: "toolknit::media",
+                "error_id={MEDIA_START} stage=audio-convert-spawn reason=io io_kind={:?} os_code={:?}",
+                error.kind(), error.raw_os_error());
+            MediaConvertError::new(MEDIA_START, "audio-convert:failed")
+        })?;
     let child_id = match child.id() {
         Some(id) => id,
         None => {
+            log::warn!(target: "toolknit::media",
+                "error_id={MEDIA_START} stage=audio-convert-spawn reason=process-id-unavailable");
             let _ = child.kill().await;
             let _ = std::fs::remove_file(&temporary_path);
-            return Err("audio-convert:failed".to_string());
+            return Err(MediaConvertError::new(MEDIA_START, "audio-convert:failed"));
         }
     };
-    CURRENT_CHILD_ID.store(child_id, Ordering::SeqCst);
-    if CANCEL_FLAG.load(Ordering::SeqCst) {
-        terminate_conversion_process(child_id);
-    }
+    let process = track_conversion_child(Some(child_id));
     let stdout = match child.stdout.take() {
         Some(stdout) => stdout,
         None => {
+            log::warn!(target: "toolknit::media",
+                "error_id={MEDIA_PROCESS} stage=audio-convert-stdout reason=pipe-unavailable");
             terminate_conversion_process(child_id);
             let _ = child.wait().await;
-            CURRENT_CHILD_ID.store(0, Ordering::SeqCst);
             let _ = std::fs::remove_file(&temporary_path);
-            return Err("audio-convert:failed".to_string());
+            return Err(MediaConvertError::new(MEDIA_PROCESS, "audio-convert:failed"));
         }
     };
     let stderr = match child.stderr.take() {
         Some(stderr) => stderr,
         None => {
+            log::warn!(target: "toolknit::media",
+                "error_id={MEDIA_PROCESS} stage=audio-convert-stderr reason=pipe-unavailable");
             terminate_conversion_process(child_id);
             let _ = child.wait().await;
-            CURRENT_CHILD_ID.store(0, Ordering::SeqCst);
             let _ = std::fs::remove_file(&temporary_path);
-            return Err("audio-convert:failed".to_string());
+            return Err(MediaConvertError::new(MEDIA_PROCESS, "audio-convert:failed"));
         }
     };
     let progress_app = app_handle.clone();
     let progress_name = file_name.clone();
+    let progress_task_id = task_id.map(str::to_owned);
     let progress_task = tokio::spawn(async move {
         let mut lines = BufReader::new(stdout).lines();
         while let Ok(Some(line)) = lines.next_line().await {
@@ -353,8 +362,7 @@ pub(crate) async fn convert_audio_file(
                 } else {
                     0.0
                 };
-                let _ = progress_app.emit(
-                    "convert-progress",
+                let _ = conversion_history::emit_progress(&progress_app, progress_task_id.as_deref(),
                     ConvertProgress {
                         file_name: progress_name.clone(),
                         current,
@@ -373,37 +381,29 @@ pub(crate) async fn convert_audio_file(
         String::from_utf8_lossy(&bytes).into_owned()
     });
     let status = child.wait().await;
-    CURRENT_CHILD_ID.store(0, Ordering::SeqCst);
+    drop(process);
     let _ = progress_task.await;
     let stderr = stderr_task.await.unwrap_or_default();
 
     if CANCEL_FLAG.load(Ordering::SeqCst) {
         let _ = std::fs::remove_file(&temporary_path);
-        return Err("audio-convert:cancelled".to_string());
+        return Err(MediaConvertError::new("CANCELLED", "audio-convert:cancelled"));
     }
     match status {
         Ok(status) if status.success() => {
-            let output_size = std::fs::metadata(&temporary_path)
-                .map_err(|_| "audio-convert:failed".to_string())?
-                .len();
-            if output_size == 0 {
-                let _ = std::fs::remove_file(&temporary_path);
-                return Err("audio-convert:failed".to_string());
-            }
-            let output_path = match publish_audio_convert_output(
-                &temporary_path,
-                &output_dir,
-                &audio_convert_file_stem(&input),
-                extension,
-            ) {
+            let output_path = match validate_media_convert_output(&temporary_path, "audio-convert-output")
+                .and_then(|()| {
+                    publish_audio_convert_output(&temporary_path, &output_dir, &audio_convert_file_stem(&input), extension)
+                        .map_err(|error| MediaConvertError::new(MEDIA_OUTPUT, error))
+                })
+            {
                 Ok(path) => path,
                 Err(error) => {
                     let _ = std::fs::remove_file(&temporary_path);
                     return Err(error);
                 }
             };
-            let _ = app_handle.emit(
-                "convert-progress",
+            let _ = conversion_history::emit_progress(&app_handle, task_id,
                 ConvertProgress {
                     file_name,
                     current,
@@ -414,9 +414,17 @@ pub(crate) async fn convert_audio_file(
             );
             Ok(output_path)
         }
-        _ => {
+        Ok(status) => {
+            log_ffmpeg_exit("audio-convert", status.code(), diagnostic_incident_id);
             let _ = std::fs::remove_file(&temporary_path);
-            Err(compact_audio_convert_error(&stderr))
+            Err(MediaConvertError::new(MEDIA_EXIT, compact_audio_convert_error(&stderr)))
+        }
+        Err(error) => {
+            log::warn!(target: "toolknit::media",
+                "error_id={MEDIA_PROCESS} stage=audio-convert-wait reason=io io_kind={:?} os_code={:?}",
+                error.kind(), error.raw_os_error());
+            let _ = std::fs::remove_file(&temporary_path);
+            Err(MediaConvertError::new(MEDIA_PROCESS, compact_audio_convert_error(&stderr)))
         }
     }
 }
@@ -428,27 +436,32 @@ pub(crate) async fn convert_audio_batch(
     output_dir: String,
     target_format: String,
     quality: Option<String>,
-) -> Result<AudioBatchConvertResult, String> {
-    use tauri::Emitter;
+    diagnostic_incident_id: Option<String>,
+    task_id: Option<String>,
+) -> Result<AudioBatchConvertResult, MediaConvertError> {
 
-    let _conversion_guard = begin_conversion()?;
-    let input_paths = validate_audio_convert_inputs(&input_paths)?;
-    let output_dir = validate_audio_convert_output_dir(&output_dir)?;
+    let _conversion_guard = begin_task_conversion(task_id.as_deref()).map_err(|error| MediaConvertError::new(MEDIA_SETTINGS, error))?;
+    let input_paths = validate_audio_convert_inputs(&input_paths)
+        .map_err(|error| MediaConvertError::new(MEDIA_INPUT, error))?;
+    let output_dir = validate_audio_convert_output_dir(&output_dir)
+        .map_err(|error| MediaConvertError::new(MEDIA_OUTPUT, error))?;
     let target_format = target_format.trim().to_ascii_uppercase();
     if !matches!(
         target_format.as_str(),
         "MP3" | "AAC" | "WAV" | "FLAC" | "ALAC" | "OGG"
     ) {
-        return Err("audio-convert:invalid-target-format".to_string());
+        return Err(MediaConvertError::new(MEDIA_SETTINGS, "audio-convert:invalid-target-format"));
     }
-    let quality = normalize_audio_convert_quality(quality.as_deref())?;
-    let ffmpeg_path = get_ffmpeg_path()?;
+    let quality = normalize_audio_convert_quality(quality.as_deref())
+        .map_err(|error| MediaConvertError::new(MEDIA_SETTINGS, error))?;
+    let ffmpeg_path = get_ffmpeg_path().map_err(|error| MediaConvertError::new(MEDIA_DEPENDENCY, error))?;
     let (encoder, extra_args, extension) = get_encoder_params(&target_format, quality);
     let total = input_paths.len();
     let mut success_count = 0usize;
     let mut fail_count = 0usize;
     let mut output_paths = Vec::with_capacity(total);
     let mut errors = Vec::new();
+    let mut diagnostic_codes = Vec::new();
 
     for (index, input) in input_paths.into_iter().enumerate() {
         let current = index + 1;
@@ -467,6 +480,8 @@ pub(crate) async fn convert_audio_batch(
             extension,
             current,
             total,
+            diagnostic_incident_id.as_deref(),
+            task_id.as_deref(),
         )
         .await
         {
@@ -474,12 +489,12 @@ pub(crate) async fn convert_audio_batch(
                 success_count += 1;
                 output_paths.push(output_path);
             }
-            Err(error) if error == "audio-convert:cancelled" => return Err(error),
+            Err(error) if error.code == "CANCELLED" => return Err(error),
             Err(error) => {
                 fail_count += 1;
-                errors.push(format!("{}: {}", file_name, error));
-                let _ = app_handle.emit(
-                    "convert-progress",
+                diagnostic_codes.push(error.code);
+                errors.push(format!("{file_name}: {}", error.message));
+                let _ = conversion_history::emit_progress(&app_handle, task_id.as_deref(),
                     ConvertProgress {
                         file_name,
                         current,
@@ -497,5 +512,6 @@ pub(crate) async fn convert_audio_batch(
         output_dir: output_dir.to_string_lossy().to_string(),
         output_paths,
         errors,
+        diagnostic_codes,
     })
 }

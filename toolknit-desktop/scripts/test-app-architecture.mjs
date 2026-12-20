@@ -257,6 +257,8 @@ assert.equal(LAZY_TOOL_SPECS['image-color-replace']?.overlayId, 'imageColorRepla
 assert.match(LAZY_TOOL_SPECS['image-color-replace'].load.toString(), /\.\/image-color-replace\/tool\.js/, 'Image Color Replace must load its feature entry directly');
 assert.equal(LAZY_TOOL_SPECS['excel-to-pdf']?.overlayId, 'excelToPdfOverlay', 'Excel to PDF must be lazy-registered');
 assert.match(LAZY_TOOL_SPECS['excel-to-pdf'].load.toString(), /\.\/excel-to-pdf\/tool\.js/, 'Excel to PDF must load its feature entry directly');
+assert.equal(LAZY_TOOL_SPECS['pdf-to-excel']?.overlayId, 'pdfToExcelOverlay', 'PDF to Excel must be lazy-registered');
+assert.match(LAZY_TOOL_SPECS['pdf-to-excel'].load.toString(), /\.\/pdf-to-excel\/tool\.js/, 'PDF to Excel must load its feature entry directly');
 assert.equal(LAZY_TOOL_SPECS['markdown-editor']?.overlayId, 'markdownEditorOverlay', 'Markdown Editor must be lazy-registered');
 assert.match(LAZY_TOOL_SPECS['markdown-editor'].load.toString(), /\.\/markdown-editor\/tool\.js/, 'Markdown Editor must load its feature entry directly');
 assert.equal(LAZY_TOOL_SPECS['image-crop']?.overlayId, 'imageCropOverlay', 'Image Crop must be lazy-registered');
@@ -427,6 +429,51 @@ function createTemplateRoot() {
 }
 
 const mountedTemplate = createTemplateRoot();
+// Resource fetching is independent of DOM initialization. A slow template
+// must not postpone the feature request or initialize before mounting.
+{
+  const fixture = createTemplateRoot();
+  const markup = deferred(), module = deferred();
+  const started = [];
+  let initialized = 0;
+  const concurrent = createLazyToolRegistry({
+    root: fixture.root,
+    specs: { parallel: { overlayId: 'parallel-overlay', init: 'initTool',
+      markup: () => { started.push('template'); return markup.promise; },
+      load: () => { started.push('module'); return module.promise; } } }
+  });
+  const first = concurrent.open('parallel');
+  const second = concurrent.open('parallel');
+  await new Promise(resolve => setImmediate(resolve));
+  assert.deepEqual(started, ['template', 'module'], 'concurrent opens start both resources once');
+  module.resolve({ initTool({ overlay }) { initialized++; assert.equal(overlay.id, 'parallel-overlay'); return { open() {} }; } });
+  await new Promise(resolve => setImmediate(resolve));
+  assert.equal(initialized, 0, 'a fetched module must wait for its template');
+  markup.resolve('<section id="parallel-overlay"></section>');
+  await Promise.all([first, second]);
+  assert.equal(initialized, 1);
+  await concurrent.dispose();
+}
+// Whichever resource rejects first owns diagnostics, and the next attempt
+// starts fresh rather than retaining a rejected pending load.
+for (const failedStage of ['template', 'module']) {
+  const fixture = createTemplateRoot();
+  const failures = [], diagnostics = [];
+  let attempt = 0;
+  globalThis.window = { __toolknitFrontendDiagnostics: { report: (kind, context) => diagnostics.push({ kind, ...context }) } };
+  const retrying = createLazyToolRegistry({ root: fixture.root, onError: error => failures.push(error), specs: {
+    retrying: { overlayId: 'retry-overlay', init: 'initTool',
+      markup: async () => { if (attempt === 0 && failedStage === 'template') throw Error('template failed'); return '<section id="retry-overlay"></section>'; },
+      load: async () => { if (attempt === 0 && failedStage === 'module') throw Error('module failed'); return { initTool: () => ({ open() {} }) }; } }
+  } });
+  assert.equal(await retrying.open('retrying'), null);
+  assert.equal(failures.length, 1);
+  assert.equal(diagnostics[0].stage, failedStage);
+  attempt++;
+  assert.ok(await retrying.open('retrying'));
+  await retrying.dispose();
+  delete globalThis.window;
+}
 let sharedMarkupLoads = 0;
 let mountedInitializerOverlay = null;
 let mountedTemplateIconRefreshes = 0;
@@ -511,7 +558,7 @@ await abandonedTemplateRegistry.dispose();
 pendingMarkup.resolve('<section id="abandoned-template-overlay"></section>');
 assert.equal(await abandonedTemplateOpen, null);
 assert.equal(abandonedTemplateRoot.elements.size, 0, 'a disposed registry must not mount a pending template');
-assert.equal(abandonedTemplateModuleLoads, 0, 'a disposed registry must not load the feature after a pending template');
+assert.equal(abandonedTemplateModuleLoads, 1, 'feature fetching starts with the template; disposal still prevents mounting and initialization');
 assert.equal(abandonedTemplateInitializerCalls, 0, 'a disposed registry must not initialize after a pending template');
 
 const abandonedLoad = deferred();
@@ -606,6 +653,38 @@ await closing;
 assert.equal(vetoCloseCount, 2, 'one return click invokes one close');
 assert.equal(vetoRegistry.activeToolId, '');
 await vetoRegistry.dispose();
+
+{
+  const backCover = deferred(), nextModule = deferred(), loadStarted = deferred();
+  const navigation = [];
+  let coverNextAction = false;
+  const movingRegistry = createLazyToolRegistry({
+    root: { getElementById: id => ({ id }) },
+    pageTransition: { run(action) {
+      if (!coverNextAction) return action();
+      coverNextAction = false;
+      return backCover.promise.then(action);
+    } },
+    specs: {
+      current: { overlayId: 'currentOverlay', init: 'initTool', async load() {
+        return { initTool: () => ({ open() { navigation.push('current:open'); }, close() { navigation.push('current:close'); } }) };
+      } },
+      next: { overlayId: 'nextOverlay', init: 'initTool', load() { loadStarted.resolve(); return nextModule.promise; } }
+    }
+  });
+  await movingRegistry.open('current');
+  coverNextAction = true;
+  const backPending = movingRegistry.closeActive();
+  const nextOpen = movingRegistry.open('next');
+  await loadStarted.promise;
+  backCover.resolve();
+  await backPending;
+  nextModule.resolve({ initTool: () => ({ open() { navigation.push('next:open'); } }) });
+  assert.ok(await nextOpen, 'Back may finish first while a newer tool is still loading');
+  assert.equal(movingRegistry.activeToolId, 'next');
+  assert.deepEqual(navigation, ['current:open', 'current:close', 'next:open']);
+  await movingRegistry.dispose();
+}
 assert.equal(errors.length, 0);
 
 const cargoConfig = await readFile(new URL('../src-tauri/Cargo.toml', import.meta.url), 'utf8');

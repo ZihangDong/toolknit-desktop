@@ -1,3 +1,4 @@
+import { getLocalStorage } from '../platform/safe-storage.js';
 import inputMethodShortcuts from './system-input-shortcuts.json' with { type: 'json' };
 
 const STORAGE_KEY = 'toolknit.shortcuts.focus.v1';
@@ -6,7 +7,12 @@ export const SHORTCUTS_CHANGED = 'toolknit:shortcuts-changed';
 export const GLOBAL_SHORTCUTS = Object.freeze({
   launcher: 'Ctrl+Alt+Shift+F6',
   screenshot: 'Alt+Q',
-  picker: 'Ctrl+Shift+C'
+  picker: 'Ctrl+Shift+C',
+  recordingPause: 'Ctrl+Alt+Shift+F9',
+  recordingStop: 'Ctrl+Alt+Shift+F10',
+  recordingMark: 'Ctrl+Alt+Shift+F11',
+  recordingStart: 'Ctrl+Alt+Shift+F8',
+  recordingAnnotate: 'Ctrl+Alt+Shift+F12'
 });
 
 const commandKeys = (...keys) => keys.flatMap(key => [`Ctrl+${key}`, `Super+${key}`]);
@@ -80,7 +86,7 @@ export function conflictsWithInputMethod(shortcut) {
   return inputMethodShortcuts.includes(normalizeShortcut(shortcut));
 }
 
-export function readFocusShortcuts(storage = globalThis.localStorage) {
+export function readFocusShortcuts(storage = getLocalStorage()) {
   try {
     const stored = JSON.parse(storage?.getItem(STORAGE_KEY) || '{}');
     return Object.fromEntries(Object.keys(FOCUS_SHORTCUTS).flatMap(id => {
@@ -94,7 +100,7 @@ export function readFocusShortcuts(storage = globalThis.localStorage) {
   }
 }
 
-export function setFocusShortcut(id, value, storage = globalThis.localStorage) {
+export function setFocusShortcut(id, value, storage = getLocalStorage()) {
   const bindings = readFocusShortcuts(storage);
   if (value === undefined) delete bindings[id];
   else bindings[id] = value;

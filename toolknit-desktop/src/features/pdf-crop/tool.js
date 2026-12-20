@@ -1,3 +1,5 @@
+import { readLimitedBinaryFile } from '../../platform/binary-input.js';
+import { reportFeatureFailure } from '../../platform/feature-diagnostics.js';
 import { createLifecycleScope } from '../../app/tool-lifecycle.js';
 import { onLangChange, t } from '../../i18n.js';
 import { tauriCorePromise } from '../../platform/tauri-runtime.js';
@@ -188,7 +190,7 @@ export function initPdfCropTool({
   async function readFileBytes(file) {
     if (isTauri && file.path) {
       const invoke = await getInvoke();
-      return asUint8Array(await invoke('read_file_bytes', { path: file.path }));
+      return asUint8Array(await readLimitedBinaryFile(invoke, { path: file.path, maxBytes: PDF_CROP_LIMITS.maxInputBytes }));
     }
     return new Uint8Array(await file.arrayBuffer());
   }
@@ -309,7 +311,7 @@ export function initPdfCropTool({
       view.focus(successOk || successOpenFolder);
     } catch (error) {
       if (!operation.silent && isOpenSession(owner) && !isCancellation(error)) {
-        console.error('[PDF Crop] export failed:', error);
+        reportFeatureFailure('pdf-crop', 'export', error);
         showToast(exportErrorMessage(error), 9000);
       }
     } finally {
@@ -324,7 +326,7 @@ export function initPdfCropTool({
       const invoke = await getInvoke();
       await invoke('open_path', { path: result.outputPath || result.outputDir });
     } catch (error) {
-      console.error('[PDF Crop] open output folder failed:', error);
+      reportFeatureFailure('pdf-crop', 'output-open', error);
       showToast(t('home.pdfCrop.openFolderFailed'));
     }
   }
@@ -362,7 +364,7 @@ export function initPdfCropTool({
       });
       owner.use(unlisten);
     } catch (error) {
-      if (isOpenSession(owner)) console.error('[PDF Crop] native drag-drop setup failed:', error);
+      if (isOpenSession(owner)) reportFeatureFailure('pdf-crop', 'drag-register', error);
     }
   }
 

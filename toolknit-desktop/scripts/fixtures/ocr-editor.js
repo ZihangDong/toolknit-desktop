@@ -5,7 +5,7 @@ import { createToastManager } from '../../src/app/toast-manager.js';
 import { applyTheme } from '../../src/app/theme-palette.js';
 import { setLangWithoutFade } from '../../src/i18n.js';
 import { createIcons, icons } from 'lucide';
-const params=new URLSearchParams(location.search);applyTheme(document.documentElement,{mode:params.get('theme')||'light'});setLangWithoutFade(params.get('lang')||'zh');
+const params=new URLSearchParams(location.search);applyTheme(document.documentElement,{mode:params.get('theme')||'light'});await setLangWithoutFade(params.get('lang')||'zh');
 document.body.insertAdjacentHTML('beforeend','<div class="toast-container" id="toastContainer"></div>'+markup);
 window.showToast=createToastManager({getLanguage:()=>document.documentElement.lang}).show;
 const state=window.ocrEditTest={mode:'normal',holdSave:false,failSave:false,calls:[],center:createTaskCenter({storage:localStorage}),native:params.has('native')};
@@ -26,7 +26,7 @@ state.controller=initOcrEditorTool({overlay:document.getElementById('ocrEditOver
    if(command==='open_path')return;
    if(command==='write_unique_file_binary'){while(state.holdSave)await wait(20);if(state.failSave)throw Error('synthetic disk failure');const res=await fetch('/__ocr-write',{method:'POST',body:args,headers:{'x-toolknit-output':options.headers['x-toolknit-output']}});if(!res.ok)throw Error('fixture write failed');return(await res.json()).path;}
    if(command==='get_file_size')return state.nativeFileSize;
-   if(command==='read_file_bytes_limited')return Array.from(new Uint8Array(await(await fetch(state.nativeFileUrl)).arrayBuffer()));
+   if(command==='read_file_binary_limited')return(await fetch(state.nativeFileUrl)).arrayBuffer();
    throw Error(command);
  }});
 state.lang=setLangWithoutFade;state.theme=mode=>applyTheme(document.documentElement,{mode});state.controller.open();

@@ -1,0 +1,22 @@
+{
+  "TK-PDF-001": {
+    "advice": "pdfEngine",
+    "codes": ["pdf-compress:qpdf-unavailable", "pdf-decrypt:qpdf-unavailable", "pdf-encrypt:qpdf-unavailable", "pdf-enhance:qpdf-unavailable", "pdf-compress:qpdf-process-failed", "pdf-decrypt:qpdf-process-failed", "pdf-encrypt:qpdf-process-failed", "pdf-enhance:qpdf-process-failed", "pdf-encrypt:engine-failed", "pdf-compress:timeout"]
+  },
+  "TK-PDF-002": {
+    "advice": "pdfOutput",
+    "codes": ["pdf-compress:output-path", "pdf-decrypt:output-path", "pdf-encrypt:output-path", "pdf-enhance:output-path"]
+  },
+  "TK-PDF-003": {
+    "advice": "pdfPassword",
+    "codes": ["pdf-decrypt:invalid-password", "pdf-decrypt:password-unsupported", "pdf-encrypt:password-protected", "pdf-encrypt:password-too-short", "pdf-encrypt:password-too-long", "pdf-encrypt:password-unsupported", "pdf-encrypt:legacy-password-too-long", "pdf-encrypt:legacy-password-unsupported", "pdf-compress:password-protected", "pdf-enhance:password-protected"]
+  },
+  "TK-PDF-004": {
+    "advice": "pdfSource",
+    "codes": ["pdf-compress:invalid-pdf", "pdf-decrypt:invalid-pdf", "pdf-encrypt:invalid-pdf", "pdf-enhance:invalid-pdf"]
+  },
+  "TK-PDF-005": {
+    "advice": "pdfVerification",
+    "codes": ["pdf-compress:output-invalid", "pdf-decrypt:output-invalid", "pdf-encrypt:output-invalid", "pdf-encrypt:verification-failed", "pdf-enhance:output-invalid"]
+  }
+}

@@ -10,7 +10,24 @@ import { wordButton } from './template.js';
 export function createWordPageSelector({ root, tr, confirm, back: onBack, refreshIcons }) {
   const scope = createLifecycleScope(), strip = document.createElement('div'), back = document.createElement('button'), actions = document.createElement('div');
   back.type = 'button'; actions.className = 'pdf-workbench-actions';
-  actions.innerHTML = `<div class="pdf-word-select-buttons">${wordButton('SelectAll', 'check-check', 'selectAll')}${wordButton('SelectNone', 'square', 'selectNone')}${wordButton('SelectInvert', 'flip-horizontal-2', 'selectInvert')}</div><form id="pdfWordSelectForm"><label for="pdfWordSelectRange" data-i18n="home.pdfWord.selectRange"></label><div class="pdf-word-range-row"><input id="pdfWordSelectRange" type="text" maxlength="1000" placeholder="1-10, 15-20"><button type="submit" class="pdf-word-button" data-i18n="home.pdfWord.selectAppend"></button></div><p class="pdf-word-hint" data-i18n="home.pdfWord.selectHint"></p></form><p id="pdfWordSelectStatus" class="pdf-word-status" role="status"></p>${wordButton('SelectConfirm', 'check', 'selectConfirm', 'data-export-primary disabled')}`;
+  actions.innerHTML = `
+    <div class="pdf-word-select-controls">
+      <div class="pdf-word-select-buttons">
+        ${wordButton('SelectAll', 'check-check', 'selectAll')}
+        ${wordButton('SelectNone', 'square', 'selectNone')}
+        ${wordButton('SelectInvert', 'flip-horizontal-2', 'selectInvert')}
+      </div>
+      <form id="pdfWordSelectForm">
+        <label for="pdfWordSelectRange" data-i18n="home.pdfWord.selectRange"></label>
+        <div class="pdf-word-range-row">
+          <input id="pdfWordSelectRange" type="text" maxlength="1000" placeholder="1-10, 15-20">
+          <button type="submit" class="pdf-word-button" data-i18n="home.pdfWord.selectAppend"></button>
+        </div>
+        <p class="pdf-word-hint" data-i18n="home.pdfWord.selectHint"></p>
+      </form>
+      <p id="pdfWordSelectStatus" class="pdf-word-status" role="status"></p>
+    </div>
+    ${wordButton('SelectConfirm', 'check', 'selectConfirm', 'data-export-primary disabled')}`;
   const get = id => actions.querySelector('#pdfWord' + id);
   const workbench = createPdfWorkbench({ root, pageStrip: strip, back, actions, tag: 'PDF TO WORD · SELECT PAGES', layout: 'select-right',
     labels: { back: 'home.pdfWord.selectBack', selectedCount: 'home.pdfWord.selectedCount', sourcePage: 'home.pdfWord.pageLabel' }, refreshIcons,

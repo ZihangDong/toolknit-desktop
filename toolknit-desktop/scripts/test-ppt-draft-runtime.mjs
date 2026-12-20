@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
 import { createServer } from 'node:http';
 import { mkdtemp, readFile, stat, writeFile } from 'node:fs/promises';
-import os from 'node:os';
+import { testTempDir } from './lib/test-workspace.mjs';
 import path from 'node:path';
 import { analyzePptxText } from '../src/ppt-text-extract-core.js';
 import { generatePptDraft } from '../cli/lib/ppt-draft-runtime.mjs';
@@ -69,7 +69,7 @@ function runCli(args, environment = {}) {
   });
 }
 
-const fixtureDirectory = await mkdtemp(path.join(os.tmpdir(), 'toolknit-ppt-draft-'));
+const fixtureDirectory = await mkdtemp(path.join(testTempDir(), 'toolknit-ppt-draft-'));
 const outputDirectory = path.join(fixtureDirectory, 'out');
 
 const dryRun = await generatePptDraft({

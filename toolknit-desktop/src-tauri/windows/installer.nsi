@@ -30,8 +30,8 @@ ${StrLoc}
 !include "{{installer_hooks}}"
 {{/if}}
 
-!define WEBVIEW2APPGUID "{F3017226-FE2A-4295-8BDF-00C3A9A7E4C5}"
 !define TOOLKNIT_AUTOSTART_VALUE_NAME "ToolKnitDesktop"
+!define TOOLKNIT_DATA_DIR_NAME "ToolKnit"
 
 !define MANUFACTURER "{{manufacturer}}"
 !define PRODUCTNAME "{{product_name}}"
@@ -54,11 +54,6 @@ ${StrLoc}
 !define ADDITIONALPLUGINSPATH "{{additional_plugins_path}}"
 !define ALLOWDOWNGRADES "{{allow_downgrades}}"
 !define DISPLAYLANGUAGESELECTOR "{{display_language_selector}}"
-!define INSTALLWEBVIEW2MODE "{{install_webview2_mode}}"
-!define WEBVIEW2INSTALLERARGS "{{webview2_installer_args}}"
-!define WEBVIEW2BOOTSTRAPPERPATH "{{webview2_bootstrapper_path}}"
-!define WEBVIEW2INSTALLERPATH "{{webview2_installer_path}}"
-!define MINIMUMWEBVIEW2VERSION "{{minimum_webview2_version}}"
 !define UNINSTKEY "Software\Microsoft\Windows\CurrentVersion\Uninstall\${PRODUCTNAME}"
 !define MANUKEY "Software\${MANUFACTURER}"
 !define MANUPRODUCTKEY "${MANUKEY}\${PRODUCTNAME}"
@@ -72,7 +67,6 @@ Var NoShortcutMode
 Var WixMode
 Var OldMainBinaryName
 Var RequestedInstallDir
-Var WebView2ExitCode
 
 Name "${PRODUCTNAME}"
 BrandingText "${COPYRIGHT}"
@@ -123,6 +117,7 @@ VIAddVersionKey "ProductVersion" "${VERSION}"
 !endif
 
 !include "${TOOLKNIT_WINDOWS_DIR}\upgrade.nsh"
+!include "${TOOLKNIT_WINDOWS_DIR}\uninstall.nsh"
 
 !if "${INSTALLERICON}" != ""
   !define MUI_ICON "${INSTALLERICON}"
@@ -312,14 +307,6 @@ Function PageLeaveReinstall
       ${If} $PreviousUninstallStatus != ""
         Goto reinst_failed
       ${EndIf}
-      !insertmacro CheckIfAppIsRunning "$PreviousMainBinary" "${PRODUCTNAME}"
-      StrCpy $ToolKnitFileToCheck "$PreviousInstallDir\$PreviousMainBinary"
-      Call ToolKnitWaitForFileRelease
-      ${If} $ToolKnitFileError != 0
-        StrCpy $PreviousUninstallStatus "file-busy-or-denied"
-        StrCpy $PreviousUninstallExitCode $ToolKnitFileError
-        Goto reinst_failed
-      ${EndIf}
     ${EndIf}
     HideWindow
     Call InvokePreviousUninstaller
@@ -374,8 +361,9 @@ Var AppStartMenuFolder
 !define MUI_FINISHPAGE_SHOWREADME_TEXT "$(createDesktop)"
 !define MUI_FINISHPAGE_SHOWREADME_FUNCTION CreateOrUpdateDesktopShortcut
 !define MUI_FINISHPAGE_RUN
+!define MUI_FINISHPAGE_RUN_NOTCHECKED
 !define MUI_FINISHPAGE_RUN_FUNCTION RunMainBinary
-; Never restart Windows automatically or launch an app whose runtime is pending reboot.
+; Never restart Windows automatically or launch the app when a reboot is pending.
 !define MUI_FINISHPAGE_NOREBOOTSUPPORT
 !define MUI_PAGE_CUSTOMFUNCTION_PRE SkipIfPassive
 !insertmacro MUI_PAGE_FINISH
@@ -387,40 +375,9 @@ Function RunMainBinary
   nsis_tauri_utils::RunAsUser "$INSTDIR\${MAINBINARYNAME}.exe" ""
 FunctionEnd
 
-Var DeleteAppDataCheckbox
-Var DeleteAppDataCheckboxState
-!define /ifndef WS_EX_LAYOUTRTL         0x00400000
-!define MUI_PAGE_CUSTOMFUNCTION_SHOW un.ConfirmShow
-Function un.ConfirmShow
-  FindWindow $1 "#32770" "" $HWNDPARENT
-  System::Call "user32::GetDpiForWindow(p r1) i .r2"
-  ${If} $(^RTL) = 1
-    StrCpy $3 "${__NSD_CheckBox_EXSTYLE} | ${WS_EX_LAYOUTRTL}"
-    IntOp $4 50 * $2
-  ${Else}
-    StrCpy $3 "${__NSD_CheckBox_EXSTYLE}"
-    IntOp $4 0 * $2
-  ${EndIf}
-  IntOp $5 100 * $2
-  IntOp $6 400 * $2
-  IntOp $7 25 * $2
-  IntOp $4 $4 / 96
-  IntOp $5 $5 / 96
-  IntOp $6 $6 / 96
-  IntOp $7 $7 / 96
-  System::Call 'user32::CreateWindowEx(i r3, w "${__NSD_CheckBox_CLASS}", w "$(deleteAppData)", i ${__NSD_CheckBox_STYLE}, i r4, i r5, i r6, i r7, p r1, i0, i0, i0) i .s'
-  Pop $DeleteAppDataCheckbox
-  SendMessage $HWNDPARENT ${WM_GETFONT} 0 0 $1
-  SendMessage $DeleteAppDataCheckbox ${WM_SETFONT} $1 1
-FunctionEnd
-!define MUI_PAGE_CUSTOMFUNCTION_LEAVE un.ConfirmLeave
-Function un.ConfirmLeave
-  SendMessage $DeleteAppDataCheckbox ${BM_GETCHECK} 0 0 $DeleteAppDataCheckboxState
-FunctionEnd
-!define MUI_PAGE_CUSTOMFUNCTION_PRE un.SkipIfPassive
-!insertmacro MUI_UNPAGE_CONFIRM
-
+UninstPage custom un.ConfirmUninstall un.SaveUninstallChoice
 !insertmacro MUI_UNPAGE_INSTFILES
+UninstPage custom un.ShowUninstallResult
 
 ;Languages
 {{#each languages}}
@@ -431,27 +388,86 @@ FunctionEnd
   !include "{{this}}"
 {{/each}}
 
-; ToolKnit uses the Windows WebView2 runtime. Windows 7/8/8.1 cannot run the
-; Evergreen runtime, so fail before copying application files with a clear
-; localized message instead of the later, opaque WebView2 bootstrapper error.
 LangString unsupportedWindows ${LANG_ENGLISH} "ToolKnit Desktop requires Windows 10 or later. Windows 7, 8 and 8.1 are not supported."
 LangString unsupportedWindows ${LANG_SIMPCHINESE} "ToolKnit Desktop 需要 Windows 10 或更高版本，Windows 7、8 和 8.1 不受支持。"
 LangString unsupportedWindowsVersion ${LANG_ENGLISH} "ToolKnit Desktop requires Windows 10 version 1803 (build 17134) or later. Please update Windows before installing."
 LangString unsupportedWindowsVersion ${LANG_SIMPCHINESE} "ToolKnit Desktop 需要 Windows 10 1803（内部版本 17134）或更高版本，请先更新 Windows。"
-LangString webview2Recovery ${LANG_ENGLISH} "WebView2 could not be installed or verified (code $WebView2ExitCode). Check your network, proxy and Windows installation policies, then Retry. Cancel stops installation."
-LangString webview2Recovery ${LANG_SIMPCHINESE} "WebView2 安装或验证失败（代码 $WebView2ExitCode）。请检查网络、代理及 Windows 安装策略后重试；取消将停止安装。"
-LangString webview2Manual ${LANG_ENGLISH} "Open Microsoft's official WebView2 download page? Install the Evergreen Standalone Installer, then run ToolKnit setup again."
-LangString webview2Manual ${LANG_SIMPCHINESE} "是否打开微软官方 WebView2 下载页？请安装 Evergreen 独立安装程序，再重新运行 ToolKnit 安装器。"
-LangString webview2Reboot ${LANG_ENGLISH} "WebView2 setup requires a Windows restart. ToolKnit has been installed but will not start automatically. Save your work and restart Windows before opening ToolKnit."
-LangString webview2Reboot ${LANG_SIMPCHINESE} "WebView2 安装需要重启 Windows。ToolKnit 已安装，但不会立即启动。请保存工作并自行重启电脑后再打开 ToolKnit。"
 LangString upgradeUninstallFailed ${LANG_ENGLISH} "The previous version could not be removed ($PreviousUninstallStatus / $PreviousUninstallExitCode).$\nPrevious folder: $PreviousInstallDir$\nExit ToolKnit from the system tray, check folder permissions and keep the same installation scope, then Retry. If the uninstaller is missing, repair the old installation first. Cancel stops setup without clearing user data."
 LangString upgradeUninstallFailed ${LANG_SIMPCHINESE} "旧版本处理未完成（$PreviousUninstallStatus / $PreviousUninstallExitCode）。$\n旧版目录：$PreviousInstallDir$\n请从系统托盘退出 ToolKnit，检查目录权限并保持原安装范围后重试。若卸载程序缺失，请先修复旧版安装。取消将停止安装，不会清理用户数据。"
 LangString upgradeUninstallReboot ${LANG_ENGLISH} "Removing the previous version requires a Windows restart. Setup has stopped to protect the new files. Save your work, restart Windows yourself, then run this installer again."
 LangString upgradeUninstallReboot ${LANG_SIMPCHINESE} "旧版本卸载需要重启 Windows。本次安装已停止，避免重启时误删新版文件。请保存工作、自行重启电脑后，再运行本安装包。"
 LangString appFileReleaseFailed ${LANG_ENGLISH} "Application files are still in use or access was denied (Windows code $ToolKnitFileError).$\n$ToolKnitFileToCheck$\nExit ToolKnit from the system tray and check permissions, then Retry. Cancel stops this operation."
 LangString appFileReleaseFailed ${LANG_SIMPCHINESE} "程序文件仍被占用或没有访问权限（Windows 代码 $ToolKnitFileError）。$\n$ToolKnitFileToCheck$\n请从系统托盘退出 ToolKnit 并检查权限后重试；取消将停止操作。"
+LangString installWriteFailed ${LANG_ENGLISH} "Setup could not write to this path.$\n$ToolKnitFileToCheck$\nCheck folder permissions and free disk space, then Retry. Cancel stops setup."
+LangString installWriteFailed ${LANG_SIMPCHINESE} "安装程序无法写入此路径。$\n$ToolKnitFileToCheck$\n请检查目录权限和可用磁盘空间后重试。取消将停止安装。"
+LangString installAlreadyRunning ${LANG_ENGLISH} "Another ToolKnit installation or update is running. Finish it before running setup again."
+LangString installAlreadyRunning ${LANG_SIMPCHINESE} "另一个 ToolKnit 安装或更新正在运行。请等它结束后再运行安装程序。"
+LangString installLockFailed ${LANG_ENGLISH} "Setup could not acquire the installation lock (Windows code $1)."
+LangString installLockFailed ${LANG_SIMPCHINESE} "安装程序无法获取安装锁（Windows 代码 $1）。"
 LangString fileSearchCleanupFailed ${LANG_ENGLISH} "ToolKnit could not remove its file-search accelerator. Accept the Windows administrator prompt and retry, or cancel to keep the installation."
 LangString fileSearchCleanupFailed ${LANG_SIMPCHINESE} "无法移除 ToolKnit 文件搜索加速服务。请允许 Windows 管理员确认后重试，或取消以保留安装。"
+LangString uninstallTitle ${LANG_ENGLISH} "Uninstall ToolKnit Desktop"
+LangString uninstallTitle ${LANG_SIMPCHINESE} "卸载 ToolKnit Desktop"
+LangString uninstallSubtitle ${LANG_ENGLISH} "Choose whether to keep your ToolKnit data."
+LangString uninstallSubtitle ${LANG_SIMPCHINESE} "选择是否保留 ToolKnit 数据。"
+LangString uninstallButton ${LANG_ENGLISH} "Uninstall"
+LangString uninstallButton ${LANG_SIMPCHINESE} "卸载"
+LangString uninstallLocation ${LANG_ENGLISH} "Installation folder"
+LangString uninstallLocation ${LANG_SIMPCHINESE} "安装目录"
+LangString uninstallPurge ${LANG_ENGLISH} "Also delete all ToolKnit app data and its settings registry entries"
+LangString uninstallPurge ${LANG_SIMPCHINESE} "同时清除所有 ToolKnit 应用数据及其设置注册表项"
+LangString uninstallPurgeDetails ${LANG_ENGLISH} "Permanently deletes this Windows account's settings, history, saved API keys, caches, and downloaded models shared with the CLI. Exports outside app data are kept."
+LangString uninstallPurgeDetails ${LANG_SIMPCHINESE} "永久删除当前 Windows 账户的设置、历史记录、已保存的 API 密钥、缓存，以及与命令行版共用的下载模型。应用数据目录之外的导出文件会保留。"
+LangString uninstallChecking ${LANG_ENGLISH} "Checking processes, installed files, and file-search accelerator..."
+LangString uninstallChecking ${LANG_SIMPCHINESE} "正在检查进程、安装文件和文件搜索加速服务…"
+LangString uninstallClearingData ${LANG_ENGLISH} "Removing and checking ToolKnit application data..."
+LangString uninstallClearingData ${LANG_SIMPCHINESE} "正在清除并复核 ToolKnit 应用数据…"
+LangString uninstallLeftovers ${LANG_ENGLISH} "Uninstall could not finish removing the item below.$\n$UninstallItem$\nClose programs using it or check permissions, then choose Retry."
+LangString uninstallLeftovers ${LANG_SIMPCHINESE} "卸载未能移除以下项目。$\n$UninstallItem$\n请关闭正在使用它的程序或检查权限，然后选择重试。"
+LangString uninstallDataInUse ${LANG_ENGLISH} "This account's ToolKnit data is shared with another registered installation, or an app data folder overlaps the installation folder."
+LangString uninstallDataInUse ${LANG_SIMPCHINESE} "当前账户的 ToolKnit 数据由另一个已注册的安装共用，或应用数据目录与安装目录重叠。"
+LangString uninstallPreview ${LANG_ENGLISH} "Preview cleanup"
+LangString uninstallPreview ${LANG_SIMPCHINESE} "预览清理范围"
+LangString uninstallPreviewHint ${LANG_ENGLISH} "Open the preview to estimate disk space."
+LangString uninstallPreviewHint ${LANG_SIMPCHINESE} "可在预览中查看预计释放的空间。"
+LangString uninstallSize ${LANG_ENGLISH} "Estimated disk space to reclaim: $UninstallPreviewBytes MiB"
+LangString uninstallSize ${LANG_SIMPCHINESE} "预计释放空间：$UninstallPreviewBytes MiB"
+LangString uninstallSizePartial ${LANG_ENGLISH} "Partial estimate: $UninstallPreviewBytes MiB (some files could not be read)"
+LangString uninstallSizePartial ${LANG_SIMPCHINESE} "部分估算：$UninstallPreviewBytes MiB（有文件无法读取）"
+LangString uninstallRegistryLabel ${LANG_ENGLISH} "ToolKnit settings in the registry"
+LangString uninstallRegistryLabel ${LANG_SIMPCHINESE} "ToolKnit 设置注册表项"
+LangString uninstallResult ${LANG_ENGLISH} "Uninstall results"
+LangString uninstallResult ${LANG_SIMPCHINESE} "卸载结果"
+LangString uninstallResultDone ${LANG_ENGLISH} "The selected cleanup has finished."
+LangString uninstallResultDone ${LANG_SIMPCHINESE} "已完成所选清理。"
+LangString uninstallResultFailed ${LANG_ENGLISH} "Uninstall stopped before all items were removed."
+LangString uninstallResultFailed ${LANG_SIMPCHINESE} "卸载已停止，仍有项目需要处理。"
+LangString uninstallPrograms ${LANG_ENGLISH} "Program files"
+LangString uninstallPrograms ${LANG_SIMPCHINESE} "程序文件"
+LangString uninstallData ${LANG_ENGLISH} "Application data"
+LangString uninstallData ${LANG_SIMPCHINESE} "应用数据"
+LangString uninstallRegistration ${LANG_ENGLISH} "Registry"
+LangString uninstallRegistration ${LANG_SIMPCHINESE} "注册表"
+LangString uninstallService ${LANG_ENGLISH} "File-search accelerator"
+LangString uninstallService ${LANG_SIMPCHINESE} "文件搜索加速服务"
+LangString uninstallRemoved ${LANG_ENGLISH} "Removed"
+LangString uninstallRemoved ${LANG_SIMPCHINESE} "已移除"
+LangString uninstallKept ${LANG_ENGLISH} "Kept"
+LangString uninstallKept ${LANG_SIMPCHINESE} "已保留"
+LangString uninstallRegistryKept ${LANG_ENGLISH} "Registration removed, preferences kept"
+LangString uninstallRegistryKept ${LANG_SIMPCHINESE} "安装登记已移除，设置已保留"
+LangString uninstallIncomplete ${LANG_ENGLISH} "Cleanup incomplete"
+LangString uninstallIncomplete ${LANG_SIMPCHINESE} "清理未完成"
+LangString uninstallCopy ${LANG_ENGLISH} "Copy diagnostics"
+LangString uninstallCopy ${LANG_SIMPCHINESE} "复制诊断信息"
+LangString uninstallCopyPrompt ${LANG_ENGLISH} "Copy these diagnostics?"
+LangString uninstallCopyPrompt ${LANG_SIMPCHINESE} "复制这些诊断信息？"
+LangString uninstallClose ${LANG_ENGLISH} "Close"
+LangString uninstallClose ${LANG_SIMPCHINESE} "关闭"
+LangString uninstallTaskBlocked ${LANG_ENGLISH} "ToolKnit is still running. Finish or save tasks and exit ToolKnit in its Windows session, then Retry."
+LangString uninstallTaskBlocked ${LANG_SIMPCHINESE} "ToolKnit 仍在运行。请在对应 Windows 会话内完成或保存任务并退出 ToolKnit，然后重试。"
+LangString uninstallChangeInProgress ${LANG_ENGLISH} "An update or another uninstall is in progress. Try uninstalling again when it finishes."
+LangString uninstallChangeInProgress ${LANG_SIMPCHINESE} "正在更新或卸载 ToolKnit。请等待该操作完成后再重试卸载。"
 
 Function .onInit
   ; NSIS has already parsed /D= here; MultiUser initialization otherwise overwrites it.
@@ -463,8 +479,7 @@ Function .onInit
     Abort
   ${EndIf}
 
-  ; AtLeastWin10 only checks the major Windows version. WebView2 Evergreen
-  ; requires the 1803 build line, so reject older Windows 10 builds too.
+  ; AtLeastWin10 only checks the major Windows version. Keep the app's minimum build check.
   ReadRegStr $0 HKLM "SOFTWARE\Microsoft\Windows NT\CurrentVersion" "CurrentBuildNumber"
   ${If} $0 == ""
     ReadRegStr $0 HKLM "SOFTWARE\Microsoft\Windows NT\CurrentVersion" "CurrentBuild"
@@ -475,6 +490,21 @@ Function .onInit
       MessageBox MB_ICONSTOP "$(unsupportedWindowsVersion)"
       Abort
     ${EndIf}
+  ${EndIf}
+
+  ; Keep the handle open until the installer process exits, including while
+  ; it runs a previous version's uninstaller from the maintenance page.
+  System::Call 'kernel32::CreateMutexExW(p 0, w "Global\${BUNDLEID}.setup", i 0, i 0x100000) p .r0 ?e'
+  Pop $1
+  ${If} $1 = 183
+    MessageBox MB_ICONEXCLAMATION "$(installAlreadyRunning)" /SD IDOK
+    SetErrorLevel 1618
+    Abort
+  ${EndIf}
+  ${If} $0 P= 0
+    MessageBox MB_ICONSTOP "$(installLockFailed)" /SD IDOK
+    SetErrorLevel 1603
+    Abort
   ${EndIf}
 
   ${GetOptions} $CMDLINE "/P" $PassiveMode
@@ -542,207 +572,136 @@ Section EarlyChecks
   !endif
 SectionEnd
 
-; Input $4, output $R0. Reject empty, malformed and zero versions before comparing.
-Function ValidateWebView2Version
-  Push $0
-  Push $1
-  Push $2
-  Push $3
-  StrCpy $R0 0
-  StrLen $0 $4
-  ${If} $0 < 7
-  ${OrIf} $0 > 31
-    Goto version_done
+Function RetryInstallWrite
+  ${If} $ToolKnitFileError != 0
+    DetailPrint "$(appFileReleaseFailed)"
+    MessageBox MB_ICONEXCLAMATION|MB_RETRYCANCEL "$(appFileReleaseFailed)" /SD IDCANCEL IDRETRY retry_install_write
+  ${Else}
+    DetailPrint "$(installWriteFailed)"
+    MessageBox MB_ICONEXCLAMATION|MB_RETRYCANCEL "$(installWriteFailed)" /SD IDCANCEL IDRETRY retry_install_write
   ${EndIf}
-  StrCpy $1 0
-  StrCpy $2 0
-  StrCpy $3 0
-  version_loop:
-    StrCpy $0 $4 1 $1
-    ${If} $0 == ""
-      ${If} $2 != 3
-      ${OrIf} $3 == 0
-        Goto version_done
-      ${EndIf}
-      ${VersionCompare} "$4" "0.0.0.0" $0
-      ${If} $0 != 1
-        Goto version_done
-      ${EndIf}
-      !if "${MINIMUMWEBVIEW2VERSION}" != ""
-        ${VersionCompare} "$4" "${MINIMUMWEBVIEW2VERSION}" $0
-        ${If} $0 = 2
-          Goto version_done
-        ${EndIf}
-      !endif
-      StrCpy $R0 1
-      Goto version_done
-    ${ElseIf} $0 == "."
-      ${If} $3 == 0
-        Goto version_done
-      ${EndIf}
-      IntOp $2 $2 + 1
-      StrCpy $3 0
-    ${Else}
-      ; Comparing characters as strings avoids accepting non-numeric characters as zero.
-      StrCmp $0 "0" version_digit
-      StrCmp $0 "1" version_digit
-      StrCmp $0 "2" version_digit
-      StrCmp $0 "3" version_digit
-      StrCmp $0 "4" version_digit
-      StrCmp $0 "5" version_digit
-      StrCmp $0 "6" version_digit
-      StrCmp $0 "7" version_digit
-      StrCmp $0 "8" version_digit
-      StrCmp $0 "9" version_digit version_done
-      version_digit:
-        IntOp $3 $3 + 1
-        ${If} $3 > 5
-          Goto version_done
-        ${EndIf}
-    ${EndIf}
-    IntOp $1 $1 + 1
-    Goto version_loop
-  version_done:
-  Pop $3
-  Pop $2
-  Pop $1
-  Pop $0
+  SetErrorLevel 1603
+  Abort
+  retry_install_write:
 FunctionEnd
 
-Function DetectWebView2
-  ; Edge Update uses the 32-bit machine view; per-user registrations can use either view.
-  SetRegView 32
-  ReadRegStr $4 HKLM "SOFTWARE\Microsoft\EdgeUpdate\Clients\${WEBVIEW2APPGUID}" "pv"
-  Call ValidateWebView2Version
-  ${If} $R0 != 1
-    ReadRegStr $4 HKCU "SOFTWARE\Microsoft\EdgeUpdate\Clients\${WEBVIEW2APPGUID}" "pv"
-    Call ValidateWebView2Version
-  ${EndIf}
-  ${If} ${RunningX64}
-  ${AndIf} $R0 != 1
-    SetRegView 64
-    ReadRegStr $4 HKLM "SOFTWARE\Microsoft\EdgeUpdate\Clients\${WEBVIEW2APPGUID}" "pv"
-    Call ValidateWebView2Version
-    ${If} $R0 != 1
-      ReadRegStr $4 HKCU "SOFTWARE\Microsoft\EdgeUpdate\Clients\${WEBVIEW2APPGUID}" "pv"
-      Call ValidateWebView2Version
+Function CheckInstallFile
+  check_install_file_retry:
+    Call ToolKnitWaitForFileWrite
+    ${If} $ToolKnitFileError != 0
+      Call RetryInstallWrite
+      Goto check_install_file_retry
     ${EndIf}
-  ${EndIf}
-  !insertmacro SetContext
 FunctionEnd
 
-Section WebView2
-  ; Updates must repair a missing runtime too; do not trust an installer exit code alone.
-  Call DetectWebView2
-  ${If} $R0 != 1
-      InitPluginsDir
-      webview2_prepare:
-      StrCpy $WebView2ExitCode "download"
-      !if "${INSTALLWEBVIEW2MODE}" == "downloadBootstrapper"
-        DetailPrint "$(webview2Downloading)"
-        NSISdl::download "https://go.microsoft.com/fwlink/p/?LinkId=2124703" "$PLUGINSDIR\MicrosoftEdgeWebview2Setup.exe"
-        Pop $0
-        ${If} $0 == "success"
-          DetailPrint "$(webview2DownloadSuccess)"
-        ${Else}
-          DetailPrint "$(webview2DownloadError)"
-          Goto webview2_failed
-        ${EndIf}
-        StrCpy $6 "$PLUGINSDIR\MicrosoftEdgeWebview2Setup.exe"
-        Goto install_webview2
-      !endif
+Function WriteInstallLanguage
+  write_language_retry:
+    ClearErrors
+    FileOpen $0 "$INSTDIR\install_lang.txt" w
+    ${IfNot} ${Errors}
+      FileWrite $0 "$LANGUAGE"
+      ${IfNot} ${Errors}
+        FileClose $0
+        Return
+      ${EndIf}
+      FileClose $0
+    ${EndIf}
+    StrCpy $ToolKnitFileToCheck "$INSTDIR\install_lang.txt"
+    Call ToolKnitWaitForFileWrite
+    Call RetryInstallWrite
+    Goto write_language_retry
+FunctionEnd
 
-      !if "${INSTALLWEBVIEW2MODE}" == "embedBootstrapper"
-        File "/oname=$PLUGINSDIR\MicrosoftEdgeWebview2Setup.exe" "${WEBVIEW2BOOTSTRAPPERPATH}"
-        DetailPrint "$(installingWebview2)"
-        StrCpy $6 "$PLUGINSDIR\MicrosoftEdgeWebview2Setup.exe"
-        Goto install_webview2
-      !endif
+!macro CheckInstallFile Path
+  StrCpy $ToolKnitFileToCheck "$INSTDIR\${Path}"
+  Call CheckInstallFile
+!macroend
 
-      !if "${INSTALLWEBVIEW2MODE}" == "offlineInstaller"
-        File "/oname=$PLUGINSDIR\MicrosoftEdgeWebView2RuntimeInstaller.exe" "${WEBVIEW2INSTALLERPATH}"
-        DetailPrint "$(installingWebview2)"
-        StrCpy $6 "$PLUGINSDIR\MicrosoftEdgeWebView2RuntimeInstaller.exe"
-        Goto install_webview2
-      !endif
+!macro CreateInstallDirectory Command Path
+  !define directory_retry install_directory_retry_${__LINE__}
+  ${directory_retry}:
+    ClearErrors
+    ${Command} "${Path}"
+    ${If} ${Errors}
+      StrCpy $ToolKnitFileToCheck "${Path}"
+      StrCpy $ToolKnitFileError 0
+      Call RetryInstallWrite
+      Goto ${directory_retry}
+    ${EndIf}
+  !undef directory_retry
+!macroend
 
-      StrCpy $WebView2ExitCode "no-runtime-installer"
-      Goto webview2_failed
-
-      install_webview2:
-        DetailPrint "$(installingWebview2)"
-        ; Quote the extracted path: a Windows profile or TEMP directory may
-        ; contain spaces, and an unquoted command fails before WebView2 runs.
-        ClearErrors
-        StrCpy $1 -1
-        ExecWait '"$6" ${WEBVIEW2INSTALLERARGS} /install' $1
-        StrCpy $WebView2ExitCode $1
-        ${If} ${Errors}
-          StrCpy $WebView2ExitCode "launch-failed"
-          Goto webview2_failed
-        ${EndIf}
-        ${If} $1 = 0
-        ${OrIf} $1 = 3010
-          ${If} $1 = 3010
-            SetRebootFlag true
-          ${EndIf}
-          Call DetectWebView2
-          ${If} $R0 = 1
-            DetailPrint "$(webview2InstallSuccess)"
-          ${ElseIfNot} ${RebootFlag}
-            StrCpy $WebView2ExitCode "runtime-not-detected"
-            Goto webview2_failed
-          ${EndIf}
-          Goto webview2_done
-        ${Else}
-          DetailPrint "$(webview2InstallError)"
-          Goto webview2_failed
-        ${EndIf}
-      webview2_failed:
-        DetailPrint "$(webview2Recovery)"
-        MessageBox MB_ICONEXCLAMATION|MB_RETRYCANCEL "$(webview2Recovery)" /SD IDCANCEL IDRETRY webview2_prepare
-        ${IfNot} ${Silent}
-          MessageBox MB_ICONQUESTION|MB_YESNO "$(webview2Manual)" /SD IDNO IDNO webview2_abort
-          ExecShell "open" "https://developer.microsoft.com/en-us/microsoft-edge/webview2/#download-section"
-        ${EndIf}
-      webview2_abort:
-        SetErrorLevel 1603
-        Abort
-      webview2_done:
-        Delete "$6"
-  ${EndIf}
-SectionEnd
+!macro ExtractInstallFile Source Destination Attributes
+  !define extract_retry install_extract_retry_${__LINE__}
+  ${extract_retry}:
+    ClearErrors
+    SetOverwrite try
+    File ${Attributes} "/oname=${Destination}" "${Source}"
+    SetOverwrite lastused
+    ${If} ${Errors}
+      StrCpy $ToolKnitFileToCheck "$INSTDIR\${Destination}"
+      Call ToolKnitWaitForFileWrite
+      Call RetryInstallWrite
+      Goto ${extract_retry}
+    ${EndIf}
+  !undef extract_retry
+!macroend
 
 Section Install
-  SetOutPath $INSTDIR
+  !insertmacro CreateInstallDirectory SetOutPath "$INSTDIR"
 
   !ifmacrodef NSIS_HOOK_PREINSTALL
     !insertmacro NSIS_HOOK_PREINSTALL
   !endif
 
-  !insertmacro CheckIfAppIsRunning "${MAINBINARYNAME}.exe" "${PRODUCTNAME}"
+  ; Check the existing targets before replacing any installed files.
+  !insertmacro CheckInstallFile "${MAINBINARYNAME}.exe"
+  !insertmacro CheckInstallFile "WebView2-Setup-Guide.txt"
+  !insertmacro CheckInstallFile "uninstall.exe"
+  !insertmacro CheckInstallFile "install_lang.txt"
+  {{#each resources}}
+    !insertmacro CheckInstallFile "{{this.[1]}}"
+  {{/each}}
+  {{#each binaries}}
+    !insertmacro CheckInstallFile "{{this}}"
+  {{/each}}
+  {{#each resources_dirs}}
+    !insertmacro CreateInstallDirectory CreateDirectory "$INSTDIR\\{{this}}"
+  {{/each}}
 
-  install_wait_for_files:
-    StrCpy $ToolKnitFileToCheck "$INSTDIR\${MAINBINARYNAME}.exe"
-    Call ToolKnitWaitForFileRelease
-    ${If} $ToolKnitFileError != 0
-      MessageBox MB_ICONEXCLAMATION|MB_RETRYCANCEL "$(appFileReleaseFailed)" /SD IDCANCEL IDRETRY install_wait_for_files
-      SetErrorLevel 1603
-      Abort
+  !insertmacro ExtractInstallFile "${TOOLKNIT_WINDOWS_DIR}\WebView2-Setup-Guide.txt" "WebView2-Setup-Guide.txt" ""
+  {{#each resources}}
+    !insertmacro ExtractInstallFile "{{no-escape @key}}" "{{this.[1]}}" "/a"
+  {{/each}}
+  {{#each binaries}}
+    !insertmacro ExtractInstallFile "{{no-escape @key}}" "{{this}}" "/a"
+  {{/each}}
+
+  ${If} $UpdateMode != 1
+  ${OrIfNot} ${FileExists} "$INSTDIR\install_lang.txt"
+    Call WriteInstallLanguage
+  ${EndIf}
+
+  ; The previous uninstaller may still be briefly held by a scanner after exit.
+  reset_uninstaller_retries:
+    StrCpy $R8 4
+  write_uninstaller_retry:
+    ClearErrors
+    WriteUninstaller "$INSTDIR\uninstall.exe"
+    ${If} ${Errors}
+      IntOp $R8 $R8 - 1
+      ${If} $R8 > 0
+        Sleep 250
+        Goto write_uninstaller_retry
+      ${EndIf}
+      StrCpy $ToolKnitFileToCheck "$INSTDIR\uninstall.exe"
+      Call ToolKnitWaitForFileWrite
+      Call RetryInstallWrite
+      Goto reset_uninstaller_retries
     ${EndIf}
 
-  File "${MAINBINARYSRCPATH}"
-
-  {{#each resources_dirs}}
-    CreateDirectory "$INSTDIR\\{{this}}"
-  {{/each}}
-  {{#each resources}}
-    File /a "/oname={{this.[1]}}" "{{no-escape @key}}"
-  {{/each}}
-
-  {{#each binaries}}
-    File /a "/oname={{this}}" "{{no-escape @key}}"
-  {{/each}}
+  ; A late resource write error must not leave the new EXE with old resources.
+  !insertmacro ExtractInstallFile "${MAINBINARYSRCPATH}" "${MAINBINARYNAME}.exe" ""
 
   {{#each file_associations as |association| ~}}
     {{#each association.ext as |ext| ~}}
@@ -756,8 +715,6 @@ Section Install
     WriteRegStr SHCTX "Software\Classes\\{{protocol}}\DefaultIcon" "" "$\"$INSTDIR\${MAINBINARYNAME}.exe$\",0"
     WriteRegStr SHCTX "Software\Classes\\{{protocol}}\shell\open\command" "" "$\"$INSTDIR\${MAINBINARYNAME}.exe$\" $\"%1$\""
   {{/each}}
-
-  WriteUninstaller "$INSTDIR\uninstall.exe"
 
   WriteRegStr SHCTX "${MANUPRODUCTKEY}" "" $INSTDIR
 
@@ -814,7 +771,6 @@ SectionEnd
 Function .onInstSuccess
   ${If} ${RebootFlag}
     SetErrorLevel 3010
-    MessageBox MB_ICONINFORMATION "$(webview2Reboot)" /SD IDOK
     Return
   ${EndIf}
   ${If} $PassiveMode = 1
@@ -834,8 +790,6 @@ Function un.onInit
     !insertmacro MULTIUSER_UNINIT
   !endif
 
-  !insertmacro MUI_UNGETLANGUAGE
-
   ${GetOptions} $CMDLINE "/P" $PassiveMode
   ${IfNot} ${Errors}
     StrCpy $PassiveMode 1
@@ -845,43 +799,75 @@ Function un.onInit
   ${IfNot} ${Errors}
     StrCpy $UpdateMode 1
   ${EndIf}
+  StrCpy $DeleteAppDataCheckboxState ${BST_UNCHECKED}
+  Call un.EnsureMachineUninstallElevation
+  Call un.ResolveUninstallScope
+  Call un.ResolveAccountProfile
+  ReadRegStr $0 HKU "$UninstallUserSid\${MANUPRODUCTKEY}" "Installer Language"
+  ${If} $0 == "1033"
+  ${OrIf} $0 == "2052"
+    StrCpy $LANGUAGE $0
+  ${Else}
+    !insertmacro MUI_UNGETLANGUAGE
+  ${EndIf}
 FunctionEnd
 
 Section Uninstall
-  !insertmacro CheckIfAppIsRunning "${MAINBINARYNAME}.exe" "${PRODUCTNAME}"
+  SetOutPath "$TEMP"
+  StrCpy $UninstallProgramResult "$(uninstallIncomplete)"
+  StrCpy $UninstallDataResult "$(uninstallKept)"
+  StrCpy $UninstallRegistryResult "$(uninstallIncomplete)"
+  StrCpy $UninstallServiceResult "$(uninstallKept)"
+  DetailPrint "$(uninstallChecking)"
+  ; The background updater holds the same mutex through the install. Keep this
+  ; handle until process exit, including while waiting for the running app.
+  System::Call 'kernel32::CreateMutexExW(p 0, w "Global\${BUNDLEID}.update-uninstall", i 0, i 0x100000) p .r0 ?e'
+  Pop $1
+  ${If} $0 P= 0
+  ${OrIf} $1 = 183
+    MessageBox MB_ICONEXCLAMATION "$(uninstallChangeInProgress)" /SD IDOK
+    SetErrorLevel 1618
+    Quit
+  ${EndIf}
+  Call un.CloseRunningToolKnit
+  !insertmacro CheckUninstallFile "$INSTDIR\${MAINBINARYNAME}.exe"
+  !insertmacro CheckUninstallFile "$INSTDIR\WebView2-Setup-Guide.txt"
+  !insertmacro CheckUninstallFile "$INSTDIR\install_lang.txt"
+  {{#each resources}}
+    !insertmacro CheckUninstallFile "$INSTDIR\\{{this.[1]}}"
+  {{/each}}
+  {{#each binaries}}
+    !insertmacro CheckUninstallFile "$INSTDIR\\{{this}}"
+  {{/each}}
+  ${If} $EXEPATH != "$INSTDIR\uninstall.exe"
+    !insertmacro CheckUninstallFile "$INSTDIR\uninstall.exe"
+  ${EndIf}
+  ${If} $DeleteAppDataCheckboxState = ${BST_CHECKED}
+  ${AndIf} $UpdateMode != 1
+    Call un.CheckPurgeScope
+    ${If} $UninstallPurgeAvailable = 0
+      MessageBox MB_ICONEXCLAMATION "$(uninstallDataInUse)" /SD IDOK
+      SetErrorLevel 1603
+      Abort
+    ${EndIf}
+    StrCpy $UninstallDataResult "$(uninstallIncomplete)"
+    Call un.PurgeAppData
+    StrCpy $UninstallDataResult "$(uninstallRemoved)"
+  ${EndIf}
 
   !ifmacrodef TOOLKNIT_SEARCH_PREUNINSTALL
     !insertmacro TOOLKNIT_SEARCH_PREUNINSTALL
   !endif
-
-  uninstall_wait_for_files:
-    StrCpy $ToolKnitFileToCheck "$INSTDIR\${MAINBINARYNAME}.exe"
-    Call un.ToolKnitWaitForFileRelease
-    ${If} $ToolKnitFileError = 0
-      ${If} ${FileExists} "$ToolKnitFileToCheck"
-        ClearErrors
-        Delete "$ToolKnitFileToCheck"
-        ${If} ${Errors}
-          StrCpy $ToolKnitFileError 5
-        ${EndIf}
-      ${EndIf}
-    ${EndIf}
-    ${If} $ToolKnitFileError != 0
-      MessageBox MB_ICONEXCLAMATION|MB_RETRYCANCEL "$(appFileReleaseFailed)" /SD IDCANCEL IDRETRY uninstall_wait_for_files
-      SetErrorLevel 1603
-      Abort
-    ${EndIf}
-
   !ifmacrodef NSIS_HOOK_PREUNINSTALL
     !insertmacro NSIS_HOOK_PREUNINSTALL
   !endif
 
+  !insertmacro RemoveUninstallFile "$INSTDIR\WebView2-Setup-Guide.txt"
   {{#each resources}}
-    Delete "$INSTDIR\\{{this.[1]}}"
+    !insertmacro RemoveUninstallFile "$INSTDIR\\{{this.[1]}}"
   {{/each}}
-
   {{#each binaries}}
-    Delete "$INSTDIR\\{{this}}"
+    !insertmacro RemoveUninstallFile "$INSTDIR\\{{this}}"
   {{/each}}
 
   {{#each file_associations as |association| ~}}
@@ -893,16 +879,9 @@ Section Uninstall
   {{#each deep_link_protocols as |protocol| ~}}
     ReadRegStr $R7 SHCTX "Software\Classes\\{{protocol}}\shell\open\command" ""
     ${If} $R7 == "$\"$INSTDIR\${MAINBINARYNAME}.exe$\" $\"%1$\""
-      DeleteRegKey SHCTX "Software\Classes\\{{protocol}}"
+      !insertmacro RemoveUninstallRegistryKey SHCTX $UninstallHive "Software\Classes\\{{protocol}}"
     ${EndIf}
   {{/each}}
-
-  Delete "$INSTDIR\uninstall.exe"
-
-  {{#each resources_ancestors}}
-  RMDir /REBOOTOK "$INSTDIR\\{{this}}"
-  {{/each}}
-  RMDir "$INSTDIR"
 
   ${If} $UpdateMode <> 1
     !insertmacro DeleteAppUserModelId
@@ -912,62 +891,53 @@ Section Uninstall
     Pop $0
     ${If} $0 = 1
       !insertmacro UnpinShortcut "$SMPROGRAMS\$AppStartMenuFolder\${PRODUCTNAME}.lnk"
-      Delete "$SMPROGRAMS\$AppStartMenuFolder\${PRODUCTNAME}.lnk"
+      !insertmacro RemoveUninstallFile "$SMPROGRAMS\$AppStartMenuFolder\${PRODUCTNAME}.lnk"
       RMDir "$SMPROGRAMS\$AppStartMenuFolder"
     ${EndIf}
     !insertmacro IsShortcutTarget "$SMPROGRAMS\${PRODUCTNAME}.lnk" "$INSTDIR\${MAINBINARYNAME}.exe"
     Pop $0
     ${If} $0 = 1
       !insertmacro UnpinShortcut "$SMPROGRAMS\${PRODUCTNAME}.lnk"
-      Delete "$SMPROGRAMS\${PRODUCTNAME}.lnk"
+      !insertmacro RemoveUninstallFile "$SMPROGRAMS\${PRODUCTNAME}.lnk"
     ${EndIf}
 
     !insertmacro IsShortcutTarget "$DESKTOP\${PRODUCTNAME}.lnk" "$INSTDIR\${MAINBINARYNAME}.exe"
     Pop $0
     ${If} $0 = 1
       !insertmacro UnpinShortcut "$DESKTOP\${PRODUCTNAME}.lnk"
-      Delete "$DESKTOP\${PRODUCTNAME}.lnk"
+      !insertmacro RemoveUninstallFile "$DESKTOP\${PRODUCTNAME}.lnk"
     ${EndIf}
   ${EndIf}
-
-  !if "${INSTALLMODE}" == "both"
-    DeleteRegKey SHCTX "${UNINSTKEY}"
-  !else if "${INSTALLMODE}" == "perMachine"
-    DeleteRegKey HKLM "${UNINSTKEY}"
-  !else
-    DeleteRegKey HKCU "${UNINSTKEY}"
-  !endif
 
   ${If} $UpdateMode <> 1
-    ; Never remove another installation's startup command.
-    ReadRegStr $0 HKCU "Software\Microsoft\Windows\CurrentVersion\Run" "${TOOLKNIT_AUTOSTART_VALUE_NAME}"
-    ${If} $0 == '$\"$INSTDIR\${MAINBINARYNAME}.exe$\" --autostart'
-      DeleteRegValue HKCU "Software\Microsoft\Windows\CurrentVersion\Run" "${TOOLKNIT_AUTOSTART_VALUE_NAME}"
+    ${If} $UninstallUserSid != ""
+      !insertmacro RemoveUninstallStartup "${TOOLKNIT_AUTOSTART_VALUE_NAME}"
+      !insertmacro RemoveUninstallStartup "${PRODUCTNAME}"
     ${EndIf}
-    ReadRegStr $0 HKCU "Software\Microsoft\Windows\CurrentVersion\Run" "${PRODUCTNAME}"
-    ${If} $0 == '$\"$INSTDIR\${MAINBINARYNAME}.exe$\" --autostart'
-      DeleteRegValue HKCU "Software\Microsoft\Windows\CurrentVersion\Run" "${PRODUCTNAME}"
-    ${EndIf}
-  ${EndIf}
-
-  ${If} $DeleteAppDataCheckboxState = 1
-  ${AndIf} $UpdateMode <> 1
-    DeleteRegKey SHCTX "${MANUPRODUCTKEY}"
-    DeleteRegKey /ifempty SHCTX "${MANUKEY}"
-
-    DeleteRegValue HKCU "${MANUPRODUCTKEY}" "Installer Language"
-    DeleteRegKey /ifempty HKCU "${MANUPRODUCTKEY}"
-    DeleteRegKey /ifempty HKCU "${MANUKEY}"
-
-    SetShellVarContext current
-    RmDir /r "$APPDATA\${BUNDLEID}"
-    RmDir /r "$LOCALAPPDATA\${BUNDLEID}"
   ${EndIf}
 
   !ifmacrodef NSIS_HOOK_POSTUNINSTALL
     !insertmacro NSIS_HOOK_POSTUNINSTALL
   !endif
 
+  !insertmacro RemoveUninstallFile "$INSTDIR\${MAINBINARYNAME}.exe"
+  ${If} $UninstallRegistrationOwned = 1
+    !insertmacro RemoveUninstallRegistryKey SHCTX $UninstallHive "${UNINSTKEY}"
+    StrCpy $UninstallRegistryResult "$(uninstallRegistryKept)"
+    ${If} $DeleteAppDataCheckboxState = ${BST_CHECKED}
+      StrCpy $UninstallRegistryResult "$(uninstallRemoved)"
+    ${EndIf}
+  ${Else}
+    StrCpy $UninstallRegistryResult "$(uninstallKept)"
+  ${EndIf}
+  ${If} $EXEPATH != "$INSTDIR\uninstall.exe"
+    !insertmacro RemoveUninstallFile "$INSTDIR\uninstall.exe"
+  ${EndIf}
+  {{#each resources_ancestors}}
+    RMDir "$INSTDIR\\{{this}}"
+  {{/each}}
+  RMDir "$INSTDIR"
+  StrCpy $UninstallProgramResult "$(uninstallRemoved)"
   ${If} $PassiveMode = 1
   ${OrIf} $UpdateMode = 1
     SetAutoClose true
@@ -989,9 +959,6 @@ Function Skip
 FunctionEnd
 
 Function SkipIfPassive
-  ${IfThen} $PassiveMode = 1  ${|} Abort ${|}
-FunctionEnd
-Function un.SkipIfPassive
   ${IfThen} $PassiveMode = 1  ${|} Abort ${|}
 FunctionEnd
 

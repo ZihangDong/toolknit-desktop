@@ -1,5 +1,8 @@
-import { createIcons, icons } from 'lucide';
+import { createIcons, icons } from '../../shared/icons.js';
 import { createLifecycleScope } from '../../app/tool-lifecycle.js';
+import { getLang, onLangChange } from '../../i18n.js';
+import { safeStorage } from '../../platform/safe-storage.js';
+import { cryptoCopy, cryptoMessage, createCryptoLocalizer } from './copy.js';
 import { CRYPTO_MAX_TEXT_CHARS, CRYPTO_PREFERENCES_KEY, LEGACY_ALGORITHMS, exportRsaLegacyKeyComponents, randomHex } from '../../crypto-tool-core.js';
 import { tauriCorePromise, tauriEventPromise, loadTauriDialog } from '../../platform/tauri-runtime.js';
 import { bindToolPageChrome, mountToolPageBackground, toolTopbarMarkup } from '../../shared/tool-page-shell.js';
@@ -53,17 +56,21 @@ const CRYPTO_ERROR_MESSAGES={
 
 function describeCryptoError(error){
   const raw=String(error?.message||error||'').trim();
-  if(CRYPTO_ERROR_MESSAGES[raw])return CRYPTO_ERROR_MESSAGES[raw];
+  if(CRYPTO_ERROR_MESSAGES[raw])return cryptoMessage(CRYPTO_ERROR_MESSAGES[raw],getLang());
   const length=/^crypto:(key|iv)-length:([\d|]+)$/.exec(raw);
-  if(length)return `${length[1]==='key'?'密钥':'IV / Nonce'}长度必须为 ${length[2].split('|').join('、')} 字节`;
-  return raw.replace(/^(crypto|file-hash|tkaes|tool-operation):/,'')||'未知错误';
+  if(length)return getLang()==='en'?`${length[1]==='key'?'Key':'IV / Nonce'} must be ${length[2].split('|').join(' or ')} bytes`:`${length[1]==='key'?'密钥':'IV / Nonce'}长度必须为 ${length[2].split('|').join('、')} 字节`;
+  return cryptoMessage(raw.replace(/^(crypto|file-hash|tkaes|tool-operation):/,'')||'未知错误',getLang());
 }
 
 function escapeHtml(value){return String(value??'').replace(/[&<>"']/g,char=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'})[char]);}
 function navMarkup(){let group='';return TOOLS.map(tool=>{const heading=tool.group!==group?`<div class="crypto-nav-group">${escapeHtml(group=tool.group)}</div>`:'';return `${heading}<button type="button" data-crypto-tool="${tool.id}" class="${tool.id==='sha'?'is-active':''}"><i data-lucide="${tool.group==='哈希'?'hash':tool.group==='HMAC'?'key-round':tool.group==='对称加密'?'lock-keyhole':'key-square'}"></i><span>${tool.label}</span>${tool.legacy?'<em>LEGACY</em>':''}</button>`;}).join('');}
 
-export function initCryptoTool({overlay,notify=message=>window.showToast?.(message)}){
+export function initCryptoTool({overlay,notify:sendNotification=message=>window.showToast?.(message)}){
   if(!overlay)throw new Error('crypto:missing-overlay');
+  const notify = value => {
+    const text = String(value), prefix = ['文件处理完成：','操作失败：'].find(prefix=>text.startsWith(prefix));
+    sendNotification(prefix ? cryptoCopy(prefix,getLang()) + text.slice(prefix.length) : cryptoMessage(text,getLang()));
+  };
   const invoke = async (...args) => (await tauriCorePromise).invoke(...args);
   const listen = async (...args) => (await tauriEventPromise).listen(...args);
   const open = async (...args) => (await loadTauriDialog()).open(...args);
@@ -72,16 +79,18 @@ export function initCryptoTool({overlay,notify=message=>window.showToast?.(messa
   const shell=overlay.querySelector('.tool-page-v2-shell');
   shell.classList.add('tool-page-v2-light');
   const lifecycle=createLifecycleScope();
+  const localize = createCryptoLocalizer(overlay,getLang);
+  lifecycle.use(onLangChange(localize));
   let backgroundDispose=null;const q=s=>overlay.querySelector(s);let active='sha';let worker=null;let workerBusy=false;let taskId=0;let viewId=0;let timer=0;let filePath='';let fileOperationId='';let logs=[];let unlisten=[];let listenerId=0;let disposed=false;
   lifecycle.use(bindToolPageChrome(shell,()=>api.close()));
-  const prefs=(()=>{try{return JSON.parse(localStorage.getItem(CRYPTO_PREFERENCES_KEY)||'{}');}catch{return {};}})();
+  const prefs=(()=>{try{return JSON.parse(safeStorage.getItem(CRYPTO_PREFERENCES_KEY)||'{}');}catch{return {};}})();
   async function outputRoot() { return (await invoke('get_output_root')) || (await invoke('get_default_output_root')); }
-  function savePrefs(extra={}){Object.assign(prefs,extra);localStorage.setItem(CRYPTO_PREFERENCES_KEY,JSON.stringify(prefs));}
+  function savePrefs(extra={}){Object.assign(prefs,extra);safeStorage.setItem(CRYPTO_PREFERENCES_KEY,JSON.stringify(prefs));}
   function ensureWorker(){if(worker)return;worker=new Worker(new URL('./crypto-tool-worker.js',import.meta.url),{type:'module'});worker.addEventListener('message',event=>{if(event.data?.taskId!==taskId)return;workerBusy=false;setBusy(false);if(event.data.ok){const result=event.data.result;if(result&&typeof result==='object'&&('publicKey'in result)){const publicField=q('[data-public-key]');const privateField=q('[data-private-key]');if(publicField&&privateField){publicField.value=result.publicKey;privateField.value=result.privateKey;addLog(active,true);}}else{const output=q('[data-crypto-output]');if(output){output.value=String(result);addLog(active,true);}}}else{showError(event.data.error);addLog(active,false);}});}
   function invalidateWorker(){clearTimeout(timer);timer=0;taskId+=1;worker?.terminate();worker=null;workerBusy=false;}
   function post(type,payload){if(Object.values(payload||{}).some(value=>typeof value==='string'&&value.length>CRYPTO_MAX_TEXT_CHARS)){showError('crypto:input-too-large');return;}if(workerBusy)invalidateWorker();ensureWorker();setBusy(true);workerBusy=true;const requestId=++taskId;worker.postMessage({taskId:requestId,type,payload});}
-  function setBusy(value,text=value?'正在计算...':'本地就绪'){const status=q('[data-crypto-status]');if(!status)return;status.classList.toggle('is-busy',value);const label=status.querySelector('span');if(label)label.textContent=text;}
-  function showError(error){const text=describeCryptoError(error);notify(`操作失败：${text}`);setBusy(false,text==='操作已取消'?'操作已取消':'需要检查参数');}
+  function setBusy(value,text=value?'正在计算...':'本地就绪'){const status=q('[data-crypto-status]');if(!status)return;status.classList.toggle('is-busy',value);const label=status.querySelector('span');if(label)label.textContent=text;localize();}
+  function showError(error){const text=describeCryptoError(error);notify(`操作失败：${text}`);setBusy(false,text===cryptoMessage('操作已取消',getLang())?'操作已取消':'需要检查参数');}
   function addLog(method,ok){logs.unshift({method,time:new Date().toLocaleTimeString(),ok});logs=logs.slice(0,8);q('[data-crypto-log]').innerHTML=logs.map(item=>`<li><i class="${item.ok?'is-ok':'is-error'}"></i><span>${escapeHtml(item.method)}</span><time>${item.time}</time></li>`).join('');}
 
   function closeSelectMenus(except=null){
@@ -155,6 +164,7 @@ export function initCryptoTool({overlay,notify=message=>window.showToast?.(messa
     if(!state)return;
     q('[data-crypto-warning-title]').textContent=state.title;
     q('[data-crypto-warning-desc]').textContent=state.description;
+    localize();
   }
   function optionsMarkup(){return `<label><span>输出大小写</span><select data-opt="upper"><option value="false">小写</option><option value="true">大写</option></select></label>`;}
   function hashMarkup(){const selector=active==='sha'?`<label><span>算法</span><select data-opt="variant"><option value="sha1">SHA-1</option><option value="sha224">SHA-224</option><option value="sha256" selected>SHA-256</option><option value="sha384">SHA-384</option><option value="sha512">SHA-512</option><option value="sha3-256">SHA3-256</option><option value="sha3-512">SHA3-512</option></select></label>`:active==='blake'?`<label><span>算法</span><select data-opt="variant"><option value="blake2b-512">BLAKE2b-512</option><option value="blake2s-256">BLAKE2s-256</option><option value="blake3-256">BLAKE3-256</option></select></label>`:'';const short=['md4','md5'].includes(active)?`<label><span>摘要长度</span><select data-opt="short"><option value="false">完整 32 位</option><option value="true">中间 16 位</option></select></label>`:'';const key=active==='hmac-md5'?`<label class="crypto-field"><span>密钥</span><input type="password" data-crypto-key autocomplete="new-password" placeholder="不会保存"><select data-opt="keyFormat"><option value="text">文本</option><option value="hex">Hex</option></select></label>`:'';return `<div class="crypto-config-row">${selector}${short}${optionsMarkup()}</div>${key}<div class="crypto-io-grid"><label class="crypto-io"><span>输入文本</span><textarea data-crypto-input placeholder="输入内容后实时计算" spellcheck="false"></textarea></label><label class="crypto-io"><span>摘要结果 <button type="button" data-copy><i data-lucide="copy"></i></button></span><textarea data-crypto-output readonly placeholder="等待输入"></textarea></label></div><div class="crypto-actions"><button type="button" data-clear><i data-lucide="eraser"></i><span>清空</span></button><button class="is-primary" type="button" data-run><i data-lucide="play"></i><span>立即计算</span></button></div>`;}
@@ -174,7 +184,7 @@ export function initCryptoTool({overlay,notify=message=>window.showToast?.(messa
   async function generateKeys(){const scheme=option('scheme','oaep');const size=Number(option('keySize','2048'));if(active==='rsa'&&scheme==='oaep'&&size===512){showError('crypto:rsa-oaep-size');return;}post(active==='rsa'?'generate-rsa':'generate-sm2',active==='rsa'?{size,scheme}:{})}
   async function runNativeRsa(data){const requestView=viewId;let key=null;setBusy(true);try{if(data.input.length>CRYPTO_MAX_TEXT_CHARS)throw new Error('crypto:input-too-large');key=await exportRsaLegacyKeyComponents(data.operation,data.publicKey,data.privateKey);if(requestView!==viewId)return;const result=await invoke('rsa_legacy_operation',{operation:data.operation,input:data.input,key});if(requestView!==viewId)return;const output=q('[data-crypto-output]');if(output)output.value=result;addLog('RSA PKCS#1 v1.5',true);}catch(error){if(requestView===viewId){showError(error);addLog('RSA PKCS#1 v1.5',false);}}finally{if(key)Object.keys(key).forEach(field=>{key[field]='';});if(requestView===viewId)setBusy(false);}}
   function keyBytes(){return {aes:[16,24,32],des:[8],'3des':[24],sm4:[16],chacha20:[32],trivium:[10]}[active]||[16];}function ivBytes(){return {aes:16,des:8,'3des':8,sm4:16,chacha20:12,trivium:10}[active]||8;}
-  async function chooseFile(){const path=await open({multiple:false,filters:active==='aes'&&q('[data-file-operation="decrypt"]')?.classList.contains('is-active')?[{name:'ToolKnit AES',extensions:['tkaes']}]:undefined});if(typeof path==='string'){filePath=path;q('[data-file-name]').textContent=path.split(/[\\/]/).pop();}}
+  async function chooseFile(){const path=await open({multiple:false,filters:active==='aes'&&q('[data-file-operation="decrypt"]')?.classList.contains('is-active')?[{name:'ToolKnit AES',extensions:['tkaes']}]:undefined});if(typeof path==='string'){filePath=path;q('[data-file-name]').dataset.userFile='1';q('[data-file-name]').textContent=path.split(/[\\/]/).pop();}}
   async function runFile(){if(!filePath)return notify('请先选择文件。');if(fileOperationId)return;const operationId=crypto.randomUUID();const requestView=viewId;const operationType=active==='file-hash'?'File Hash':'AES File';fileOperationId=operationId;const cancel=q('[data-file-cancel]');const runButton=q('[data-file-run]');cancel.disabled=false;runButton.disabled=true;try{if(active==='file-hash'){const algorithms=Array.from(overlay.querySelectorAll('.crypto-hash-checks input:checked')).map(input=>input.value);if(!algorithms.length)throw new Error('file-hash:no-algorithm');const result=await invoke('hash_file',{inputPath:filePath,algorithms,hmacKey:q('[data-file-hmac-key] input')?.value||null,operationId});if(requestView!==viewId||fileOperationId!==operationId)return;q('[data-crypto-output]').value=Object.entries(result.digests||{}).map(([key,value])=>`${key.toUpperCase()}\n${value}`).join('\n\n');addLog('File Hash',true);}else{const decrypt=q('[data-file-operation="decrypt"]')?.classList.contains('is-active');const password=q('[data-file-password]').value;if(!password)throw new Error('tkaes:password-required');if(!decrypt&&password!==q('[data-file-password-confirm]').value)throw new Error('两次密码不一致');const root=await outputRoot();if(requestView!==viewId||fileOperationId!==operationId)return;const command=decrypt?'decrypt_tkaes_file':'encrypt_tkaes_file';const result=await invoke(command,{inputPath:filePath,outputDir:`${root}\\Encrypted`,password,operationId});if(requestView!==viewId||fileOperationId!==operationId)return;notify(`文件处理完成：${result.output_path||result.outputPath}`);addLog(command,true);q('[data-file-password]').value='';q('[data-file-password-confirm]')&&(q('[data-file-password-confirm]').value='');}}catch(error){if(requestView===viewId&&fileOperationId===operationId){const cancelled=String(error?.message||error).includes('tool-operation:cancelled');if(!cancelled)showError(error);else setBusy(false,'操作已取消');addLog(operationType,false);}}finally{if(fileOperationId===operationId)fileOperationId='';if(requestView===viewId){cancel.disabled=true;runButton.disabled=false;}}}
   async function cancelFile(){const operationId=fileOperationId;if(!operationId)return;await invoke('cancel_tool_operation',{operationId}).catch(()=>{});}
   lifecycle.event(overlay,'click',event=>{

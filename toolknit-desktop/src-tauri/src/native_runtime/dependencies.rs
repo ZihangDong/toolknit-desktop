@@ -1,6 +1,7 @@
 use super::office::resolve_libreoffice_runtime;
 use super::*;
 use crate::platform::{dependency_download, runtime_discovery};
+use std::time::{Duration, Instant};
 #[path = "dependencies/libreoffice_install.rs"]
 mod libreoffice_install;
 
@@ -8,7 +9,6 @@ mod libreoffice_install;
 
 pub(super) static IS_CONVERTING: AtomicBool = AtomicBool::new(false);
 pub(super) static CANCEL_FLAG: AtomicBool = AtomicBool::new(false);
-pub(super) static CURRENT_CHILD_ID: AtomicU32 = AtomicU32::new(0);
 pub(super) static PDF_DECRYPT_TEMP_ID: AtomicU64 = AtomicU64::new(0);
 pub(super) static VIDEO_CONVERT_TEMP_ID: AtomicU64 = AtomicU64::new(0);
 pub(super) static AUDIO_CONVERT_TEMP_ID: AtomicU64 = AtomicU64::new(0);
@@ -22,12 +22,6 @@ pub(super) static TRANSCRIPTION_TEMP_ID: AtomicU64 = AtomicU64::new(0);
 pub(super) static PPT_RENDER_TEMP_ID: AtomicU64 = AtomicU64::new(0);
 pub(super) const PPT_RENDER_TIMEOUT_SECS: u64 = 180;
 pub(super) const PPT_RENDER_PROBE_TIMEOUT_MS: u128 = 10_000;
-pub(super) static ACTIVE_VIDEO_CHILDREN: std::sync::OnceLock<
-    std::sync::Mutex<std::collections::BTreeSet<u32>>,
-> = std::sync::OnceLock::new();
-pub(super) static ACTIVE_OFFICE_CHILDREN: std::sync::OnceLock<
-    std::sync::Mutex<std::collections::BTreeSet<u32>>,
-> = std::sync::OnceLock::new();
 pub(super) static ICON_ARCHIVE_WRITE_ID: AtomicU64 = AtomicU64::new(0);
 pub(super) static ICON_ARCHIVE_WRITES: std::sync::OnceLock<
     std::sync::Mutex<std::collections::BTreeMap<u64, IconArchiveWrite>>,
@@ -68,16 +62,6 @@ pub(super) fn pdf_enhance_writes(
     PDF_ENHANCE_WRITES.get_or_init(|| std::sync::Mutex::new(std::collections::BTreeMap::new()))
 }
 
-pub(super) fn active_video_children() -> &'static std::sync::Mutex<std::collections::BTreeSet<u32>>
-{
-    ACTIVE_VIDEO_CHILDREN.get_or_init(|| std::sync::Mutex::new(std::collections::BTreeSet::new()))
-}
-
-pub(super) fn active_office_children() -> &'static std::sync::Mutex<std::collections::BTreeSet<u32>>
-{
-    ACTIVE_OFFICE_CHILDREN.get_or_init(|| std::sync::Mutex::new(std::collections::BTreeSet::new()))
-}
-
 pub(super) fn terminate_conversion_process(pid: u32) {
     if pid == 0 {
         return;
@@ -91,14 +75,14 @@ pub(super) fn terminate_conversion_process(pid: u32) {
             .stdin(std::process::Stdio::null())
             .stdout(std::process::Stdio::null())
             .stderr(std::process::Stdio::null())
-            .spawn();
+            .status();
     }
     #[cfg(not(target_os = "windows"))]
     {
         let _ = std::process::Command::new("kill")
             .arg("-9")
             .arg(pid.to_string())
-            .spawn();
+            .status();
     }
 }
 
@@ -106,22 +90,329 @@ pub(super) const MAX_IMAGE_BATCH_FILES: usize = 100;
 pub(super) const MAX_IMAGE_FILE_BYTES: u64 = 100 * 1024 * 1024;
 pub(super) const MAX_IMAGE_PIXELS: u64 = 160_000_000;
 
+#[derive(PartialEq, Eq)]
+pub(super) enum ConversionOwner<'a> {
+    Internal,
+    Task(std::borrow::Cow<'a, str>),
+    Word(std::borrow::Cow<'a, str>),
+    PdfCompressWrite(u64),
+}
+
+impl ConversionOwner<'_> {
+    fn into_owned(self) -> ConversionOwner<'static> {
+        match self {
+            Self::Internal => ConversionOwner::Internal,
+            Self::Task(id) => ConversionOwner::Task(id.into_owned().into()),
+            Self::Word(id) => ConversionOwner::Word(id.into_owned().into()),
+            Self::PdfCompressWrite(id) => ConversionOwner::PdfCompressWrite(id),
+        }
+    }
+}
+
+struct ActiveConversion {
+    generation: u64,
+    owner: ConversionOwner<'static>,
+    children: std::collections::BTreeSet<u32>,
+}
+
+const MAX_PENDING_CONVERSIONS: usize = 128;
+const PENDING_CONVERSION_LIFETIME: Duration = Duration::from_secs(60);
+
+struct PendingConversion {
+    expires_at: Instant,
+    cancelled: bool,
+}
+
+struct ConversionState {
+    pending: std::collections::BTreeMap<String, PendingConversion>,
+    active: Option<ActiveConversion>,
+    generation: u64,
+}
+
+impl ConversionState {
+    fn expire_pending(&mut self, now: Instant) {
+        self.pending.retain(|_, entry| now < entry.expires_at);
+    }
+}
+
+fn conversion_state() -> std::sync::MutexGuard<'static, ConversionState> {
+    static STATE: std::sync::Mutex<ConversionState> = std::sync::Mutex::new(ConversionState {
+        pending: std::collections::BTreeMap::new(),
+        active: None,
+        generation: 0,
+    });
+    STATE
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner())
+}
+
+pub(super) fn register_conversion(id: String) -> bool {
+    if id.is_empty()
+        || id.len() > 128
+        || !id
+            .bytes()
+            .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'-' | b'_'))
+    {
+        return false;
+    }
+    let mut state = conversion_state();
+    let now = Instant::now();
+    state.expire_pending(now);
+    if state.pending.len() >= MAX_PENDING_CONVERSIONS
+        || state.pending.contains_key(&id)
+        || state
+            .active
+            .as_ref()
+            .is_some_and(|active| active.owner == ConversionOwner::Task(id.as_str().into()))
+    {
+        return false;
+    }
+    state.pending.insert(
+        id,
+        PendingConversion {
+            expires_at: now + PENDING_CONVERSION_LIFETIME,
+            cancelled: false,
+        },
+    );
+    true
+}
+
+pub(super) fn unregister_conversion(id: &str) {
+    conversion_state().pending.remove(id);
+}
+
+fn cancel_active_conversion(active: &ActiveConversion) {
+    // The state lock keeps process termination within this conversion's lifetime.
+    if !CANCEL_FLAG.swap(true, Ordering::SeqCst) {
+        for &pid in &active.children {
+            terminate_conversion_process(pid);
+        }
+    }
+}
+
+pub(super) fn cancel_owned_conversion(owner: ConversionOwner<'_>) -> bool {
+    let mut state = conversion_state();
+    if let Some(active) = state.active.as_ref().filter(|active| active.owner == owner) {
+        cancel_active_conversion(active);
+        return true;
+    }
+    if let ConversionOwner::Task(id) = owner {
+        state.expire_pending(Instant::now());
+        if let Some(pending) = state.pending.get_mut(id.as_ref()) {
+            pending.cancelled = true;
+            return true;
+        }
+    }
+    false
+}
+
+#[cfg(windows)]
+pub(super) fn cancel_conversion_for_uninstall() {
+    let mut state = conversion_state();
+    state.pending.clear();
+    if let Some(active) = &state.active {
+        cancel_active_conversion(active);
+    }
+}
+
 pub(super) struct ConversionGuard;
 
 impl Drop for ConversionGuard {
     fn drop(&mut self) {
-        CURRENT_CHILD_ID.store(0, Ordering::SeqCst);
-        IS_CONVERTING.store(false, Ordering::SeqCst);
+        let mut state = conversion_state();
+        state.active = None;
         CANCEL_FLAG.store(false, Ordering::SeqCst);
+        IS_CONVERTING.store(false, Ordering::SeqCst);
     }
 }
 
 pub(super) fn begin_conversion() -> Result<ConversionGuard, String> {
-    IS_CONVERTING
-        .compare_exchange(false, true, Ordering::SeqCst, Ordering::SeqCst)
-        .map_err(|_| "Another file conversion is already in progress".to_string())?;
+    begin_owned_conversion(ConversionOwner::Internal)
+}
+
+pub(super) fn begin_task_conversion(task_id: Option<&str>) -> Result<ConversionGuard, String> {
+    begin_owned_conversion(task_id.map_or(ConversionOwner::Internal, |id| {
+        ConversionOwner::Task(id.into())
+    }))
+}
+
+pub(super) fn begin_owned_conversion(
+    owner: ConversionOwner<'_>,
+) -> Result<ConversionGuard, String> {
+    let mut state = conversion_state();
+    if let ConversionOwner::Task(id) = &owner {
+        state.expire_pending(Instant::now());
+        match state.pending.remove(id.as_ref()) {
+            Some(pending) if pending.cancelled => return Err("conversion:cancelled".into()),
+            Some(_) => {}
+            None => return Err("conversion:unregistered-task".into()),
+        }
+    }
+    if state.active.is_some() {
+        return Err("Another file conversion is already in progress".into());
+    }
+    // Publish the busy flag before reading the uninstall and update gates. Each sets its
+    // gate before checking the flag, so it either sees this work or blocks it.
+    IS_CONVERTING.store(true, Ordering::SeqCst);
+    #[cfg(windows)]
+    if super::uninstall::blocks_new_work() {
+        IS_CONVERTING.store(false, Ordering::SeqCst);
+        return Err("ToolKnit is preparing to uninstall".into());
+    }
+    #[cfg(all(windows, target_arch = "x86_64"))]
+    if super::app_update::blocks_new_work() {
+        IS_CONVERTING.store(false, Ordering::SeqCst);
+        return Err("ToolKnit is preparing to update".into());
+    }
+    state.generation += 1;
+    state.active = Some(ActiveConversion {
+        generation: state.generation,
+        owner: owner.into_owned(),
+        children: std::collections::BTreeSet::new(),
+    });
     CANCEL_FLAG.store(false, Ordering::SeqCst);
     Ok(ConversionGuard)
+}
+
+pub(super) struct ConversionChild {
+    generation: u64,
+    pid: u32,
+}
+
+impl Drop for ConversionChild {
+    fn drop(&mut self) {
+        if let Some(active) = conversion_state().active.as_mut() {
+            if active.generation == self.generation {
+                active.children.remove(&self.pid);
+            }
+        }
+    }
+}
+
+pub(super) fn track_conversion_child(pid: Option<u32>) -> Option<ConversionChild> {
+    let pid = pid.filter(|pid| *pid != 0)?;
+    let mut state = conversion_state();
+    let active = state.active.as_mut()?;
+    if CANCEL_FLAG.load(Ordering::SeqCst) {
+        terminate_conversion_process(pid);
+    } else {
+        active.children.insert(pid);
+    }
+    Some(ConversionChild {
+        generation: active.generation,
+        pid,
+    })
+}
+
+#[cfg(test)]
+mod scoped_conversion_tests {
+    use super::*;
+
+    fn task(id: &str) -> ConversionOwner<'_> {
+        ConversionOwner::Task(id.into())
+    }
+
+    #[test]
+    fn cancelled_pending_conversion_cannot_start_or_interrupt_another_job() {
+        let _lock = test_conversion_lock();
+        assert!(!register_conversion("".into()));
+        assert!(register_conversion("pending".into()));
+        assert!(!register_conversion("pending".into()));
+        let active = begin_owned_conversion(ConversionOwner::Word("word".into())).unwrap();
+
+        assert!(!cancel_owned_conversion(task("unknown")));
+        assert!(!cancel_owned_conversion(task("word")));
+        assert!(cancel_owned_conversion(task("pending")));
+        assert!(matches!(
+            begin_task_conversion(Some("pending")),
+            Err(error) if error == "conversion:cancelled"
+        ));
+        assert!(!cancel_owned_conversion(task("pending")));
+        assert!(!CANCEL_FLAG.load(Ordering::SeqCst));
+        assert!(cancel_owned_conversion(ConversionOwner::Word(
+            "word".into()
+        )));
+        assert!(CANCEL_FLAG.load(Ordering::SeqCst));
+
+        drop(active);
+        let _next = begin_conversion().unwrap();
+        assert!(!cancel_owned_conversion(ConversionOwner::Word(
+            "word".into()
+        )));
+        assert!(!CANCEL_FLAG.load(Ordering::SeqCst));
+    }
+
+    #[test]
+    fn release_and_expiry_only_remove_pending_conversions() {
+        let _lock = test_conversion_lock();
+        assert!(register_conversion("expired".into()));
+        assert!(register_conversion("current".into()));
+        let _active = begin_task_conversion(Some("current")).unwrap();
+        assert!(!register_conversion("current".into()));
+        unregister_conversion("current");
+        conversion_state().expire_pending(Instant::now() + PENDING_CONVERSION_LIFETIME);
+
+        assert!(!cancel_owned_conversion(task("expired")));
+        assert!(matches!(
+            begin_task_conversion(Some("expired")),
+            Err(error) if error == "conversion:unregistered-task"
+        ));
+        assert!(register_conversion("released".into()));
+        unregister_conversion("released");
+        assert!(!cancel_owned_conversion(task("released")));
+        assert!(cancel_owned_conversion(task("current")));
+        assert!(CANCEL_FLAG.load(Ordering::SeqCst));
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn cancellation_terminates_tracked_children_including_late_registration() {
+        use std::os::windows::process::CommandExt;
+
+        fn child() -> std::process::Child {
+            std::process::Command::new("powershell.exe")
+                .args([
+                    "-NoProfile",
+                    "-NonInteractive",
+                    "-Command",
+                    "Start-Sleep -Seconds 10",
+                ])
+                .creation_flags(0x08000000)
+                .stdin(std::process::Stdio::null())
+                .stdout(std::process::Stdio::null())
+                .stderr(std::process::Stdio::null())
+                .spawn()
+                .unwrap()
+        }
+
+        let _lock = test_conversion_lock();
+        assert!(register_conversion("first".into()));
+        let first = begin_task_conversion(Some("first")).unwrap();
+        let mut a = child();
+        let a_tracking = track_conversion_child(Some(a.id()));
+        let mut b = child();
+        let b_tracking = track_conversion_child(Some(b.id()));
+        assert!(!cancel_owned_conversion(task("unrelated")));
+        assert!(a.try_wait().unwrap().is_none());
+        assert!(b.try_wait().unwrap().is_none());
+
+        assert!(cancel_owned_conversion(task("first")));
+        let mut late = child();
+        let late_tracking = track_conversion_child(Some(late.id()));
+        assert!(!a.wait().unwrap().success());
+        assert!(!b.wait().unwrap().success());
+        assert!(!late.wait().unwrap().success());
+        drop((a_tracking, b_tracking, late_tracking, first));
+
+        assert!(register_conversion("second".into()));
+        let _second = begin_task_conversion(Some("second")).unwrap();
+        let mut next = child();
+        let _next_tracking = track_conversion_child(Some(next.id()));
+        assert!(!cancel_owned_conversion(task("first")));
+        assert!(next.try_wait().unwrap().is_none());
+        assert!(cancel_owned_conversion(task("second")));
+        assert!(!next.wait().unwrap().success());
+    }
 }
 
 pub(super) const FFMPEG_RUNTIME_DIRECTORY: &str = "ffmpeg";
@@ -459,10 +750,10 @@ pub(super) fn ffmpeg_download_candidates(
     source: &str,
 ) -> Result<Vec<(&'static str, &'static str)>, String> {
     Ok(match source {
-        "auto" | "auto-china" | "auto-official" | "china" | "official" =>
-            vec![
-                ("7caiyun", dependency_download::FFMPEG_URL),
-            ],
+        "auto" | "auto-china" | "auto-official" | "china" | "official" => vec![
+            ("7caiyun", dependency_download::FFMPEG_URL),
+            ("hqyx", dependency_download::FFMPEG_MIRROR_URL),
+        ],
         _ => return Err("Unknown FFmpeg download source".to_string()),
     })
 }
@@ -555,7 +846,7 @@ pub(super) async fn download_ffmpeg_runtime(
         .to_ascii_lowercase();
     let candidates = ffmpeg_download_candidates(&requested)?;
     let client = reqwest::Client::builder()
-        .user_agent("ToolKnit/3.4.0 ffmpeg-runtime-manager")
+        .user_agent("ToolKnit/3.5.0 ffmpeg-runtime-manager")
         .https_only(true)
         .redirect(reqwest::redirect::Policy::none())
         .connect_timeout(std::time::Duration::from_secs(12))
@@ -576,9 +867,11 @@ pub(super) async fn download_ffmpeg_runtime(
     let archive_for_extract = archive.clone();
     let executable = ffmpeg_runtime_path()?;
     // Keep the verified archive if local installation fails.
-    tokio::task::spawn_blocking(move || extract_ffmpeg_executable(&archive_for_extract, &executable))
-        .await
-        .map_err(|error| format!("Cannot install FFmpeg runtime: {}", error))??;
+    tokio::task::spawn_blocking(move || {
+        extract_ffmpeg_executable(&archive_for_extract, &executable)
+    })
+    .await
+    .map_err(|error| format!("Cannot install FFmpeg runtime: {}", error))??;
     let _ = std::fs::remove_file(&archive);
     report(FfmpegDownloadProgress {
         downloaded_bytes: FFMPEG_ARCHIVE_BYTES,
@@ -820,7 +1113,9 @@ pub(super) fn libreoffice_runtime_cache() -> &'static std::sync::Mutex<LibreOffi
 }
 
 pub(super) fn invalidate_libreoffice_runtime_cache() {
-    let _guard = LIBREOFFICE_DISCOVERY.lock().unwrap_or_else(|e| e.into_inner());
+    let _guard = LIBREOFFICE_DISCOVERY
+        .lock()
+        .unwrap_or_else(|e| e.into_inner());
     LIBREOFFICE_CACHE_GENERATION.fetch_add(1, Ordering::SeqCst);
     if let Ok(mut cache) = libreoffice_runtime_cache().lock() {
         *cache = LibreOfficeRuntimeCache::default();
@@ -961,7 +1256,9 @@ fn libreoffice_runtime_status() -> Result<LibreOfficeRuntimeStatus, String> {
     let runtime = resolve_libreoffice_runtime();
     let bytes = match runtime.source.as_deref() {
         Some("managed") => cached_or_schedule_libreoffice_size(&libreoffice_runtime_dir()?),
-        Some("managed-legacy") => cached_or_schedule_libreoffice_size(&legacy_libreoffice_runtime_dir()?),
+        Some("managed-legacy") => {
+            cached_or_schedule_libreoffice_size(&legacy_libreoffice_runtime_dir()?)
+        }
         _ => 0,
     };
     Ok(LibreOfficeRuntimeStatus {
@@ -979,6 +1276,7 @@ pub(super) fn libreoffice_download_candidates(
     Ok(match source {
         "auto" | "auto-china" | "auto-official" | "china" | "official" => vec![
             ("7caiyun", dependency_download::LIBREOFFICE_URL),
+            ("hqyx", dependency_download::LIBREOFFICE_MIRROR_URL),
         ],
         _ => return Err("Unknown PPT runtime download source".to_string()),
     })
@@ -993,7 +1291,9 @@ pub(super) async fn download_libreoffice_runtime(
     let _guard = begin_libreoffice_download()?;
     invalidate_libreoffice_runtime_cache();
     if !cfg!(target_os = "windows") || !cfg!(target_arch = "x86_64") {
-        return Err("Managed LibreOffice download is currently available on Windows x64 only".into());
+        return Err(
+            "Managed LibreOffice download is currently available on Windows x64 only".into(),
+        );
     }
     let destination = libreoffice_runtime_dir()?;
     let parent = destination
@@ -1010,7 +1310,7 @@ pub(super) async fn download_libreoffice_runtime(
         .to_ascii_lowercase();
     let candidates = libreoffice_download_candidates(&requested)?;
     let client = reqwest::Client::builder()
-        .user_agent("ToolKnit/3.4.0 libreoffice-runtime-manager")
+        .user_agent("ToolKnit/3.5.0 libreoffice-runtime-manager")
         .https_only(true)
         .redirect(reqwest::redirect::Policy::none())
         .connect_timeout(std::time::Duration::from_secs(15))
@@ -1154,7 +1454,9 @@ pub(super) async fn download_libreoffice_runtime(
         if actual_hash != LIBREOFFICE_ARCHIVE_SHA256 {
             let _ = std::fs::remove_file(&archive);
             last_error = Some("dependency-download:verify".to_string());
-            if checksum_retries.insert(candidate) { retry = Some((candidate, url)); }
+            if checksum_retries.insert(candidate) {
+                retry = Some((candidate, url));
+            }
             continue;
         }
         if CANCEL_LIBREOFFICE_DOWNLOAD.load(Ordering::SeqCst) {
@@ -1246,73 +1548,32 @@ mod dependency_probe_tests {
     use crate::native_runtime::office::probe_libreoffice;
 
     #[test]
-    fn legacy_dependency_sources_use_only_7caiyun() {
+    fn legacy_dependency_sources_keep_7caiyun_first() {
         for source in ["auto", "auto-china", "auto-official", "official", "china"] {
-            assert_eq!(ffmpeg_download_candidates(source).unwrap(), vec![
-                ("7caiyun", dependency_download::FFMPEG_URL),
-            ]);
-            assert_eq!(libreoffice_download_candidates(source).unwrap(), vec![
-                ("7caiyun", dependency_download::LIBREOFFICE_URL),
-            ]);
+            assert_eq!(
+                ffmpeg_download_candidates(source).unwrap(),
+                vec![
+                    ("7caiyun", dependency_download::FFMPEG_URL),
+                    ("hqyx", dependency_download::FFMPEG_MIRROR_URL),
+                ]
+            );
+            assert_eq!(
+                libreoffice_download_candidates(source).unwrap(),
+                vec![
+                    ("7caiyun", dependency_download::LIBREOFFICE_URL),
+                    ("hqyx", dependency_download::LIBREOFFICE_MIRROR_URL),
+                ]
+            );
         }
         assert!(ffmpeg_download_candidates("https://example.invalid").is_err());
         assert!(libreoffice_download_candidates("https://example.invalid").is_err());
-    }
-
-    #[tokio::test]
-    async fn ffmpeg_source_outage_stops_at_7caiyun() {
-        use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
-
-        let _guard = begin_ffmpeg_download().unwrap();
-        let proxy = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
-        let client = reqwest::Client::builder()
-            .proxy(reqwest::Proxy::https(format!("http://{}", proxy.local_addr().unwrap())).unwrap())
-            .https_only(true)
-            .redirect(reqwest::redirect::Policy::none())
-            .build()
-            .unwrap();
-        let candidates = ffmpeg_download_candidates("auto").unwrap();
-        let root = std::env::temp_dir().join(format!("toolknit-ffmpeg-outage-{}", std::process::id()));
-        std::fs::create_dir(&root).unwrap();
-        let archive = root.join("ffmpeg.gz.part");
-        let (host_tx, mut hosts) = tokio::sync::mpsc::unbounded_channel();
-        let proxy_task = tokio::spawn(async move {
-            while let Ok((stream, _)) = proxy.accept().await {
-                let mut stream = BufReader::new(stream);
-                let mut line = String::new();
-                stream.read_line(&mut line).await.unwrap();
-                host_tx.send(line.trim().to_owned()).unwrap();
-                loop {
-                    line.clear();
-                    stream.read_line(&mut line).await.unwrap();
-                    if line == "\r\n" || line.is_empty() {
-                        break;
-                    }
-                }
-                stream.get_mut().write_all(
-                    b"HTTP/1.1 503 Service Unavailable\r\nContent-Length: 0\r\nConnection: close\r\n\r\n",
-                ).await.unwrap();
-            }
-        });
-        let result = tokio::time::timeout(
-            std::time::Duration::from_secs(10),
-            download_ffmpeg_archive(&client, &candidates, &archive, |_| {}),
-        ).await;
-        proxy_task.abort();
-        let _ = proxy_task.await;
-        let hosts: Vec<_> = std::iter::from_fn(|| hosts.try_recv().ok()).collect();
-        assert!(result.unwrap().unwrap_err().contains("dependency-download:network"));
-        assert!(!hosts.is_empty());
-        assert!(hosts.iter().all(|line| line == "CONNECT toolknit-downloads-u1ll6equ.cdn.7caiyun.com:443 HTTP/1.1"), "{hosts:?}");
-        assert!(!archive.exists());
-        std::fs::remove_dir(root).unwrap();
     }
 
     #[test]
     fn invalid_archive_preserves_existing_ffmpeg_and_non_ffmpeg_is_rejected() {
         use std::io::Write;
         let root =
-            std::env::temp_dir().join(format!("toolknit-ffmpeg-invalid-{}", std::process::id()));
+            crate::test_temp_dir().join(format!("toolknit-ffmpeg-invalid-{}", std::process::id()));
         std::fs::create_dir_all(&root).unwrap();
         let archive = root.join("invalid.gz");
         let destination = root.join("ffmpeg.exe");
@@ -1360,11 +1621,53 @@ mod dependency_probe_tests {
     }
 
     #[tokio::test]
+    #[ignore = "Downloads from the public HTTPS FFmpeg mirror"]
+    async fn ffmpeg_real_mirror_recovers_after_unavailable_primary() {
+        let _guard = begin_ffmpeg_download().unwrap();
+        let root =
+            crate::test_temp_dir().join(format!("toolknit-ffmpeg-mirror-{}", std::process::id()));
+        std::fs::create_dir(&root).unwrap();
+        let archive = root.join("ffmpeg.gz");
+        // The mirror must recover even when an earlier source left an invalid prefix.
+        std::fs::write(&archive, vec![0; 1024 * 1024]).unwrap();
+        let mut candidates = ffmpeg_download_candidates("auto").unwrap();
+        candidates[0].1 = "https://127.0.0.1:0/";
+        let client = reqwest::Client::builder()
+            .https_only(true)
+            .redirect(reqwest::redirect::Policy::none())
+            .connect_timeout(std::time::Duration::from_secs(12))
+            .build()
+            .unwrap();
+        let mut initial_offsets = Vec::new();
+        download_ffmpeg_archive(&client, &candidates, &archive, |progress| {
+            if progress.downloaded_bytes <= 1024 * 1024 {
+                initial_offsets.push(progress.downloaded_bytes);
+            }
+        })
+        .await
+        .unwrap();
+        assert_eq!(initial_offsets.first(), Some(&(1024 * 1024)));
+        assert!(
+            initial_offsets.contains(&0),
+            "the mirror should retry without the invalid prefix"
+        );
+        assert_eq!(sha256_file(&archive).unwrap(), FFMPEG_ARCHIVE_SHA256);
+        let executable = root.join("ffmpeg.exe");
+        extract_ffmpeg_executable(&archive, &executable).unwrap();
+        let version = probe_ffmpeg_runtime(&executable, "mirror")
+            .unwrap()
+            .version
+            .unwrap();
+        println!("Public backup fallback, clean retry and executable probe passed: {version}");
+        std::fs::remove_dir_all(root).unwrap();
+    }
+
+    #[tokio::test]
     #[ignore = "Downloads and executes the pinned FFmpeg runtime in an isolated temporary directory"]
     async fn ffmpeg_real_download_extract_and_probe() {
         use std::io::Write;
         let root =
-            std::env::temp_dir().join(format!("toolknit-ffmpeg-smoke-{}", std::process::id()));
+            crate::test_temp_dir().join(format!("toolknit-ffmpeg-smoke-{}", std::process::id()));
         std::fs::create_dir_all(&root).unwrap();
         let archive = root.join("ffmpeg.gz");
         let cancel = AtomicBool::new(false);

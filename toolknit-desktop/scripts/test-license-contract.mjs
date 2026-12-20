@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { copyFile, mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { createHash } from 'node:crypto';
 import { execFileSync, spawnSync } from 'node:child_process';
-import os from 'node:os';
+import { testTempDir } from './lib/test-workspace.mjs';
 import path from 'node:path';
 
 const read = p => readFile(p, 'utf8');
@@ -72,7 +72,7 @@ for (const file of ['../README.md', '../README_EN.md', 'src/legal-data.js']) {
 }
 
 // Git's Windows checkout changes line endings, never license ownership or text.
-const fixtureRoot = await mkdtemp(path.join(os.tmpdir(), 'toolknit-license-eol-'));
+const fixtureRoot = await mkdtemp(path.join(testTempDir(), 'toolknit-license-eol-'));
 try {
   const project = path.join(fixtureRoot, 'desktop');
   const fixture = async (file, text) => {
@@ -113,7 +113,7 @@ try {
     assert.notEqual(invoke('--check').status, 0, 'Changed license terms must still fail.');
   }
 } finally {
-  assert.equal(path.dirname(fixtureRoot), path.resolve(os.tmpdir()));
+  assert.equal(path.dirname(fixtureRoot), path.resolve(testTempDir()));
   assert.ok(path.basename(fixtureRoot).startsWith('toolknit-license-eol-'));
   await rm(fixtureRoot, { recursive: true, force: true });
 }

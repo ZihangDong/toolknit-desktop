@@ -6,7 +6,7 @@ import { promisify } from 'node:util';
 import { mkdir, writeFile, readFile, mkdtemp, rm, copyFile } from 'node:fs/promises';
 import { createHash } from 'node:crypto';
 import path from 'node:path';
-import os from 'node:os';
+import { testTempDir } from './lib/test-workspace.mjs';
 import { pathToFileURL } from 'node:url';
 import JSZip from 'jszip';
 import { getDocument } from 'pdfjs-dist/legacy/build/pdf.mjs';
@@ -146,7 +146,7 @@ try {
     assert.equal(response.isError, false); assert.ok(response.structuredContent.result.files[0].field_update.enabled);
     await inspect(response.structuredContent.result.output_path, true, 'MCP refreshed'); checks.push('actual MCP server receives opt-in and returns per-file update summary');
   } finally { await client.close(); }
-  nativeRoot = await mkdtemp(path.join(os.tmpdir(), 'toolknit-fields-native-'));
+  nativeRoot = await mkdtemp(path.join(testTempDir(), 'toolknit-fields-native-'));
   const native = await run('cargo', ['test', '--manifest-path', 'src-tauri/Cargo.toml', 'word_internal_fields_real_runtime_qa', '--lib', '--', '--ignored', '--test-threads=1'], {
     env: { ...process.env, TOOLKNIT_WORD_FIELDS_SOURCE: fixture.source, TOOLKNIT_WORD_FIELDS_INVALID: invalid, TOOLKNIT_WORD_FIELDS_OUTPUT: nativeRoot },
     windowsHide: true, timeout: 300000, maxBuffer: 4 * 1024 * 1024

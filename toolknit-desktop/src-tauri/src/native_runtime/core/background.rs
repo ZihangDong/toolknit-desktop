@@ -455,7 +455,7 @@ pub(crate) fn convert_custom_background_video(
             details
         ));
     }
-    log::info!("Custom background video conversion completed");
+    log::info!("event=background-conversion stage=video-convert outcome=ok");
     Ok(())
 }
 
@@ -467,7 +467,9 @@ pub(crate) fn log_custom_background_event(event: String) {
         .next()
         .filter(|value| matches!(*value, "resolve-failed" | "media-error"))
         .unwrap_or("unknown");
-    log::info!("Custom background event: {}", category);
+    if category != "unknown" {
+        log::warn!("error_id=TK-SYS-002 stage=background-resource reason={category}");
+    }
 }
 
 pub(crate) fn custom_background_content_type(path: &std::path::Path) -> &'static str {
@@ -645,10 +647,8 @@ pub(crate) fn custom_background_server_port(root: std::path::PathBuf) -> Result<
         .name("toolknit-background-media".to_string())
         .spawn(move || {
             for stream in listener.incoming().flatten() {
-                if let Err(error) =
-                    serve_custom_background_connection(stream, &root, &access_token)
-                {
-                    log::debug!("Custom background media request failed: {error}");
+                if serve_custom_background_connection(stream, &root, &access_token).is_err() {
+                    log::debug!("error_id=TK-SYS-002 stage=background-media-request reason=request-failed");
                 }
             }
         })
@@ -703,7 +703,7 @@ mod custom_background_media_tests {
 
     #[test]
     fn reports_when_the_stored_background_or_its_folder_is_missing() {
-        let root = std::env::temp_dir().join(format!(
+        let root = crate::test_temp_dir().join(format!(
             "toolknit-missing-background-test-{}",
             std::process::id()
         ));
@@ -764,7 +764,7 @@ mod custom_background_media_tests {
     #[test]
     fn serves_custom_background_with_http_range_support() {
         let root =
-            std::env::temp_dir().join(format!("toolknit-background-test-{}", std::process::id()));
+            crate::test_temp_dir().join(format!("toolknit-background-test-{}", std::process::id()));
         std::fs::create_dir_all(&root).unwrap();
         let background = root.join("background-test.mp4");
         std::fs::write(&background, b"0123456789").unwrap();

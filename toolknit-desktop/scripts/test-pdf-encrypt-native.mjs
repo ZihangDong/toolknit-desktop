@@ -1,14 +1,14 @@
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
 import { mkdtemp, readFile, rm, stat, writeFile } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
+import { testTempDir } from './lib/test-workspace.mjs';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { PDFDocument, StandardFonts } from 'pdf-lib';
 
 const projectRoot = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const qpdfPath = join(projectRoot, 'src-tauri', 'resources', 'qpdf', 'qpdf.exe');
-const auditDir = await mkdtemp(join(tmpdir(), 'toolknit-pdf-encrypt-'));
+const auditDir = await mkdtemp(join(testTempDir(), 'toolknit-pdf-encrypt-'));
 
 function runQpdf(args, { stdin = null, captureStdout = true } = {}) {
   return new Promise((resolveRun, rejectRun) => {

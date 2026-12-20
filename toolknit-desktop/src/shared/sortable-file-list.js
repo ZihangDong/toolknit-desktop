@@ -61,12 +61,27 @@ export function bindPointerSortableFileList({
   items,
   render,
   rowSelector = ':scope > .audio-convert-file-item',
+  dragFromSelector,
+  dropOnRow = false,
+  continuousAutoScroll = false,
   isLocked = () => false,
   guardNativeDrop = () => {}
 } = {}) {
   if (!scope?.event || !container || !Array.isArray(items) || typeof render !== 'function') return;
   const rows = Array.from(container.querySelectorAll(rowSelector));
-  const sortable = rows.length > 1 && !isLocked();
+  const sortable = rows.length > 1;
+  let cancelActiveDrag = null;
+  scope.use?.(() => cancelActiveDrag?.());
+
+  const isInsideList = (bounds, x, y) => x >= bounds.left && x <= bounds.right && y >= bounds.top && y <= bounds.bottom;
+  const edgeDirection = (bounds, y) => {
+    const edgeSize = Math.min(44, bounds.height / 4);
+    if (y < bounds.top + edgeSize) return -1;
+    if (y > bounds.bottom - edgeSize) return 1;
+    return 0;
+  };
+  const canScroll = direction => direction < 0 ? container.scrollTop > 0
+    : direction > 0 && container.scrollTop < container.scrollHeight - container.clientHeight;
 
   const clearDropTargets = () => {
     for (const row of rows) {
@@ -84,12 +99,24 @@ export function bindPointerSortableFileList({
     let startX = 0;
     let startY = 0;
     let dragging = false;
+    let captureTarget = null;
+    let suppressClick = false;
     let destinationIndex = sourceIndex;
+    let pointerX = 0, pointerY = 0;
+    let scrollFrame = null;
+    let lastScrollTime = 0;
 
-    const resolveDestination = clientY => {
+    const resolveDestination = (clientX, clientY, listBounds) => {
+      clearDropTargets();
+      destinationIndex = sourceIndex;
+      if (dropOnRow && !isInsideList(listBounds, clientX, clientY)) return;
       let insertionSlot = rows.length;
       for (let index = 0; index < rows.length; index += 1) {
         const bounds = rows[index].getBoundingClientRect();
+        if (dropOnRow && clientY >= bounds.top && clientY <= bounds.bottom) {
+          insertionSlot = index + (index > sourceIndex ? 1 : 0);
+          break;
+        }
         if (clientY < bounds.top + bounds.height / 2) {
           insertionSlot = index;
           break;
@@ -99,7 +126,6 @@ export function bindPointerSortableFileList({
         0,
         Math.min(rows.length - 1, insertionSlot - (sourceIndex < insertionSlot ? 1 : 0))
       );
-      clearDropTargets();
       if (destinationIndex === sourceIndex) return;
       const marker = insertionSlot >= rows.length ? rows.at(-1) : rows[insertionSlot];
       marker?.classList.add(
@@ -108,40 +134,85 @@ export function bindPointerSortableFileList({
       );
     };
 
+    const stopAutoScroll = () => {
+      if (scrollFrame === null) return;
+      cancelAnimationFrame(scrollFrame);
+      scrollFrame = null;
+    };
+
     const finish = (event, cancelled = false) => {
-      if (activePointerId === null || event.pointerId !== activePointerId) return;
-      const shouldMove = dragging && !cancelled && !isLocked()
-        && destinationIndex !== sourceIndex;
+      if (activePointerId === null || (event && event.pointerId !== activePointerId)) return;
+      stopAutoScroll();
+      const canMove = dragging && !cancelled && !isLocked();
+      if (canMove && dropOnRow) resolveDestination(event.clientX, event.clientY, container.getBoundingClientRect());
+      const shouldMove = canMove && destinationIndex !== sourceIndex;
+      const pointerId = activePointerId;
+      suppressClick = dragging && captureTarget !== row;
+      if (dragging || captureTarget === row) guardNativeDrop(250);
       activePointerId = null;
       dragging = false;
+      cancelActiveDrag = null;
       try {
-        if (row.hasPointerCapture(event.pointerId)) row.releasePointerCapture(event.pointerId);
+        if (captureTarget.hasPointerCapture(pointerId)) captureTarget.releasePointerCapture(pointerId);
       } catch {}
+      captureTarget = null;
       row.classList.remove('dragging');
       row.setAttribute('aria-grabbed', 'false');
       container.classList.remove('is-reordering');
       clearDropTargets();
-      guardNativeDrop(250);
       if (!shouldMove) return;
       const [moved] = items.splice(sourceIndex, 1);
       items.splice(destinationIndex, 0, moved);
       render();
     };
 
+    const scrollAtEdge = time => {
+      scrollFrame = null;
+      if (isLocked()) {
+        finish(null, true);
+        return;
+      }
+      const bounds = container.getBoundingClientRect();
+      if (!isInsideList(bounds, pointerX, pointerY)) return;
+      const direction = edgeDirection(bounds, pointerY);
+      if (!canScroll(direction)) return;
+      // Move at about 12 pixels per frame at 60 Hz, and cap jumps after a stalled frame.
+      const distance = Math.min(24, Math.max(1, Math.round((time - lastScrollTime) * .72)));
+      lastScrollTime = time;
+      const previousTop = container.scrollTop;
+      container.scrollTop += direction * distance;
+      if (container.scrollTop === previousTop) return;
+      guardNativeDrop(1000);
+      resolveDestination(pointerX, pointerY, bounds);
+      if (canScroll(direction)) scrollFrame = requestAnimationFrame(scrollAtEdge);
+    };
+
     scope.event(row, 'pointerdown', event => {
       const target = event.target instanceof Element ? event.target : null;
-      if (event.button !== 0 || isLocked()
-        || target?.closest('button, input, select, textarea, a')) return;
-      event.preventDefault();
+      const interactive = target?.closest('button, input, select, textarea, a');
+      if (event.button !== 0 || isLocked() || cancelActiveDrag
+        || (interactive && (!dragFromSelector || !interactive.matches(dragFromSelector)))) return;
+      // Capture the button itself so a short click keeps native focus and activation.
+      const capture = interactive || row;
+      try { capture.setPointerCapture(event.pointerId); } catch { return; }
+      captureTarget = capture;
       activePointerId = event.pointerId;
+      cancelActiveDrag = () => finish(null, true);
+      suppressClick = false;
       startX = event.clientX;
       startY = event.clientY;
       destinationIndex = sourceIndex;
-      guardNativeDrop(1000);
-      row.setPointerCapture(event.pointerId);
+      if (!interactive) {
+        event.preventDefault();
+        guardNativeDrop(1000);
+      }
     });
     scope.event(row, 'pointermove', event => {
       if (activePointerId === null || event.pointerId !== activePointerId) return;
+      if (isLocked()) {
+        finish(event, true);
+        return;
+      }
       if (!dragging && Math.hypot(event.clientX - startX, event.clientY - startY) < 5) return;
       event.preventDefault();
       if (!dragging) {
@@ -152,13 +223,31 @@ export function bindPointerSortableFileList({
       }
       guardNativeDrop(1000);
       const listBounds = container.getBoundingClientRect();
-      const edgeSize = Math.min(44, listBounds.height / 4);
-      if (event.clientY < listBounds.top + edgeSize) container.scrollTop -= 12;
-      else if (event.clientY > listBounds.bottom - edgeSize) container.scrollTop += 12;
-      resolveDestination(event.clientY);
+      const direction = edgeDirection(listBounds, event.clientY);
+      if (continuousAutoScroll) {
+        pointerX = event.clientX;
+        pointerY = event.clientY;
+        if (!isInsideList(listBounds, pointerX, pointerY) || !canScroll(direction)) {
+          stopAutoScroll();
+        } else if (scrollFrame === null) {
+          lastScrollTime = performance.now();
+          scrollFrame = requestAnimationFrame(scrollAtEdge);
+        }
+      } else if (direction) {
+        container.scrollTop += direction * 12;
+      }
+      resolveDestination(event.clientX, event.clientY, listBounds);
     });
     scope.event(row, 'pointerup', event => finish(event));
     scope.event(row, 'pointercancel', event => finish(event, true));
-    scope.event(row, 'lostpointercapture', event => finish(event, true));
+    scope.event(row, 'lostpointercapture', event => {
+      if (event.target === captureTarget) finish(event, true);
+    });
+    if (dragFromSelector) scope.event(row, 'click', event => {
+      if (!suppressClick || event.detail === 0) return;
+      suppressClick = false;
+      event.preventDefault();
+      event.stopPropagation();
+    }, { capture: true });
   });
 }

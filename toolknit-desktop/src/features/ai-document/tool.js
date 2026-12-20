@@ -1,3 +1,4 @@
+import { reportFeatureFailure } from '../../platform/feature-diagnostics.js';
 import { createLifecycleScope } from '../../app/tool-lifecycle.js';
 import { AiProviderError, AI_PROVIDER_LIMITS } from '../../ai-provider-core.js';
 import {
@@ -258,11 +259,11 @@ export function initAiDocumentTool({
       let parsed;
       try {
         parsed = JSON.parse(json);
-      } catch (error) {
-        console.error('[AI Doc] JSON parse failed:', error?.name || 'SyntaxError');
+      } catch {
         try {
           parsed = JSON.parse(json.replace(/[\u0000-\u001F\uFEFF\uFFFD]/g, ' ').replace(/\n/g, '\\n'));
-        } catch {
+        } catch (error) {
+          reportFeatureFailure('ai-document', 'ai-response-parse', error);
           addChatMessage('ai', t('home.aiDoc.parseError'));
           return;
         }
@@ -276,7 +277,7 @@ export function initAiDocumentTool({
       }
       if (parsed.ready !== true
         && !(parsed.ready === undefined && Array.isArray(parsed.columns) && Array.isArray(parsed.rows))) {
-        console.warn('[AI Doc] response schema is missing ready/pages.');
+        reportFeatureFailure('ai-document', 'ai-response-schema', 'ai-document:invalid-response-schema');
         addChatMessage('ai', t('home.aiDoc.parseError'));
         return;
       }
@@ -289,9 +290,8 @@ export function initAiDocumentTool({
       preview.render(prepared);
     } catch (error) {
       if (!isCurrent(owner, request.id)) return;
-      console.error('[AI Doc] Error:', error);
-      if (error instanceof AiProviderError && error.diagnostics) {
-        console.error('[AI Doc] API diagnostics:', JSON.stringify(error.diagnostics, null, 2));
+      if (!request.signal.aborted || request.timedOut() || error.code === 'timeout') {
+        reportFeatureFailure('ai-document', 'ai-request', request.timedOut() || error.code === 'timeout' ? 'ai-document:request-timeout' : error);
       }
       if (request.signal.aborted || error.code === 'timeout') {
         if (request.timedOut() || error.code === 'timeout') addChatMessage('ai', t('home.aiDoc.requestTimeout'));

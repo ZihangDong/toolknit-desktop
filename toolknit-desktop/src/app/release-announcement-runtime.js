@@ -1,3 +1,4 @@
+import { getLocalStorage } from '../platform/safe-storage.js';
 import { createLifecycleScope } from './tool-lifecycle.js';
 import { createModalSession } from './modal-runtime.js';
 import { onLangChange, t } from '../i18n.js';
@@ -11,7 +12,7 @@ export function createReleaseAnnouncementRuntime({
   background,
   appVersion,
   enabled = true,
-  storage = globalThis.localStorage,
+  storage = getLocalStorage(),
   documentRef = globalThis.document,
   windowRef = globalThis.window,
   now = () => globalThis.performance.now()

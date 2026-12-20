@@ -1,6 +1,6 @@
 # ToolKnit AI Agent Quick Guide
 
-This branch develops V3.4 (3.4.0, unreleased) using the released V3.3 capability baseline. npm installation below installs stable 3.3.0; a CLI/MCP built from this source reports development version 3.4.0.
+This branch develops V3.5 (3.5.0, unreleased) using the released V3.3 capability baseline. npm installation below installs stable 3.3.0; a CLI/MCP built from this source reports development version 3.5.0.
 
 This guide helps users connect ToolKnit to Trae, Cursor, or another MCP-capable IDE so an AI Agent can safely process local PDFs, convert them into images or stitched long images, extract embedded PPTX image assets and text, convert audio and video, and generate polished multi-page AI documents and editable AI tables.
 
@@ -27,7 +27,7 @@ C:\Users\<your-user-name>\AppData\Roaming\npm\node_modules\@toolknit\cli\toolkni
 
 Local PDF, image, audio/video, text, and non-AI PPT tools do not need an AI key. AI documents, AI tables, PPT text AI organization, AI PPT outline generation, AI PPT draft/PPTX generation, and transcription with `refine` require a real `DEEPSEEK_API_KEY` (or `TOOLKNIT_AI_API_KEY`) in the IDE's MCP environment/secret settings; restart the IDE after setting it. Never place the key in an Agent message, document brief, output path, or filename. CLI/MCP does not read the credential stored by ToolKnit Desktop.
 
-Unreleased V3.4 source exposes 78 ToolKnit tools (published npm 3.3.0 has 78) and requires Node.js >=22.13.0. Install it independently of the desktop app. See the [complete capability catalog](CLI_CAPABILITIES.md) or run `toolknit tools list --json`; the following list describes the existing tools.
+Unreleased V3.5 source exposes 78 ToolKnit tools (published npm 3.3.0 has 78) and requires Node.js >=22.13.0. Install it independently of the desktop app. See the [complete capability catalog](CLI_CAPABILITIES.md) or run `toolknit tools list --json`; the following list describes the existing tools.
 
 - `toolknit_pdf_inspect` inspects page counts, sizes, and page-by-page details.
 - `toolknit_pdf_merge` merges multiple local PDFs in order into one file.
@@ -532,6 +532,8 @@ Ask the Agent to inspect the file path first. The most common causes are a missi
 
 ## Word to PDF (added in V3.3)
 
+The published npm package (3.3.0) supports single-file and batch DOC/DOCX conversion. The 3.5.0 source also supports the ZIP batches, internal field refresh, watermarking, and output encryption introduced in V3.4.
+
 V3.4 optionally accepts `encryption` with a required `password` and optional `permissions`. The opening password needs at least 8 Unicode characters and at most 127 UTF-8 bytes, without NUL/CR/LF. Local AES-256 supports up to 200 pages / 150 MiB per document and composes with ZIP, watermarks and internal refresh. Permissions include `printing:false|"lowResolution"|"highResolution"`, `copying`, `modifying`, `annotating`, `fillingForms` and `documentAssembly`; all default to allowed and accessibility stays enabled. Only verified encrypted files are published; successful files return `encrypted:true`. Failed/cancelled items expose no plain intermediates, and completed results survive. CLI requests containing passwords must arrive through a controlled `--arguments-stdin` pipe; nested command-line `--encryption` and JSON argument files are rejected. MCP uses in-memory arguments. Never log credentials. Task Center omits credential-bearing automatic retry: return to the Word tool and re-enter the password. Encrypted results cannot go directly to the editor; explicitly save a copy with PDF Decrypt first.
 
 V3.4 optionally accepts a `watermark` object, also available through an off-by-default desktop checkbox. Text: `{"type":"text","text":"Internal DRAFT","pages":"1,3-5","opacity":0.2,"angle":45,"width":60}`. For images use `type:"image"` and a local `image_path` (PNG / JPEG, up to 4 MiB and four million pixels). Text is capped at 80 Unicode characters with embedded Noto Sans SC; unsupported glyphs fail explicitly. Blank pages means all; each converted document is checked against its actual page count, with out-of-range items failing without publishing a PDF. Successful files return `watermark_pages`. The A4 layer is uniformly fitted and centered on each output page while body text stays searchable. The preview shows placement without body content. Cancellation keeps previously published stamped PDFs; plain intermediates stay private. Pass nested objects through `run ... --arguments-file request.json --json` or MCP, optionally alongside `refresh_fields` and ZIP input. Check the finished PDF. Tiling, free positioning and colored text are outside this first version.
@@ -542,4 +544,4 @@ V3.4 development adds ZIP batches: include ZIP paths in `input_paths` with `outp
 
 `toolknit_word_to_pdf` uses local LibreOffice Writer with UNO/Python. Pass `input_path` and `output_path` for one document, or `input_paths` and `output_dir` for a batch. Supports up to 20 DOC/DOCX files, 50 MiB each. Batch responses report each file; completed outputs survive failures and cancellation. Originals stay unchanged and existing outputs are not overwritten by default. Encrypted documents and DOCX active content are unsupported. Check fonts, headers, tables and pagination; complex layouts may differ from Word.
 
-Command: `toolknit word to-pdf --input source.docx --output result.pdf --json`. Published npm 3.2.0 does not include this command.
+For single-file conversion, run `toolknit word to-pdf --input source.docx --output result.pdf --json`.

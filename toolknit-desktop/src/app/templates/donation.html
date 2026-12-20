@@ -1,17 +1,17 @@
-<div class="donation-overlay" id="donationOverlay" role="main" aria-labelledby="donationTitle" aria-hidden="true">
+<div class="donation-overlay" id="donationOverlay" role="main" aria-labelledby="donationTitle" aria-hidden="true" inert>
   <section class="donation-dialog" tabindex="-1">
     <header class="home-v2-topbar donation-page-topbar">
-      <button class="home-v2-brand" type="button" data-donation-close aria-label="ToolKnit 首页">
+      <button class="home-v2-brand" type="button" data-donation-close data-i18n-aria-label="common.backToHome">
         <img src="/logo.png" alt="" />
         <span class="home-v2-brand-name">ToolKnit</span>
-        <span class="home-v2-brand-version">3.4</span>
+        <span class="home-v2-brand-version"></span>
       </button>
       <div class="home-v2-top-actions">
-        <button class="home-v2-nav-link" type="button" data-home-link="website"><i data-lucide="globe-2"></i><span>网页版本</span></button>
+        <button class="home-v2-nav-link" type="button" data-home-link="website"><i data-lucide="globe-2"></i><span data-i18n="home.webVersion">网页版本</span></button>
         <button class="home-v2-support-top is-current" type="button" aria-current="page"><i data-lucide="heart"></i><span data-i18n="home.supportAuthor">支持作者</span></button>
-        <div class="home-v2-window-cluster" aria-label="窗口与设置">
-          <button class="home-v2-icon-button" id="donationV2Settings" type="button" data-i18n-title="nav.settings" title="设置" aria-label="设置"><i data-lucide="settings"></i></button>
-          <div class="home-v2-window-controls" aria-label="窗口控制">
+        <div class="home-v2-window-cluster" data-i18n-aria-label="common.windowAndSettings">
+          <button class="home-v2-icon-button" id="donationV2Settings" type="button" data-i18n-title="nav.settings" title="设置" data-i18n-aria-label="nav.settings"><i data-lucide="settings"></i></button>
+          <div class="home-v2-window-controls" data-i18n-aria-label="common.windowControls">
             <button class="home-v2-window-button ctrl-btn" type="button" data-i18n-title="common.minimize" title="最小化" data-action="minimize"><i data-lucide="minus"></i></button>
             <button class="home-v2-window-button ctrl-btn" type="button" data-i18n-title="common.maximize" title="最大化" data-action="maximize"><i data-lucide="square"></i></button>
             <button class="home-v2-window-button ctrl-btn close" type="button" data-i18n-title="common.close" title="关闭" data-action="close"><i data-lucide="x"></i></button>
@@ -23,20 +23,22 @@
     <div class="donation-scroll">
       <div class="donation-hero">
         <div class="donation-story-intro">
-          <h2 id="donationTitle" data-i18n="home.supportPage.title">一个人做起来的 ToolKnit，想继续把免费工具认真做下去。</h2>
-          <p class="donation-lead" data-i18n="home.supportPage.lead">2026 年 3 月 18 日，一份让人头疼的 PDF 成了 ToolKnit 的起点。没有团队，也没有融资；白天工作，晚上把一个个真实需求写成工具。从网页端到 Windows 桌面端，再到 CLI 与 MCP，这个项目一直由一名开发者持续维护。</p>
+          <h2 id="donationTitle" data-i18n="home.supportPage.title">ToolKnit 桌面端永久免费</h2>
+          <p class="donation-lead" data-i18n="home.supportPage.lead">官方桌面端的下载、使用和更新都免费。所有功能都无需会员、订阅或付费解锁。支持作者完全自愿，网页端会员与桌面端无关。</p>
+          <p class="donation-license" data-i18n="home.supportPage.license">桌面端自研代码采用 MIT 许可证开源，第三方组件遵循各自许可。</p>
+          <p class="donation-fees" data-i18n="home.supportPage.apiFees">如果你选择使用第三方 API，服务商可能单独计费。ToolKnit 不收取桌面软件使用费。</p>
           <p class="donation-author" data-i18n="home.supportPage.authorName">— 董子航 · Zihang Dong</p>
-          <dl class="donation-stats" aria-label="ToolKnit 项目数据">
-            <div><dt id="donationGithubStars">435+</dt><dd data-i18n="home.supportPage.statStars">GitHub Stars</dd></div>
-            <div><dt>75</dt><dd data-i18n="home.supportPage.statTools">桌面工具</dd></div>
-            <div><dt data-i18n="home.supportPage.statViewsValue">300万+</dt><dd data-i18n="home.supportPage.statViews">累计内容播放</dd></div>
-            <div><dt id="donationJournalCount">81</dt><dd data-i18n="home.supportPage.statLogs">公开更新日志</dd></div>
+          <dl class="donation-stats" data-i18n-aria-label="home.supportPage.stats">
+            <div><dt id="donationGithubStars">--</dt><dd data-i18n="home.supportPage.statStars">GitHub Stars</dd></div>
+            <div><dt id="donationDesktopTools"></dt><dd data-i18n="home.supportPage.statTools">桌面工具</dd></div>
+            <div><dt id="donationViews">--</dt><dd data-i18n="home.supportPage.statViews">累计内容播放</dd></div>
+            <div><dt id="donationJournalCount"></dt><dd data-i18n="home.supportPage.statLogs">开发手记</dd></div>
           </dl>
         </div>
         <div class="donation-support-panel">
-          <p class="donation-support-eyebrow" data-i18n="home.supportPage.coffeeEyebrow">一杯咖啡，一份继续做下去的动力。</p>
+          <p class="donation-support-eyebrow" data-i18n="home.supportPage.coffeeEyebrow">自愿支持</p>
           <h3 class="donation-support-title" data-i18n="home.supportPage.coffeeTitle">请作者喝杯咖啡吧。</h3>
-          <p class="donation-support-copy" data-i18n="home.supportPage.scanLead">ToolKnit 由我一个人开发维护，个人预算有限。你的一杯咖啡，可以支持服务器和后续更新。请量力而行，你的使用与反馈，同样是很珍贵的支持。</p>
+          <p class="donation-support-copy" data-i18n="home.supportPage.scanLead">你的支持会用于服务器、兼容性测试和后续维护。扫码赞助不会自动生成网页会员订单。</p>
           <div class="donation-qr-grid">
             <figure class="donation-qr-card">
               <figcaption><span aria-hidden="true">01</span><strong data-i18n="home.supportPage.alipay">支付宝</strong></figcaption>
@@ -50,26 +52,37 @@
             </figure>
           </div>
           <p class="donation-scan-hint" data-i18n="home.supportPage.scanHint">使用对应支付 App 扫码，或保存收款码后从相册识别。</p>
-          <div class="donation-pledges">
-            <section>
-              <p class="donation-support-eyebrow" data-i18n="home.supportPage.freeEyebrow">关于免费运营的承诺</p>
-              <h4 data-i18n="home.supportPage.freeTitle">至少免费运营至</h4>
-              <strong class="donation-pledge-date" data-i18n="home.supportPage.freeDate">2027 年 12 月 31 日</strong>
-              <p data-i18n="home.supportPage.freeBody">在此日期前，网站继续免费提供使用。谢谢你让这个独立项目，多一份坚持的底气。</p>
-            </section>
-            <section>
-              <p class="donation-support-eyebrow" data-i18n="home.supportPage.rewardEyebrow">给早期支持者的一份回馈</p>
-              <div class="donation-reward"><strong>¥30</strong><span data-i18n="home.supportPage.rewardTotal">累计赞助</span></div>
-              <p data-i18n="home.supportPage.rewardBody">如果 ToolKnit 未来推出会员制，累计赞助满 30 元的朋友，将获得 ToolKnit 永久会员权益。目前没有会员制度，我会先人工登记，待会员制上线后兑现。</p>
-            </section>
-          </div>
-          <section class="donation-receipt">
-            <h4 data-i18n="home.supportPage.receiptTitle">记得留下邮箱，方便以后兑现这份承诺。</h4>
-            <p><span data-i18n="home.supportPage.receiptBefore">请在付款备注中留下邮箱；如果无法备注，请将付款凭证和联系邮箱发送至 </span><span class="donation-contact-email">info@toolknit.com</span><span data-i18n="home.supportPage.receiptAfter">，我会人工核对登记。请保留好凭证，不要在备注或文件中放邮箱之外的敏感付款信息。</span></p>
-          </section>
-          <div class="donation-support-bottom"><span data-i18n="home.supportPage.coffeeThanks">谢谢你，陪这些小工具继续走下去。</span><button class="donation-action donation-action-primary" type="button" data-donation-close><span data-i18n="home.supportPage.continueTools">继续使用工具</span><i data-lucide="arrow-right" aria-hidden="true"></i></button></div>
         </div>
       </div>
+      <section class="donation-web" aria-labelledby="donationWebTitle">
+        <h3 id="donationWebTitle" data-i18n="home.supportPage.freeTitle">网页端免费政策与早鸟预定</h3>
+        <div class="donation-web-columns">
+          <div>
+            <p data-i18n="home.supportPage.freeEyebrow">仅限 ToolKnit 网页端 · 全站至少免费开放至</p>
+            <strong class="donation-pledge-date" data-i18n="home.supportPage.freeDate">2027 年 12 月 31 日</strong>
+            <p data-i18n="home.supportPage.freeBody">此后，基础网页工具仍默认开放、不设限。高级功能、云端服务和站内 AI 额度以正式上线方案为准。网页端会保留免费自配 Key 模式。</p>
+            <p data-i18n="home.supportPage.preorder">以下均为网页会员自愿预付方案，与桌面软件定价无关。会员方案正式上线后兑现，付款时不会立即开通。具体权益、额度和服务范围以网页端正式方案为准。</p>
+            <dl class="donation-plans">
+              <div><dt>¥30</dt><dd data-i18n="home.supportPage.halfYear">半年送半年，共 1 年</dd></div>
+              <div><dt>¥60</dt><dd data-i18n="home.supportPage.oneYear">一年送一年，共 2 年</dd></div>
+              <div><dt>¥100</dt><dd data-i18n="home.supportPage.buyout">买断，在 ToolKnit 网站及相关服务运营期间有效</dd></div>
+            </dl>
+          </div>
+          <div class="donation-receipt">
+            <h4 data-i18n="home.supportPage.receiptTitle">网页端付款前须知</h4>
+            <p class="donation-refund" data-i18n="home.supportPage.refund">除适用法律强制要求外，预付款完成后不予退款。</p>
+            <p><span data-i18n="home.supportPage.receiptBefore">预定时请在付款备注留下联系邮箱。无法备注时，请将付款凭证和联系邮箱发至 </span><span class="donation-contact-email">info@toolknit.com</span><span data-i18n="home.supportPage.receiptAfter"> 人工核对。请保留凭证，不要在公开区域发布付款信息。</span></p>
+            <p data-i18n="home.supportPage.legacy">曾按旧版页面承诺支持的用户，请保留原付款凭证，通过上述邮箱按当时的说明核对登记。</p>
+            <div class="donation-legal">
+              <button type="button" data-donation-link="terms" data-i18n="home.supportPage.terms">服务条款</button>
+              <button type="button" data-donation-link="privacy" data-i18n="home.supportPage.privacy">隐私政策</button>
+            </div>
+            <button class="donation-action" type="button" data-donation-link="plans"><span data-i18n="home.supportPage.plans">查看网页端早鸟方案</span><i data-lucide="arrow-up-right" aria-hidden="true"></i></button>
+            <p class="donation-plan-hint" data-i18n="home.supportPage.planHint">请在官网选择「提前预定会员」。</p>
+          </div>
+        </div>
+        <div class="donation-support-bottom"><span data-i18n="home.supportPage.coffeeThanks">谢谢你，陪这些小工具继续走下去。</span><button class="donation-action donation-action-primary" type="button" data-donation-close><span data-i18n="home.supportPage.continueTools">继续使用工具</span><i data-lucide="arrow-right" aria-hidden="true"></i></button></div>
+      </section>
       <div class="donation-detail-grid">
         <section class="donation-story-section" aria-labelledby="donationStoryTitle">
           <span class="donation-section-index">01 / STORY</span>
@@ -92,12 +105,12 @@
         </section>
       </div>
       <section class="donation-journal-section" aria-labelledby="donationJournalTitle">
-        <div class="donation-journal-heading"><div><span class="donation-section-index">03 / DEVELOPMENT JOURNAL</span><h3 id="donationJournalTitle" data-i18n="home.supportPage.journalTitle">81 天的开发手记</h3></div><p data-i18n="home.supportPage.journalLead">每一次发布都记录在案：功能、取舍、修复，以及一个人把工具做下去的真实过程。</p></div>
+        <div class="donation-journal-heading"><div><span class="donation-section-index">03 / DEVELOPMENT JOURNAL</span><h3 id="donationJournalTitle" data-i18n="home.supportPage.journalTitle">开发手记</h3></div><p data-i18n="home.supportPage.journalLead">每一次发布都记录在案：功能、取舍、修复，以及一个人把工具做下去的真实过程。</p></div>
         <article class="donation-journal-reader" id="donationJournalReader" role="button" tabindex="0" aria-pressed="false" aria-live="polite" aria-label="开发者手记，点击暂停或继续"><div class="donation-journal-reader-meta"><span class="donation-journal-reader-date" id="donationJournalDate"></span><span class="donation-journal-reader-count" id="donationJournalReaderCount"></span></div><h4 id="donationJournalReaderTitle"></h4><div class="donation-journal-reader-body" id="donationJournalReaderBody"></div><div class="donation-journal-reader-hint" id="donationJournalReaderHint">点击文字暂停 · 再次点击继续播放</div><div class="donation-journal-progress" aria-hidden="true"><span id="donationJournalProgressBar"></span></div></article>
-        <p class="donation-journal-status" id="donationJournalStatus">44 篇开发者手记 · 随机循环播放</p>
+        <p class="donation-journal-status" id="donationJournalStatus"></p>
       </section>
       <section class="donation-use-section" aria-labelledby="donationUseTitle"><div><span class="donation-section-index">04 / KEEP IT GOING</span><h3 id="donationUseTitle" data-i18n="home.supportPage.useTitle">支持会花在哪里</h3><p data-i18n="home.supportPage.useBody">AI 开发与测试、兼容性设备、依赖镜像、文档、安装包和持续开源维护都在产生实际成本。金额无论大小，都会回到下一次更稳的发布。</p></div><ul class="donation-purpose"><li><i data-lucide="sparkles" aria-hidden="true"></i><span data-i18n="home.supportPage.useAi">AI 开发与测试成本</span></li><li><i data-lucide="monitor-check" aria-hidden="true"></i><span data-i18n="home.supportPage.useCompatibility">兼容性测试</span></li><li><i data-lucide="package-check" aria-hidden="true"></i><span data-i18n="home.supportPage.useRelease">安装与发布维护</span></li><li><i data-lucide="file-check-2" aria-hidden="true"></i><span data-i18n="home.supportPage.useDocs">文档与教程</span></li><li><i data-lucide="code-2" aria-hidden="true"></i><span data-i18n="home.supportPage.useOpenSource">持续开源开发</span></li><li><i data-lucide="users" aria-hidden="true"></i><span data-i18n="home.supportPage.useCommunity">灰度体验与需求交流</span></li></ul></section>
-      <footer class="donation-footer"><p data-i18n="home.supportPage.otherSupport">不方便捐赠也没关系。给仓库一颗 Star、提交可复现的问题，或把 ToolKnit 分享给真正需要的人，同样是很大的帮助。</p><button class="donation-back-top" type="button" data-donation-top><i data-lucide="arrow-up" aria-hidden="true"></i><span data-i18n="home.supportPage.backTop">回到二维码</span></button></footer>
+      <footer class="donation-footer"><p data-i18n="home.supportPage.otherSupport">不方便捐赠也没关系。给仓库一颗 Star、提交可复现的问题，或把 ToolKnit 分享给真正需要的人，同样是很大的帮助。</p><button class="donation-back-top" type="button" data-donation-top><i data-lucide="arrow-up" aria-hidden="true"></i><span data-i18n="home.supportPage.backTop">回到顶部</span></button></footer>
     </div>
   </section>
 </div>

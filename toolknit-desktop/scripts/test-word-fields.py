@@ -171,7 +171,25 @@ class InternalUpdateTests(unittest.TestCase):
                 fields.refresh_internal_fields(Document([item]))
 
 
+class UnoIOException(Exception):
+    """Stand-in for the exception exported by the Office Python runtime."""
+
+
+@patch.dict(sys.modules, {"com.sun.star.io": SimpleNamespace(IOException=UnoIOException)})
 class DriverTests(unittest.TestCase):
+    def test_export_write_errors_are_classified_and_document_closed(self):
+        uno = SimpleNamespace(systemPathToFileUrl=lambda value: value, createUnoStruct=lambda _: SimpleNamespace(), Any=lambda *args: args)
+        for exception in (OSError, UnoIOException):
+            with self.subTest(exception=exception):
+                desktop = Mock()
+                doc = desktop.loadComponentFromURL.return_value
+                doc.supportsService.return_value = True
+                doc.storeToURL.side_effect = exception("private path")
+                with patch.object(driver, "substitute_document_fonts", return_value=[]), patch.object(driver, "apply_docx_layout_compatibility"):
+                    with self.assertRaisesRegex(driver.WordError, "^temp-pdf-write$"):
+                        driver.export_imported_document(desktop, "input.docx", "input.docx", "output.pdf", uno, Mock)
+                doc.close.assert_called_once_with(True)
+
     def test_default_load_keeps_external_updates_and_macros_disabled(self):
         doc, desktop = Mock(), Mock()
         desktop.loadComponentFromURL.return_value = doc

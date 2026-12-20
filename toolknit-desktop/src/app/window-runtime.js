@@ -1,3 +1,5 @@
+import { getLocalStorage } from '../platform/safe-storage.js';
+import { reportFeatureFailure } from '../platform/feature-diagnostics.js';
 import { createLifecycleScope } from './tool-lifecycle.js';
 
 const WINDOW_RADIUS_KEY = 'toolknit.window-radius.v3';
@@ -22,7 +24,7 @@ export function createWindowRuntime({
   tauriCorePromise,
   documentRef = globalThis.document,
   windowRef = globalThis.window,
-  storage = globalThis.localStorage,
+  storage = getLocalStorage(),
   getTheme = () => 'dark',
   onThemeChange = () => () => {},
   translate = key => key,
@@ -100,7 +102,7 @@ export function createWindowRuntime({
           appliedSurface = surface;
         }
       })
-      .catch(error => console.warn('Native frameless chrome repair failed:', error));
+      .catch(error => reportFeatureFailure('window', 'frame-repair', error));
     return chromeQueue;
   };
 
@@ -157,7 +159,7 @@ export function createWindowRuntime({
       button.setAttribute('aria-pressed', maximized ? 'true' : 'false');
     });
     if (iconChanged) {
-      try { refreshIcons(); } catch (error) { console.warn('Window control icon refresh failed:', error); }
+      try { refreshIcons(); } catch (error) { reportFeatureFailure('window', 'control-icons', error); }
     }
   };
 
@@ -213,7 +215,7 @@ export function createWindowRuntime({
         if (method !== 'onFocusChanged' || event.payload) scheduleFrameSync();
       })
         .then(unlisten => scope.use(unlisten))
-        .catch(error => console.warn(`Native window ${method} listener failed:`, error));
+        .catch(error => reportFeatureFailure('window', `${method}-listener`, error));
     });
   };
 
@@ -235,9 +237,9 @@ export function createWindowRuntime({
         release = scope.use(() => { clearTimeout(timer); resolve(); });
       });
       try {
-        // Screenshot restoration can show the HWND without updating Tao's
-        // visibility cache. The native command verifies the actual hide.
-        const operation = action === 'close' ? tauriCorePromise.then(({ invoke }) => invoke('hide_main_window'))
+        // Request the same native CloseRequested policy as Alt+F4. Explicit
+        // hide operations remain independent of the close-to-tray setting.
+        const operation = action === 'close' ? appWindow.close()
           : action === 'minimize' ? appWindow.minimize() : appWindow.toggleMaximize();
         await Promise.race([operation, expired]);
         if (!scope.disposed && action === 'maximize') scheduleFrameSync();

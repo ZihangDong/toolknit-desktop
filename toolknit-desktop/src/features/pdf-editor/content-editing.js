@@ -18,7 +18,7 @@ export function createPdfEditorContentEditing({
   documentRef = globalThis.document,
   windowRef = globalThis.window,
   getCanvasWrap = () => null,
-  imageInput = null,
+  pickImage = () => {},
   editTextBtn = null,
   selectComponentBtn = null,
   editModal = null,
@@ -315,10 +315,7 @@ export function createPdfEditorContentEditing({
     }
     syncEditModeClass();
     syncComponentModeClass();
-    if (imageInput) {
-      imageInput.value = '';
-      imageInput.click();
-    }
+    pickImage();
     updateControls();
     renderMainPreview();
   }

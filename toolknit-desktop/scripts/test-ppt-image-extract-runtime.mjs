@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
 import { mkdtemp, readFile, readdir, stat, writeFile } from 'node:fs/promises';
-import os from 'node:os';
+import { testTempDir } from './lib/test-workspace.mjs';
 import path from 'node:path';
 import JSZip from 'jszip';
 import { extractPptImages } from '../cli/lib/ppt-image-extract-runtime.mjs';
@@ -65,7 +65,7 @@ function runCli(args) {
   });
 }
 
-const fixtureDirectory = await mkdtemp(path.join(os.tmpdir(), 'toolknit-ppt-images-'));
+const fixtureDirectory = await mkdtemp(path.join(testTempDir(), 'toolknit-ppt-images-'));
 const inputPath = path.join(fixtureDirectory, 'demo.pptx');
 const outputDirectory = path.join(fixtureDirectory, 'out');
 await createFixturePptx(inputPath);

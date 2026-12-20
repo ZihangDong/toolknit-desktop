@@ -467,7 +467,7 @@ mod ppt_preview_cleanup_tests {
             .duration_since(std::time::UNIX_EPOCH)
             .unwrap()
             .as_nanos();
-        let root = std::env::temp_dir().join(format!(
+        let root = crate::test_temp_dir().join(format!(
             "toolknit-ppt-preview-cleanup-{}-{}-{}",
             label,
             std::process::id(),
@@ -678,6 +678,7 @@ pub(crate) fn libreoffice_candidates() -> Vec<(std::path::PathBuf, &'static str)
         .collect()
 }
 
+#[cfg(test)]
 pub(crate) fn probe_libreoffice(
     path: &std::path::Path,
     source: &'static str,
@@ -686,15 +687,25 @@ pub(crate) fn probe_libreoffice(
 }
 
 pub(crate) fn resolve_libreoffice_runtime() -> LibreOfficeRuntimeInfo {
+    resolve_libreoffice_with_diagnosis(false).0
+}
+
+pub(crate) fn resolve_libreoffice_with_diagnosis(
+    reprobe: bool,
+) -> (LibreOfficeRuntimeInfo, &'static str) {
     let _guard = LIBREOFFICE_DISCOVERY.lock().unwrap_or_else(|e| e.into_inner());
-    if let Some(runtime) = resolve_libreoffice_runtime_quick() {
-        return runtime;
+    if !reprobe {
+        if let Some(runtime) = resolve_libreoffice_runtime_quick() {
+            return (runtime, "ok");
+        }
     }
+    let mut diagnosis = "runtime-missing";
     for (candidate, source) in libreoffice_candidates() {
         if !candidate.is_file() {
             continue;
         }
         if matches!(source, "managed" | "bundled") && super::bundled::validate(&candidate).is_err() {
+            diagnosis = "runtime-integrity";
             continue;
         }
         if source == "managed-legacy"
@@ -703,14 +714,28 @@ pub(crate) fn resolve_libreoffice_runtime() -> LibreOfficeRuntimeInfo {
                 .and_then(|p| p.parent())
                 .is_none_or(|root| !prepare_managed_office(root))
         {
+            diagnosis = "runtime-incomplete";
             continue;
         }
-        if let Some(runtime) = probe_libreoffice(&candidate, source) {
-            cache_libreoffice_runtime(runtime.clone());
-            return runtime;
+        match probe_libreoffice_detailed(&candidate, source, PPT_RENDER_PROBE_TIMEOUT_MS, || false) {
+            Ok(runtime) => {
+                cache_libreoffice_runtime(runtime.clone());
+                return (runtime, "ok");
+            }
+            Err(code) => {
+                log::warn!(target: "toolknit::office", "error_id=TK-OFFICE-001 stage=runtime-candidate reason=probe-failed code={code} source={source}");
+                diagnosis = match code.split(':').nth(1) {
+                    Some("profile") => "runtime-profile",
+                    Some("missing-library") => "runtime-missing-library",
+                    Some("incompatible-system" | "invalid-architecture") => "runtime-incompatible",
+                    Some("timeout" | "stdout") => "runtime-timeout",
+                    Some("version" | "executable") => "runtime-invalid",
+                    _ => "runtime-launch",
+                };
+            }
         }
     }
-    LibreOfficeRuntimeInfo {
+    (LibreOfficeRuntimeInfo {
         available: false,
         command: None,
         source: None,
@@ -718,7 +743,7 @@ pub(crate) fn resolve_libreoffice_runtime() -> LibreOfficeRuntimeInfo {
         message: Some(
             "LibreOffice runtime was not found. Install LibreOffice or set TOOLKNIT_LIBREOFFICE_PATH to soffice.com/soffice.exe.".to_string(),
         ),
-    }
+    }, diagnosis)
 }
 
 pub(crate) fn file_url_for_libreoffice(path: &std::path::Path) -> String {
@@ -910,10 +935,14 @@ async fn run_libreoffice_ppt_to_pdf(
         command_builder.creation_flags(0x08000000);
     }
     let child = command_builder
+        .kill_on_drop(true)
         .spawn()
-        .map_err(|_| "ppt-render:runtime-missing".to_string())?;
+        .map_err(|error| {
+            log::warn!(target: "toolknit::office", "error_id=TK-OFFICE-003 stage=ppt-render-spawn reason=io io_kind={:?} os_code={:?}", error.kind(), error.raw_os_error());
+            "ppt-render:runtime-missing".to_string()
+        })?;
     let child_id = child.id().unwrap_or(0);
-    CURRENT_CHILD_ID.store(child_id, Ordering::SeqCst);
+    let process = track_conversion_child(child.id());
     let output = match tokio::time::timeout(
         std::time::Duration::from_secs(PPT_RENDER_TIMEOUT_SECS),
         child.wait_with_output(),
@@ -921,22 +950,26 @@ async fn run_libreoffice_ppt_to_pdf(
     .await
     {
         Ok(Ok(output)) => Ok(output),
-        Ok(Err(_)) => Err("ppt-render:render-failed".to_string()),
+        Ok(Err(error)) => {
+            log::warn!(target: "toolknit::office", "error_id=TK-OFFICE-003 stage=ppt-render-wait reason=io io_kind={:?} os_code={:?}", error.kind(), error.raw_os_error());
+            Err("ppt-render:render-failed".to_string())
+        }
         Err(_) => {
             terminate_conversion_process(child_id);
-            CURRENT_CHILD_ID.store(0, Ordering::SeqCst);
             if CANCEL_FLAG.load(Ordering::SeqCst) {
                 return Err("ppt-render:cancelled".to_string());
             }
+            log::warn!(target: "toolknit::office", "error_id=TK-OFFICE-003 stage=ppt-render reason=timeout timeout_ms={}", PPT_RENDER_TIMEOUT_SECS * 1000);
             return Err("ppt-render:timeout".to_string());
         }
     };
-    CURRENT_CHILD_ID.store(0, Ordering::SeqCst);
+    drop(process);
     if CANCEL_FLAG.load(Ordering::SeqCst) {
         return Err("ppt-render:cancelled".to_string());
     }
     let output = output?;
     if !output.status.success() {
+        log::warn!(target: "toolknit::office", "error_id=TK-OFFICE-003 stage=ppt-render reason=process-exit exit_code={:?}", output.status.code());
         let stdout = String::from_utf8_lossy(&output.stdout);
         let stderr = String::from_utf8_lossy(&output.stderr);
         let detail = stderr
@@ -956,9 +989,10 @@ pub(crate) async fn convert_ppt_to_pdf(
     output_dir: String,
     output_name: Option<String>,
     temporary: Option<bool>,
+    task_id: Option<String>,
 ) -> Result<PptToPdfResult, String> {
     let temporary = temporary.unwrap_or(false);
-    let _conversion_guard = begin_conversion().map_err(|_| "ppt-render:busy".to_string())?;
+    let _conversion_guard = begin_task_conversion(task_id.as_deref()).map_err(|_| "ppt-render:busy".to_string())?;
     let input = inspect_ppt_render_input(&input_path)?;
     let runtime = resolve_libreoffice_runtime();
     if !runtime.available {

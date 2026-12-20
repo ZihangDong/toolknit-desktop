@@ -575,6 +575,22 @@ pub(crate) async fn append_pdf_to_word_chunk(
         .await
         .map_err(|_| failure("output-path"))?
 }
+#[derive(serde::Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+struct BinaryDocxChunk { session_id: String, offset: u64 }
+
+#[tauri::command]
+pub(crate) async fn append_pdf_to_word_chunk_binary(
+    window: tauri::WebviewWindow,
+    request: tauri::ipc::Request<'_>,
+) -> Result<(), String> {
+    main_window(&window)?;
+    let (metadata, bytes) = binary_session_chunk::<BinaryDocxChunk>(&request, MAX_DOCX_CHUNK)
+        .map_err(|_| failure("output-invalid"))?;
+    tokio::task::spawn_blocking(move || append_write(&metadata.session_id, metadata.offset, &bytes))
+        .await.map_err(|_| failure("output-path"))?
+}
+
 #[tauri::command]
 pub(crate) async fn finalize_pdf_to_word_write(
     window: tauri::WebviewWindow,
@@ -655,7 +671,7 @@ mod docx_write_tests {
         let mut nonce = [0_u8; 12];
         getrandom::getrandom(&mut nonce).unwrap();
         let folder =
-            std::env::temp_dir().join(format!("toolknit-docx-names-{}", hex::encode(nonce)));
+            crate::test_temp_dir().join(format!("toolknit-docx-names-{}", hex::encode(nonce)));
         std::fs::create_dir(&folder).unwrap();
         let file = folder.join("names.docx");
         for (name, valid) in [
@@ -705,7 +721,7 @@ mod docx_write_tests {
         let mut nonce = [0_u8; 12];
         getrandom::getrandom(&mut nonce).unwrap();
         let directory =
-            std::env::temp_dir().join(format!("toolknit-docx-jpeg-{}", hex::encode(nonce)));
+            crate::test_temp_dir().join(format!("toolknit-docx-jpeg-{}", hex::encode(nonce)));
         std::fs::create_dir(&directory).unwrap();
         for (index, (name, content, valid)) in [
             ("word/media/photo.jpg", jpeg.as_slice(), true),
@@ -741,7 +757,7 @@ mod docx_write_tests {
         let mut nonce = [0_u8; 12];
         getrandom::getrandom(&mut nonce).unwrap();
         let folder =
-            std::env::temp_dir().join(format!("toolknit-docx-test-{}", hex::encode(nonce)));
+            crate::test_temp_dir().join(format!("toolknit-docx-test-{}", hex::encode(nonce)));
         std::fs::create_dir_all(&folder).unwrap();
         let bytes = package(false);
         std::fs::write(folder.join("result.docx"), b"keep").unwrap();

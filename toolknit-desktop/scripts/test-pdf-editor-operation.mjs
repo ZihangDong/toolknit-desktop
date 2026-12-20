@@ -101,7 +101,7 @@ const nativeRuntime = createPdfEditorOperationRuntime({
 const nativeFile = { path: 'C:/input.pdf', size: 0 };
 assert.equal(await nativeRuntime.fileSizeFor(nativeFile), 99);
 assert.deepEqual([...await nativeRuntime.readBytes(nativeFile)], [...nativeBytes]);
-assert.deepEqual(invoked.slice(-2).map(item => item.command), ['get_file_size', 'read_file_bytes']);
+assert.deepEqual(invoked.slice(-2).map(item => item.command), ['get_file_size', 'read_file_binary_limited']);
 
 runtime.clearActiveOperation();
 console.log('PDF editor operation runtime checks passed');

@@ -24,7 +24,10 @@ const config = JSON.parse(await read('src-tauri/tauri.conf.json'));
 assert.equal(config.version, pkg.version);
 assert.equal(config.build.frontendDist, '../dist');
 assert.ok(config.app.windows.every(window => window.devtools === false));
-assert.deepEqual(config.app.security.capabilities, ['default', 'screenshot-windows', 'desktop-feedback', 'file-search-windows']);
+assert.deepEqual(config.app.security.capabilities, ['default', 'screenshot-windows', 'desktop-feedback', 'file-search-windows', 'recording-toolbar']);
+const recordingToolbar = JSON.parse(await read('src-tauri/capabilities/recording-toolbar.json'));
+assert.deepEqual(recordingToolbar.windows, ['screen-recording-toolbar']);
+assert.deepEqual(recordingToolbar.permissions, ['core:window:allow-start-dragging']);
 const fileSearchCapability = JSON.parse(await read('src-tauri/capabilities/file-search.json'));
 assert.deepEqual(fileSearchCapability.windows, ['file-search-bar','file-search-results','file-search-menu']);
 assert.deepEqual(fileSearchCapability.permissions, ['core:event:allow-listen','core:event:allow-unlisten']);
@@ -106,7 +109,7 @@ const sourceFiles = listSourceFiles(path.dirname(root))
   .filter(file => /^toolknit-desktop\/(?:src|scripts|cli)\/.*\.(?:m?js|cjs|css|html)$/.test(file));
 const sources = (await Promise.all(sourceFiles.map(file => readFile(path.resolve(root, '..', file), 'utf8')))).join('\n');
 const dependencyReferences = Object.keys(pkg.dependencies).map(name => ({ name, referenced: sources.includes(name) }));
-const report = { version: pkg.version, checkedAt: new Date().toISOString(), devtools: false,
+const report = { version: pkg.version, checkedAt: new Date().toISOString(), devtoolsEnabledAtStartup: false,
   privateSkillFiles: 0, privateMaintenanceArtifacts: 0,
   publicFileCount: publicFiles.length, publicBytes, distFileCount: distFiles.length,
   duplicatePublicFiles: [...hashes.values()].filter(group => group.length > 1), fonts,

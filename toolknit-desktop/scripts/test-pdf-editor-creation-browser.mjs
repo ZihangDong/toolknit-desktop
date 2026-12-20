@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { createRequire } from 'node:module';
-import { mkdir, readFile, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, readFile, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { preview } from 'vite';
 import { PDFDocument, StandardFonts, degrees, rgb } from 'pdf-lib';
@@ -10,8 +10,8 @@ import { createCanvas } from '@napi-rs/canvas';
 
 const require = createRequire(import.meta.url), { chromium } = require('playwright');
 const sharp = require('sharp');
-const output = path.resolve('tmp/v32-pdf-creation/editor');
-await mkdir(output, { recursive: true });
+await mkdir('tmp/test-runs', { recursive: true });
+const output = await mkdtemp(path.resolve('tmp/test-runs/pdf-editor-creation-'));
 const server = await preview({ configFile: false, logLevel: 'error', build: { outDir: process.env.TOOLKNIT_TEST_DIST || 'dist' }, preview: { host: '127.0.0.1', port: 0 } });
 const url = server.resolvedUrls.local[0];
 const browser = await chromium.launch({ headless: true, executablePath: process.env.TOOLKNIT_TEST_BROWSER });
@@ -39,6 +39,7 @@ async function checkReplacementBaselines(page, ready, theme) {
     const segment = page.locator('.pdf-editor-text-segment').filter({ hasText: row.original });
     await segment.click();
     await page.keyboard.press(index === 0 ? 'F2' : 'Enter');
+    await page.locator('#pdfEditorEditModal.visible').waitFor();
     await page.locator('#pdfEditorEditInput').fill(row.replacement);
     await page.locator('#pdfEditorEditSave').click();
   }
