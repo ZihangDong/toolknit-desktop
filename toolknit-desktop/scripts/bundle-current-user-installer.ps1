@@ -17,7 +17,7 @@ $backup = Join-Path $nsis ('.universal-' + [guid]::NewGuid().ToString('N') + '.e
 Move-Item -LiteralPath $universal -Destination $backup
 Push-Location -LiteralPath $app
 try {
-    & npm.cmd run tauri -- bundle --bundles nsis --config $config
+    & ./node_modules/.bin/tauri.cmd bundle --bundles nsis --config $config
     if ($LASTEXITCODE -ne 0) { throw 'Current-user NSIS bundling failed' }
     if ((Get-FileHash -LiteralPath $binary -Algorithm SHA256).Hash -ne $priorHash) { throw 'Bundling changed the release executable' }
     Move-Item -LiteralPath $universal -Destination $currentUser -Force
