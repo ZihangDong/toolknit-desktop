@@ -2,7 +2,7 @@ import { createZoomTrack } from './zoom-track.js';
 import { loadTauriDialog, tauriCorePromise } from '../../platform/tauri-runtime.js';
 import { videoExtension, videoStem, videoSaveFilters } from '../video-tools/video-output.js';
 
-export function createRecordingReview({ find, call, scope, tr, clock, isTauri, onViewing, openLazyTool, ensureFfmpegAvailable, showDependencyGate, onSaved }) {
+export function createRecordingReview({ find, call, scope, tr, clock, isTauri, onViewing, onEditor, openOutputFolder, openLazyTool, ensureFfmpegAvailable, showDependencyGate, onSaved }) {
   const panel = find('review-panel');
   const savedNotice = find('review-notice');
   const media = find('video');
@@ -20,6 +20,31 @@ export function createRecordingReview({ find, call, scope, tr, clock, isTauri, o
   const targetResult = find('target-result');
   let targetPlan = null;
   let targetNotice = null;
+  const discard = find('discard');
+  let savedEdit = '', savedTitles = '', afterDiscard = null;
+  const editState = () => JSON.stringify([start.value, end.value, cuts, zoom.snapshot()]);
+  const titleState = () => JSON.stringify([...(recording?.titles ?? [])]);
+  const hasDraft = () => recording && ((savedEdit && savedEdit !== editState()) || savedTitles !== titleState());
+  scope.event(panel.ownerDocument.defaultView, 'toolknit:uninstall-local-work', event => {
+    if (hasDraft()) event.detail.push({ label: tr('studioEdit') });
+  });
+  function leave(action) {
+    if (discard.open) return;
+    if (!hasDraft()) return action();
+    media.pause();
+    afterDiscard = action;
+    discard.returnValue = 'stay';
+    discard.showModal();
+  }
+  scope.event(discard, 'close', () => {
+    const proceed = afterDiscard;
+    afterDiscard = null;
+    if (discard.returnValue === 'leave') proceed?.();
+  });
+  const requestClose = () => leave(() => close(true));
+  scope.event(find('location'), 'click', () => {
+    if (recording?.path) openOutputFolder?.(recording.path);
+  });
 
   function isCurrent(current) {
     return current === recording && !scope.disposed;
@@ -115,6 +140,8 @@ export function createRecordingReview({ find, call, scope, tr, clock, isTauri, o
   function render() {
     if (scope.disposed) return;
     find('review-latest').disabled = busy;
+    find('location').disabled = !recording;
+    find('volume').setAttribute('aria-label', tr('volumeLevel'));
     renderTarget();
     zoom.render(busy);
     const ready = recording && Number.isFinite(media.duration) && media.duration > 0;
@@ -185,8 +212,8 @@ export function createRecordingReview({ find, call, scope, tr, clock, isTauri, o
 
   function close(restore = false) {
     revision++;
-    if (restore && returnFocus?.isConnected) returnFocus.focus();
-    returnFocus = null;
+    afterDiscard = null;
+    if (discard.open) discard.close('stay');
     zoom.reset();
     media.pause();
     media.removeAttribute('src');
@@ -196,12 +223,18 @@ export function createRecordingReview({ find, call, scope, tr, clock, isTauri, o
     cuts = [];
     savedNotice.hidden = true;
     panel.hidden = true;
+    onEditor?.(false);
+    if (restore && returnFocus?.isConnected) returnFocus.focus({ preventScroll: true });
+    returnFocus = null;
   }
 
   async function open(id, trigger) {
     if (scope.disposed) return;
     savedNotice.hidden = true;
     const token = ++revision;
+    savedEdit = savedTitles = '';
+    find('filename').textContent = '';
+    find('extras').open = false;
     returnFocus = trigger;
     recording = null;
     targetPlan = targetNotice = null;
@@ -214,11 +247,12 @@ export function createRecordingReview({ find, call, scope, tr, clock, isTauri, o
     media.removeAttribute('src');
     media.load();
     panel.hidden = false;
-    find('review-close').focus({ preventScroll: true });
+    onEditor?.(true);
+    find('edit-scroll').scrollTop = 0;
+    find('player').focus({ preventScroll: true });
     announce('loading');
     render();
     renderMarkers();
-    panel.scrollIntoView({ block: 'start', behavior: 'instant' });
     try {
       const details = await call(id == null ? 'previewSaved' : 'previewHistory', id == null ? {} : { id });
       const { convertFileSrc } = await tauriCorePromise;
@@ -228,6 +262,9 @@ export function createRecordingReview({ find, call, scope, tr, clock, isTauri, o
         id: details.id ?? id,
         titles: new Map((details.chapters ?? []).map(chapter => [chapter.positionMs, chapter.title]))
       };
+      savedTitles = titleState();
+      find('filename').textContent = details.path.split(/[\\/]/).pop();
+      find('extras').open = Boolean(details.markers?.length);
       media.src = convertFileSrc(details.path);
       announce('');
       render();
@@ -250,7 +287,10 @@ export function createRecordingReview({ find, call, scope, tr, clock, isTauri, o
     try {
       if (!exportVideo) {
         await call('saveChapterTitles', { id: current.id, chapters });
-        if (isCurrent(current)) announce('chapterTitlesSaved');
+        if (isCurrent(current)) {
+          savedTitles = titleState();
+          announce('chapterTitlesSaved');
+        }
         return;
       }
       const available = !ensureFfmpegAvailable || await ensureFfmpegAvailable();
@@ -284,6 +324,7 @@ export function createRecordingReview({ find, call, scope, tr, clock, isTauri, o
     const current = recording;
     const [from, to] = selection();
     const edits = zoom.edits();
+    const snapshot = editState();
     const removed = cuts.filter(([left, right]) => right > from && left < to)
       .map(([left, right]) => [Math.max(left, from), Math.min(right, to)]);
     busy = true;
@@ -301,7 +342,10 @@ export function createRecordingReview({ find, call, scope, tr, clock, isTauri, o
       if (!path || !isCurrent(current)) return;
       announce('saving');
       await call('trim', { id: current.id, inputPath: current.path, path, startMs: from, endMs: to, cuts: removed, ...(edits.length ? { zoom: edits, zoomFrameRate: zoom.exportRate() } : {}) });
-      if (isCurrent(current)) announce('trimSaved');
+      if (isCurrent(current)) {
+        savedEdit = snapshot;
+        announce('trimSaved');
+      }
       void onSaved();
     } catch (error) {
       if (isCurrent(current)) announce(['fileExists', 'invalidTrim', 'needsFfmpeg'].includes(error) ? error : 'trimFailed');
@@ -317,6 +361,7 @@ export function createRecordingReview({ find, call, scope, tr, clock, isTauri, o
     start.value = '0';
     end.value = end.max;
     zoom.load(recording.cursorTrail);
+    savedEdit = editState();
     render();
   });
   scope.event(media, 'error', () => {
@@ -348,9 +393,9 @@ export function createRecordingReview({ find, call, scope, tr, clock, isTauri, o
   });
   scope.event(find('estimate-target'), 'click', () => targetSize(false));
   scope.event(find('export-target'), 'click', () => targetSize(true));
-  scope.event(find('review-close'), 'click', () => close(true));
+  scope.event(find('review-close'), 'click', requestClose);
   scope.event(find('review-latest'), 'click', () => {
-    if (!savedNotice.hidden && !busy) void open(null, find('review'));
+    if (!savedNotice.hidden && !busy) leave(() => open(null, find('review')));
   });
   scope.event(find('trim'), 'click', exportTrim);
   scope.event(find('chapter-save'), 'click', () => saveChapters(false));
@@ -372,17 +417,19 @@ export function createRecordingReview({ find, call, scope, tr, clock, isTauri, o
   scope.event(find('subtitles'), 'click', async () => {
     const current = recording;
     if (!current) return;
-    try {
-      const workbench = await openLazyTool('subtitle-workbench');
-      if (!workbench?.raw?.openRecording) throw new Error('subtitleOpenFailed');
-      await workbench.raw.openRecording(current.path, current.id);
-    } catch {
-      if (isCurrent(current)) announce('subtitleOpenFailed');
-    }
+    leave(async () => {
+      try {
+        const workbench = await openLazyTool('subtitle-workbench');
+        if (!workbench?.raw?.openRecording) throw new Error('subtitleOpenFailed');
+        await workbench.raw.openRecording(current.path, current.id);
+      } catch {
+        if (isCurrent(current)) announce('subtitleOpenFailed');
+      }
+    });
   });
   scope.use(close);
   return {
-    open, close,
+    open, close, requestClose,
     onRecordingSaved() {
       // The panel also owns a pending history load before metadata arrives.
       if (panel.hidden) return open(null, find('review'));

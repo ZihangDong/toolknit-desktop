@@ -1,5 +1,6 @@
 import { initRecordingLayout } from './layout.js';
 import { createLifecycleScope } from '../../app/tool-lifecycle.js';
+import { getAppliedThemeConfig, THEME_PRESETS } from '../../app/theme-palette.js';
 import { applyTranslations } from '../../i18n.js';
 import { loadTauriDialog, tauriCorePromise, tauriEventPromise } from '../../platform/tauri-runtime.js';
 import { moveFocusOutOfHiddenRegion } from '../../shared/tool-page-shell.js';
@@ -89,9 +90,56 @@ export function initScreenRecordingTool({ overlay, isTauri, t, getLang, onLangCh
   // Keep close/reopen and button state updates ordered across asynchronous IPC.
   let toolbarQueue = Promise.resolve();
   let toolbarAvailability = '';
-  let viewing = false;
+  const floatKey = 'toolknit.screenRecording.setupFloat.v1';
+  const float = find('float');
+  const tabs = [...overlay.querySelectorAll('[data-rec-tab]')];
+  const kinds = [...overlay.querySelectorAll('[data-rec-kind]')];
+  let tab = 'settings';
+  function selectTab(key) {
+    tab = key;
+    for (const button of tabs) button.setAttribute('aria-pressed', String(button.dataset.recTab === key));
+    for (const pane of overlay.querySelectorAll('[data-rec-pane]')) pane.hidden = pane.dataset.recPane !== key;
+    find('scroll').scrollTop = 0;
+  }
+  for (const button of tabs) scope.event(button, 'click', () => selectTab(button.dataset.recTab));
+  for (const button of kinds) scope.event(button, 'click', () => {
+    const kind = button.dataset.recKind;
+    const id = kind === 'region' ? 'region' : sources.find(item => item.kind === kind)?.id;
+    if (id && id !== source.value) {
+      source.value = id;
+      source.dispatchEvent(new Event('change'));
+    }
+  });
+  find('preference').hidden = !isTauri;
+  try { float.checked = storage.localStorage.getItem(floatKey) !== 'off'; } catch { /* Session only */ }
+  function syncSetup() {
+    if (!isTauri || !openScope) return;
+    toolbarAvailability = '';
+    const appearance = getAppliedThemeConfig(overlay.ownerDocument.documentElement);
+    const color = appearance.preset === 'custom' ? appearance.customColor
+      : THEME_PRESETS.find(item => item.id === appearance.preset)?.color;
+    sendToolbar('setupToolbar', {
+      visible: float.checked && find('review-panel').hidden && !activePhases.has(status.phase),
+      pageOpen: true, dark: appearance.mode === 'dark',
+      themeColor: appearance.preset === 'neutral' ? null : color
+    });
+  }
+  function setFloat(show) {
+    float.checked = show;
+    try { storage.localStorage.setItem(floatKey, show ? 'on' : 'off'); } catch { /* Session only */ }
+    syncSetup();
+    render();
+  }
+  scope.event(float, 'change', () => setFloat(float.checked));
   function sendToolbar(action, fields) {
-    toolbarQueue = toolbarQueue.then(() => call(action, fields)).catch(() => {
+    const owner = openScope;
+    toolbarQueue = toolbarQueue.then(async () => {
+      try { await call(action, fields); }
+      catch (error) {
+        if (action !== 'setupToolbar' || !fields.visible || !isCurrent(owner)) throw error;
+        await call(action, fields);
+      }
+    }).catch(() => {
       // Setup remains usable from the main page if the auxiliary window fails.
       toolbarAvailability = '';
     });
@@ -99,10 +147,14 @@ export function initScreenRecordingTool({ overlay, isTauri, t, getLang, onLangCh
 
   function openToolbar(owner) {
     toolbarAvailability = '';
-    sendToolbar('setupToolbar', { visible: true });
+    syncSetup();
+    owner.event(storage, 'toolknit-theme-change', () => { syncSetup(); render(); });
+    void tauriEventPromise.then(({ listen }) => listen('recording-toolbar-dismiss', () => {
+      if (isCurrent(owner) && !activePhases.has(status.phase)) setFloat(false);
+    })).then(owner.use).catch(() => {});
     owner.use(() => sendToolbar('setupToolbar', { visible: false }));
     void tauriEventPromise.then(({ listen }) => listen('recording-toolbar-start', () => {
-      if (isCurrent(owner) && !viewing && !overlay.inert && !overlay.closest('[inert]')) {
+      if (isCurrent(owner) && float.checked && find('review-panel').hidden && !overlay.inert && !overlay.closest('[inert]')) {
         void startRecording();
       }
     })).then(owner.use).catch(() => {});
@@ -210,12 +262,14 @@ export function initScreenRecordingTool({ overlay, isTauri, t, getLang, onLangCh
 
   const review = createRecordingReview({
     find, call, scope, tr, clock, openLazyTool, ensureFfmpegAvailable, showDependencyGate, isTauri,
-    onViewing(fullscreen) {
-      viewing = fullscreen;
-      if (!isTauri || !openScope || activePhases.has(status.phase)) return;
-      toolbarAvailability = '';
-      sendToolbar('setupToolbar', { visible: !viewing });
-      if (!viewing) render();
+    openOutputFolder,
+    onEditor(editing) {
+      find('setup').hidden = editing;
+      overlay.setAttribute('aria-labelledby', editing ? 'screenRecordingReviewTitle' : 'screenRecordingTitle');
+      const tag = overlay.querySelector('.tool-page-v2-tag');
+      if (tag) tag.textContent = editing ? 'RECORDING STUDIO' : 'SCREEN RECORDER';
+      syncSetup();
+      if (!editing && openScope) render();
     },
     onSaved: () => history?.load()
   });
@@ -250,18 +304,17 @@ export function initScreenRecordingTool({ overlay, isTauri, t, getLang, onLangCh
   function updateStatus(current, action) {
     // The first poll can return an old saved file when the page reopens.
     const completedHere = followingRecording || action === 'start' || action === 'startProfile' || action === 'retrySave';
-    // Recording takes ownership of the floating window. Hand it back to
-    // the same open page after saving, including when the page is minimized.
-    if (isTauri && openScope && !viewing && activePhases.has(status.phase) && !activePhases.has(current.phase)) {
-      toolbarAvailability = '';
-      sendToolbar('setupToolbar', { visible: true });
-    }
+    const finished = activePhases.has(status.phase) && !activePhases.has(current.phase);
     followingRecording = activePhases.has(current.phase);
     const justSaved = current.phase === 'saved' && (status.phase !== 'saved' || current.path !== status.path);
     const justFailed = current.phase === 'failed' && status.phase !== 'failed';
     const previousOperation = status.operationId;
     const previousError = status.error;
     status = current;
+    const editing = !find('review-panel').hidden;
+    const autoEdit = current.autoEdit ?? find('show-main').checked;
+    const canReview = justSaved && completedHere && current.path && current.error !== 'savedTemporary';
+    if (finished && !editing && !(canReview && autoEdit)) syncSetup();
     if (current.phase !== 'saved') review.clearSavedNotice();
     if (current.operationId !== previousOperation && activePhases.has(current.phase)) {
       diagnosticId = null;
@@ -280,7 +333,7 @@ export function initScreenRecordingTool({ overlay, isTauri, t, getLang, onLangCh
         void refreshDefaultPath();
         void history?.load();
         void loadRecoveries();
-        if (completedHere && current.path && current.error !== 'savedTemporary') {
+        if (canReview && (autoEdit || editing)) {
           const owner = openScope;
           // Let the status render finish before positioning the review panel.
           queueMicrotask(() => {
@@ -386,6 +439,7 @@ export function initScreenRecordingTool({ overlay, isTauri, t, getLang, onLangCh
     find('choose').disabled = !configuring;
     find('audio').disabled = !configuring;
     find('options').disabled = !configuring;
+    quality.disabled = rate.disabled = !configuring;
     find('cursor').disabled = !find('show-cursor').checked;
     const { hideMainOnStart, minimizeMainOnStart } = mainWindowOptions();
     showMessage(find('main-hint'), hideMainOnStart
@@ -418,7 +472,15 @@ export function initScreenRecordingTool({ overlay, isTauri, t, getLang, onLangCh
     text(find('region-size'), status.region ? `${status.region.width} × ${status.region.height}` : tr('noRegion'));
     find('start').disabled = !configuring || loading || !hasSource || !path || !validLimits;
     find('start').hidden = active || Boolean(countdownEnd);
-    if (isTauri && openScope && !viewing && !active) {
+    find('preference').hidden = !isTauri || active || Boolean(countdownEnd);
+    const historyTab = tabs.find(button => button.dataset.recTab === 'history');
+    const kind = selectingRegion ? 'region' : sources.find(item => item.id === source.value)?.kind;
+    for (const button of kinds) {
+      const requested = button.dataset.recKind;
+      button.disabled = source.disabled || !sources.some(item => item.kind === (requested === 'region' ? 'monitor' : requested));
+      button.setAttribute('aria-pressed', String(requested === kind));
+    }
+    if (isTauri && openScope && float.checked && find('review-panel').hidden && !active) {
       const countdown = countdownEnd ? Math.max(1, Math.ceil((countdownEnd - Date.now()) / 1000)) : 0;
       const canStart = !find('start').disabled && !overlay.inert;
       const availability = `${canStart}:${countdown}`;
@@ -471,6 +533,10 @@ export function initScreenRecordingTool({ overlay, isTauri, t, getLang, onLangCh
     if (!hasRecoveryError && retryRecoveryRead === overlay.ownerDocument.activeElement) {
       (find('recoveries').hidden ? find('start') : find('recovery-title')).focus();
     }
+    const recoveryOnly = !layout.visible('history');
+    historyTab.hidden = !isTauri || (recoveryOnly && find('recoveries').hidden);
+    text(historyTab, tr(recoveryOnly ? 'recoveryTab' : 'history'));
+    if (tab === 'history' && historyTab.hidden) selectTab('settings');
     retryRecoveryRead.hidden = !hasRecoveryError;
     retryRecoveryRead.setAttribute('aria-disabled', String(retryableRecoveryReads.every(action => recoveryReads[action].loading)));
     find('reveal').hidden = !saved;
@@ -478,7 +544,8 @@ export function initScreenRecordingTool({ overlay, isTauri, t, getLang, onLangCh
     find('reveal').disabled = busy;
     const savedPath = find('saved-path');
     savedPath.hidden = !saved;
-    text(savedPath, saved ? displayFilesystemPath(status.path) : '');
+    savedPath.title = saved ? displayFilesystemPath(status.path) : '';
+    text(savedPath, savedPath.title.split(/[\\/]/).at(-1));
     showMessage(find('source-error'), isTauri ? sourceError : 'desktopOnly');
     const volumeCount = find('volume-count');
     volumeCount.hidden = !saved || (status.volumeCount ?? 0) <= 1;
@@ -488,7 +555,11 @@ export function initScreenRecordingTool({ overlay, isTauri, t, getLang, onLangCh
     const failure = actionError || status.error || checks.find(check => check.blocking && check.error)?.error;
     const hiddenFailure = (!layout.visible('source') && sourceError)
       || (!layout.visible('history') && status.historyWriteFailed && 'historyWriteFailed');
+    const previousMessage = find('message').textContent;
     showMessage(find('message'), actionError || status.error || (status.toolbarExclusionFailed ? 'toolbarExclusionFailed' : hiddenFailure));
+    if (!find('message').hidden && previousMessage !== find('message').textContent && find('review-panel').hidden) {
+      find('message').scrollIntoView({ block: 'nearest' });
+    }
     const microphoneFailed = ['microphoneFailed', 'audioFailed', 'audioInterrupted'].includes(failure)
       && microphone.checked;
     find('fix-microphone').hidden = find('disable-microphone').hidden = !configuring || !microphoneFailed;
@@ -595,6 +666,10 @@ export function initScreenRecordingTool({ overlay, isTauri, t, getLang, onLangCh
 
   async function previewSource() {
     if (busy || find('preview-source').disabled) return;
+    if (!find('source-image').hidden) {
+      clearPreview();
+      return;
+    }
     busy = true;
     clearPreview();
     actionError = '';
@@ -604,6 +679,7 @@ export function initScreenRecordingTool({ overlay, isTauri, t, getLang, onLangCh
       const preview = await call('previewSource', { source: source.value });
       if (!isCurrent(owner)) return;
       video.preview(preview);
+      find('source-stage').scrollIntoView({ block: 'nearest' });
     } catch (error) {
       if (isCurrent(owner)) actionError = error === 'maskGeometryChanged' ? error : 'previewFailed';
     } finally { busy = false; if (openScope) render(); }
@@ -764,7 +840,7 @@ export function initScreenRecordingTool({ overlay, isTauri, t, getLang, onLangCh
     const button = overlay.ownerDocument.createElement('button');
     button.type = 'button';
     button.textContent = t('captureDiagnostics.open');
-    button.addEventListener('click', () => void showCaptureReport(id));
+    button.addEventListener('click', () => void showCaptureReport(id, { recording: true }));
     return button;
   }
 
@@ -1071,16 +1147,18 @@ export function initScreenRecordingTool({ overlay, isTauri, t, getLang, onLangCh
   scope.event(find('profile-remove'), 'click', () => profileAction('deleteProfile', { id: profiles.selected }));
   scope.event(find('profile-start'), 'click', () => run('startProfile', { id: profiles.selected }));
   scope.event(find('preflight'), 'click', () => void runPreflight({ ...settings(), operationId: newCaptureOperation() }, true));
-  scope.event(find('diagnosis'), 'click', () => void showCaptureReport(reportOperation()));
+  scope.event(find('diagnosis'), 'click', () => void showCaptureReport(reportOperation(), { recording: true }));
   scope.event(find('fix-microphone'), 'click', async () => {
     const owner = openScope;
     await loadDevices();
     if (isCurrent(owner)) {
+      selectTab('settings');
       layout.reveal('audio');
       find('microphone-device').focus();
     }
   });
   scope.event(find('fix-limits'), 'click', () => {
+    selectTab('advanced');
     layout.reveal('limits');
     limitInputs.find(input => !input.validity.valid)?.focus();
   });
@@ -1147,16 +1225,34 @@ export function initScreenRecordingTool({ overlay, isTauri, t, getLang, onLangCh
     refreshOptions(); renderDevices(); renderRecoveries(); renderProfiles(); history?.render(); review.render();
   }));
 
+  function leaveReview(event) {
+    if (!openScope || overlay.inert || find('review-panel').hidden || find('player').classList.contains('rec-fullscreen')) return;
+    if (event.key === 'Escape' && find('discard').open) {
+      event.preventDefault();
+      event.stopImmediatePropagation();
+      find('discard').close('stay');
+      return;
+    }
+    if (event.type === 'click' ? !overlay.contains(event.target.closest?.('[data-tool-close]') ?? null)
+      : event.key !== 'Escape' || event.defaultPrevented || overlay.ownerDocument.querySelector('dialog[open]')) return;
+    event.preventDefault();
+    event.stopImmediatePropagation();
+    review.requestClose();
+  }
+
   function open() {
     if (openScope || scope.disposed) return;
     openScope = createLifecycleScope();
-    if (isTauri) openToolbar(openScope);
+    openScope.event(storage, 'click', leaveReview, true);
+    openScope.event(storage, 'keydown', leaveReview, true);
+    selectTab('settings');
     recoveryActionError = '';
     overlay.classList.add('visible');
     overlay.inert = false;
     overlay.setAttribute('aria-hidden', 'false');
     applyTranslations();
     refreshIcons();
+    if (isTauri) openToolbar(openScope);
     refreshOptions();
     render();
     void refreshSources();
@@ -1180,6 +1276,7 @@ export function initScreenRecordingTool({ overlay, isTauri, t, getLang, onLangCh
     await loadRecoveries();
     const section = find('recoveries');
     if (isCurrent(owner) && !section.hidden) {
+      selectTab('history');
       section.scrollIntoView({ block: 'nearest' });
       section.querySelector('button:not([hidden])')?.focus({ preventScroll: true });
     }

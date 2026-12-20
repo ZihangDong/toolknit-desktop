@@ -1500,16 +1500,16 @@ mod recording_recovery_tests {
             };
             let a = white(500);
             let b = white(1000);
-            let c = white(1400);
+            let c = white(1550);
             let d = white(2200);
             let e = white(2700);
-            let f = white(3400);
+            let f = white(3500);
             println!("{name}: {a:?} {b:?} {c:?} {d:?} {e:?} {f:?}");
             assert!((18..=22).contains(&a.0) && (26..=34).contains(&b.0));
             assert!((38..=42).contains(&c.0) && c.1.abs_diff(140) < 4);
             assert_eq!(c, d);
-            // At 2× around the middle, half the box remains at the right edge.
-            assert!(e.0.abs_diff(20) <= 2 && e.1.abs_diff(300) <= 2);
+            // 500ms into the 800ms pan, the box is moving but not yet clipped.
+            assert!((36..=42).contains(&e.0) && (246..=266).contains(&e.1));
             assert_eq!(a, f);
             let probe = ffmpeg()
                 .unwrap()

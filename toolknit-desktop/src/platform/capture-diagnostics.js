@@ -34,9 +34,10 @@ export function renderCaptureChecks(list, checks, errorLabel) {
 
 let currentReport;
 
-export function showCaptureReport(operationId) {
+export function showCaptureReport(operationId, { recording = false } = {}) {
   if (!validCaptureOperation(operationId)) return;
   return showReport(operationId, {
+    recording,
     load: invoke => invoke('capture_operation_report', { operationId }),
     entries: report => report.entries,
   });
@@ -61,7 +62,38 @@ export function showIncidentReport(incidentId) {
   });
 }
 
-async function showReport(reportId, { load, entries, incident = false }) {
+function recordingTimeline(records, report) {
+  const section = document.createElement('section');
+  const list = document.createElement('ol');
+  list.className = 'rec-report-steps';
+  const clock = new Intl.DateTimeFormat(undefined, { hour: '2-digit', minute: '2-digit', second: '2-digit', hour12: false });
+  let failed = false, warning = false;
+  for (const row of records) {
+    const item = document.createElement('li');
+    const key = 'captureDiagnostics.stages.' + row.stage;
+    const date = row.timestamp ? new Date(row.timestamp) : null;
+    const time = date && Number.isFinite(date.getTime()) ? clock.format(date) : '';
+    const status = row.outcome ? labels('outcomes.' + row.outcome) : '';
+    const outcome = status.startsWith('captureDiagnostics.') ? row.outcome : status;
+    if (row.outcome === 'warning') {
+      item.dataset.warning = 'true';
+      warning = true;
+    } else if (row.errorId || ['failed', 'rejected', 'batch-failed', 'state-failed'].includes(row.outcome)) {
+      item.dataset.failed = 'true';
+      failed = true;
+    }
+    item.append(node('time', time), node('span', t(key) === key ? row.stage : t(key)),
+      node('strong', outcome || (row.errorId ? labels('outcomes.failed') : '')));
+    list.append(item);
+  }
+  const passed = !report.truncated && !report.partial && records.every(row => row.outcome === 'ok');
+  const summary = failed ? 'issues' : warning ? 'warnings' : passed ? 'noIssues' : 'incomplete';
+  section.dataset.summary = summary;
+  section.append(node('strong', labels(summary)), node('h3', labels('timeline')), list);
+  return section;
+}
+
+async function showReport(reportId, { load, entries, incident = false, recording = false }) {
   // close() clears the open flag immediately, but its close event is queued.
   // Only a direct transition from an open report inherits its original focus.
   const previous = currentReport;
@@ -86,7 +118,17 @@ async function showReport(reportId, { load, entries, incident = false }) {
   const close = button(labels('close'), () => dialog.close());
   close.autofocus = true;
   actions.append(close);
-  dialog.append(title, info, id, state, rows, actions);
+  const body = document.createElement('div');
+  const details = document.createElement('details');
+  if (recording) {
+    dialog.classList.add('rec-report');
+    body.className = 'rec-report-body';
+    details.append(node('summary', labels('technical')), info, id, rows);
+    body.append(state, details);
+    dialog.append(title, body, actions);
+  } else {
+    dialog.append(title, info, id, state, rows, actions);
+  }
   dialog.addEventListener('close', () => {
     if (currentReport?.dialog === dialog) {
       currentReport = null;
@@ -114,6 +156,11 @@ async function showReport(reportId, { load, entries, incident = false }) {
       : labels(incident ? (report.partial ? 'incidentPartialEmpty' : 'incidentEmpty') : 'empty');
     if (report.partial && records.length) state.after(node('p', labels('incidentPartial')));
     if (report.truncated) state.after(node('p', labels('truncated')));
+    if (recording && records.length) {
+      details.insertBefore(node('p', state.textContent), rows);
+      state.textContent = '';
+      details.before(recordingTimeline(records, report));
+    }
     const recommendations = [...new Set(records.filter(row => row.errorId).flatMap(diagnosticRecommendations))];
     const advice = recommendations.map(key => t(`settings.developer.advice.${key}`));
     rows.replaceChildren(...records.map(row => {
@@ -133,7 +180,8 @@ async function showReport(reportId, { load, entries, incident = false }) {
     if (advice.length) {
       const hints = document.createElement('ul');
       hints.append(...advice.map(value => node('li', value)));
-      rows.after(node('h3', labels('advice')), hints);
+      if (recording) body.querySelector('[data-summary] > strong').after(node('h3', labels('advice')), hints);
+      else rows.after(node('h3', labels('advice')), hints);
     }
     if (incident) {
       const operationId = records.find(row => validCaptureOperation(row.operationId))?.operationId;

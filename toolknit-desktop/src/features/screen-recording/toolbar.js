@@ -1,10 +1,11 @@
-import { ArrowUpRight, Bookmark, Circle, CircleDot, createIcons, Eraser, GripVertical, Mic, MicOff, MousePointer2, Move, Pause, Play, Square, Trash2, Undo2, Video, VideoOff, Volume2, VolumeX } from 'lucide';
+import { ArrowUpRight, Bookmark, ChevronLeft, ChevronRight, Circle, CircleDot, createIcons, Eraser, GripVertical, Mic, MicOff, MousePointer2, Move, Pause, Play, Square, Trash2, Undo2, Video, VideoOff, Volume2, VolumeX, X } from 'lucide';
 import { getLang, setLangWithoutFade, t } from '../../i18n.js';
 import { getCurrentWindow, rawInvoke } from '../../platform/tauri-runtime.js';
 import { createLifecycleScope } from '../../app/tool-lifecycle.js';
+import { applyTheme, readAppearancePreference } from '../../app/theme-palette.js';
 import './toolbar.css';
 
-const icons = { ArrowUpRight, Bookmark, Circle, CircleDot, Eraser, GripVertical, Mic, MicOff, MousePointer2, Move, Pause, Play, Square, Trash2, Undo2, Video, VideoOff, Volume2, VolumeX };
+const icons = { ArrowUpRight, Bookmark, ChevronLeft, ChevronRight, Circle, CircleDot, Eraser, GripVertical, Mic, MicOff, MousePointer2, Move, Pause, Play, Square, Trash2, Undo2, Video, VideoOff, Volume2, VolumeX, X };
 const modes = {
   off: ['annotationOffTool', 'mouse-pointer-2'],
   move: ['annotationMoveTool', 'move'],
@@ -30,11 +31,16 @@ const system = document.getElementById('recordingToolbarSystem');
 const phase = document.getElementById('recordingToolbarPhase');
 const clock = document.getElementById('recordingToolbarTime');
 const start = document.getElementById('recordingToolbarStart');
+const dismiss = document.getElementById('recordingToolbarDismiss');
+const size = document.getElementById('recordingToolbarSize');
+const changeSize = value => call({ compact: { value, animate: !matchMedia('(prefers-reduced-motion: reduce)').matches } });
 const pause = document.getElementById('recordingToolbarPause');
 const stop = document.getElementById('recordingToolbarStop');
 const mark = document.getElementById('recordingToolbarMark');
 const camera = document.getElementById('recordingToolbarCamera');
 const scope = createLifecycleScope();
+applyTheme(document.documentElement, readAppearancePreference(window));
+let themeKey = '';
 let queue = Promise.resolve();
 let pending = 0;
 let currentPhase = '';
@@ -86,12 +92,32 @@ async function render(status) {
     currentPhase = '';
     cameraVisible = undefined;
   }
+  const key = String(status.dark) + ':' + (status.themeColor || 'neutral');
+  if (status.setup && themeKey !== key) {
+    applyTheme(document.documentElement, {
+      mode: status.dark ? 'dark' : 'light',
+      preset: status.themeColor ? 'custom' : 'neutral', customColor: status.themeColor
+    });
+    themeKey = key;
+  }
   const nextPhase = status.setup ? 'setup' : status.phase;
   const changed = nextPhase !== currentPhase;
+  const compact = !status.setup && Boolean(status.compact);
+  if (changed || compact !== document.body.classList.contains('is-mini')) {
+    document.body.classList.toggle('is-mini', compact);
+    size.hidden = !['recording', 'paused'].includes(nextPhase);
+    size.setAttribute('aria-expanded', String(!compact));
+    if (!size.hidden) {
+      label(size, compact ? 'expandToolbar' : 'collapseToolbar', compact ? 'chevron-right' : 'chevron-left');
+      createIcons({ icons });
+    }
+  }
   if (changed) {
     currentPhase = nextPhase;
     document.body.dataset.phase = nextPhase;
-    start.hidden = !status.setup;
+    start.hidden = dismiss.hidden = !status.setup;
+    dismiss.title = translate('dismissSetup');
+    dismiss.setAttribute('aria-label', dismiss.title);
     hint.hidden = Boolean(status.setup);
     document.getElementById('recordingToolbarTools').hidden = Boolean(status.setup);
     document.getElementById('recordingToolbarControls').hidden = Boolean(status.setup);
@@ -99,7 +125,7 @@ async function render(status) {
       start.textContent = translate('start');
       audio.hidden = true;
       markers = markedAt = 0;
-      document.body.classList.remove('has-audio-warning', 'is-low-space', 'is-marked');
+      document.body.classList.remove('is-low-space', 'is-marked');
       createIcons({ icons });
     }
   }
@@ -156,9 +182,9 @@ async function render(status) {
   const justMarked = status.lastMarkerMs != null && Date.now() - markedAt < 1800;
   const disconnected = status.microphone?.disconnected ? 'microphoneDisconnected'
     : status.systemSound?.disconnected ? 'systemDisconnected' : '';
-  document.body.classList.toggle('has-audio-warning', Boolean(disconnected));
   const warning = status.lowSpace ? 'lowSpaceShort' : status.videoStalled ? 'videoSamplesStalledShort' : disconnected;
   const statusKey = warning || (justMarked ? 'markerAddedAt' : status.phase);
+  if (compact && warning && !size.hidden) changeSize(false);
   const statusText = translate(statusKey).replace('{time}', formatClock(status.lastMarkerMs ?? 0));
   if (phase.textContent !== statusText) {
     phase.textContent = statusText;
@@ -169,17 +195,49 @@ async function render(status) {
   clock.textContent = formatClock(status.elapsedMs);
 }
 
+let ready = false;
+let confirmed = 0;
+let scheduled = 0;
+function confirmFrame(id) {
+  if (!id || confirmed === id || scheduled === id || document.hidden) return;
+  scheduled = id;
+  requestAnimationFrame(() => requestAnimationFrame(async () => {
+    if (scheduled !== id || scope.disposed) return;
+    scheduled = 0;
+    if (document.hidden || !phase.textContent || !clock.getClientRects().length) return;
+    try {
+      await rawInvoke('screen_recording_toolbar', { action: { painted: id }, annotation: null });
+      confirmed = id;
+    } catch { /* Next status poll retries this presentation. */ }
+  }));
+}
+
 function call(action, annotation = null) {
   pending += 1;
   queue = queue.then(async () => {
-    await render(await rawInvoke('screen_recording_toolbar', { action, annotation }));
+    const status = await rawInvoke('screen_recording_toolbar', { action, annotation });
+    await render(status);
+    if (scope.disposed) return;
+    // Hidden WebViews may suspend animation frames. Commit layout before
+    // revealing the HWND, then acknowledge a separate visible frame.
+    if (!ready && phase.textContent && clock.getBoundingClientRect().width > 0) {
+      const first = await rawInvoke('screen_recording_toolbar', { action: 'ready', annotation: null });
+      ready = true;
+      await render(first);
+    }
+    confirmFrame(status.presentation);
   }).catch(() => {}).finally(() => { pending -= 1; });
 }
 
-scope.event(document.querySelector('.recording-toolbar-grip'), 'pointerdown', event => {
-  if (event.button === 0) void getCurrentWindow().startDragging().catch(() => {});
+scope.event(size, 'click', () => changeSize(!document.body.classList.contains('is-mini')));
+scope.event(document.querySelector('main'), 'pointerdown', event => {
+  if (event.button !== 0 || event.target.closest('button')) return;
+  if (document.body.classList.contains('is-mini') || event.target.closest('.recording-toolbar-grip')) {
+    void getCurrentWindow().startDragging().catch(() => {});
+  }
 });
 scope.event(pause, 'click', () => call('togglePause'));
+scope.event(dismiss, 'click', () => call('dismissSetup'));
 scope.event(start, 'click', () => call('start'));
 scope.event(document, 'visibilitychange', () => { if (!document.hidden) call('status'); });
 scope.event(stop, 'click', () => call('stop'));
@@ -193,7 +251,7 @@ for (const button of tools) {
 }
 scope.event(camera, 'click', () => call('toggleCamera'));
 scope.event(window, 'pagehide', () => scope.dispose(), { once: true });
-call('ready');
+call('status');
 scope.interval(() => {
-  if (!document.hidden && !pending) call('status');
+  if ((!ready || !document.hidden) && !pending) call('status');
 }, 250);

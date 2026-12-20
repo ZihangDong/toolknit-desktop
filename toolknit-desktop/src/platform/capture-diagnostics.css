@@ -58,3 +58,31 @@
   color-scheme: var(--tk-color-scheme, light);
 }
 .capture-startup-notice p { margin: 0; }
+
+.capture-report.rec-report[open] {
+  display: flex; flex-direction: column;
+  width: min(720px, calc(100vw - 32px)); max-height: 85vh;
+  overflow: hidden; padding: 0; color: var(--tk-ink, CanvasText); background: var(--tk-page-bg, Canvas);
+}
+.rec-report > h2, .rec-report .capture-diagnostic-actions {
+  flex: none; padding: 16px 22px; margin: 0; background: var(--tk-surface, Canvas);
+}
+.rec-report-body { min-height: 0; overflow-y: auto; padding: 18px 22px; font-size: 14px; }
+.rec-report-body > h3:first-child { margin-top: 0; }
+.rec-report-body [role=status]:empty { display: none; }
+.rec-report-body section > strong, .rec-report-steps, .rec-report details {
+  display: block; padding: 14px 16px; margin: 0;
+  background: var(--tk-surface, Canvas); border: 1px solid var(--tk-border, GrayText); border-radius: 8px;
+}
+.rec-report-body [data-summary=issues] > strong, .rec-report-steps [data-failed] strong { color: var(--tk-danger); }
+.rec-report-body [data-summary=warnings] > strong, .rec-report-steps [data-warning] strong { color: var(--tk-warning); }
+.rec-report-body [data-summary=noIssues] > strong { color: var(--tk-success); }
+.rec-report .rec-report-steps { padding: 2px 16px; }
+.rec-report-steps li { display: grid; grid-template-columns: auto minmax(0,1fr) auto; align-items: center; gap: 16px; padding: 10px 0; }
+.rec-report-steps li + li { margin: 0; border-top: 1px solid var(--tk-border); }
+.rec-report-steps time { color: var(--tk-muted); font-size: 12px; font-variant-numeric: tabular-nums; }
+.rec-report details { margin-top: 16px; font-size: 13px; }
+.rec-report summary { cursor: pointer; font-size: 14px; font-weight: 600; }
+.rec-report .capture-diagnostic-actions { justify-content: flex-end; border-top: 1px solid var(--tk-border); }
+.rec-report button { border-color: var(--tk-border); font-size: 14px; }
+.rec-report button:last-child { background: var(--tk-accent); color: var(--tk-on-accent); padding-inline: 22px; }

@@ -76,6 +76,7 @@ async function fixture(lang = 'zh') {
       node.textContent = node.dataset.i18n.split('.').reduce((value, key) => value?.[key], locale) ?? '';
     });
     const clock = ms => new Date(ms).toISOString().slice(11, 19);
+    q('setup').hidden = true;
     qa.changes = [];
     qa.viewing = [];
     qa.review = createRecordingReview({ find: q, scope, tr, clock, isTauri: true,
@@ -103,14 +104,109 @@ async function fixture(lang = 'zh') {
 }
 
 const cases = [
+  ['Space toggles once on the stage and after segment clicks, never inside a form or dialog', async page => {
+    await page.evaluate(() => {
+      const video = q('video');
+      qa.toggles = 0;
+      Object.defineProperty(video, 'paused', { get: () => qa.toggles % 2 === 0 });
+      video.play = async () => { qa.toggles++; video.dispatchEvent(new Event('play')); };
+      video.pause = () => { if (!video.paused) { qa.toggles++; video.dispatchEvent(new Event('pause')); } };
+    });
+    await page.keyboard.down('Space');
+    await page.keyboard.down('Space');
+    await page.keyboard.up('Space');
+    assert.equal(await page.evaluate(() => qa.toggles), 1);
+    await page.keyboard.press('Space');
+    await page.locator('[data-rec-segments] button').first().click();
+    await page.keyboard.press('Space');
+    assert.equal(await page.evaluate(() => qa.toggles), 3);
+    assert.ok(await page.locator('[data-rec-toggle-play] svg').isVisible());
+    await page.locator('[data-rec-factor="2.5"]').click();
+    await page.keyboard.press('Space');
+    await page.keyboard.press('Shift+Space');
+    assert.equal(await page.evaluate(() => qa.toggles), 5);
+    await page.evaluate(() => { q('extras').open = true; q('target-mb').focus(); });
+    await page.keyboard.press('Space');
+    await page.evaluate(() => q('discard').showModal());
+    await page.keyboard.press('Space');
+    await page.evaluate(() => q('discard').close());
+    assert.equal(await page.evaluate(() => qa.toggles), 5);
+    await page.locator('[data-rec-fullscreen]').click();
+    await page.waitForFunction(() => qa.full);
+    await page.keyboard.press('Space');
+    assert.equal(await page.evaluate(() => qa.toggles), 6);
+    assert.ok(await page.locator('[data-rec-viewer-play] svg').isVisible());
+    await page.keyboard.press('Escape');
+    await page.evaluate(() => document.body.appendChild(document.createElement('button')).focus());
+    await page.keyboard.press('Space');
+    assert.equal(await page.evaluate(() => qa.toggles), 7);
+  }],
+  ['pan holds inside the reading zone and discards a short excursion', async page => {
+    const evidence = await page.evaluate(async () => {
+      const { planCamera, zoomFrame } = await import('/src/features/screen-recording/zoom-track.js');
+      return [1.5,2,2.5,3,4,6].map(z => {
+        const segments = [[0,z]], anchors = planCamera(segments, [
+          [0,5000,5000],[100,5460,4520],[250,9000,5000],[280,4999,4999],[1000,9000,1000],[5000,9000,1000]
+        ]);
+        const frame = ms => zoomFrame(segments, anchors, ms, 6000);
+        const stable = frame(0);
+        const rates = [30,60,120,180].every(fps => {
+          let previous = stable;
+          for (let i=0; i<fps*2; i++) {
+            const ms = Math.round(i * 1000 / fps), current = frame(ms);
+            if (ms < 700 && (current.x !== stable.x || current.y !== stable.y)) return false;
+            if (current.x < previous.x || current.y > previous.y || current.x > z - 1 || current.y < 0) return false;
+            previous = current;
+          }
+          return true;
+        });
+        return rates && Math.abs(frame(1100).x - Math.min(z - 1, z * .7 - .5)) < 1e-8
+          && frame(1500).x === frame(5900).x && frame(1500).y === frame(5900).y;
+      });
+    });
+    assert.deepEqual(evidence, [true,true,true,true,true,true]);
+  }],
+  ['timeline navigation preserves manual selection and discard requires confirmation', async (page, lang) => {
+    await page.evaluate(async lang => {
+      const { applyTheme } = await import('/src/app/theme-palette.js');
+      applyTheme(document.documentElement, { mode: lang === 'zh' ? 'light' : 'dark', preset: 'custom', customColor: '#905226' });
+    }, lang);
+    const field = name => page.locator('[data-rec-' + name + ']');
+    await page.evaluate(() => {
+      q('seek').value = '1500';
+      q('seek').dispatchEvent(new Event('input'));
+      q('split').click();
+      document.querySelector('[data-rec-factor="3"]').click();
+      q('scrub').value = '100';
+      q('scrub').dispatchEvent(new Event('input'));
+    });
+    const hasDraft = () => page.evaluate(() => {
+      const detail = [];
+      window.dispatchEvent(new CustomEvent('toolknit:uninstall-local-work', { detail }));
+      return detail.length > 0;
+    });
+    assert.ok(await hasDraft());
+    await field('in').click();
+    assert.equal(await field('segment').inputValue(), '1');
+    assert.equal(await page.locator('[data-rec-factor="3"]').getAttribute('aria-pressed'), 'true');
+    assert.equal(await field('segments').locator('[aria-pressed="true"]').innerText(), '3×');
+    await page.screenshot({ path: path.join(output, lang + '-edit.png') });
+    assert.ok(await page.evaluate(() => q('rail').scrollWidth > q('rail').clientWidth));
+    await field('review-close').click();
+    await field('discard').locator('[value="stay"]').click();
+    assert.equal(await page.locator('[data-rec-factor="3"]').getAttribute('aria-pressed'), 'true');
+    await field('review-close').click();
+    await field('discard').locator('[value="leave"]').click();
+    await field('review-panel').waitFor({state:'hidden'});
+    assert.equal(await hasDraft(), false);
+  }],
   ['full screen preserves the zoom track, current time and mute state', async page => {
     const field = name => page.locator('[data-rec-' + name + ']');
     await page.evaluate(() => {
       q('seek').value = '1200';
       q('seek').dispatchEvent(new Event('input'));
       q('split').click();
-      q('factor').value = '2';
-      q('factor').dispatchEvent(new Event('change'));
+      document.querySelector('[data-rec-factor="2"]').click();
     });
     await field('fullscreen').click();
     await page.waitForFunction(() => qa.full);
@@ -150,12 +246,10 @@ const cases = [
       q('seek').value = String(ms);
       q('seek').dispatchEvent(new Event('input'));
     }, ms);
-    const factor = value => page.evaluate(value => {
-      q('factor').value = String(value);
-      q('factor').dispatchEvent(new Event('change'));
-    }, value);
+    const factor = value => page.locator('[data-rec-factor="' + value + '"]').click();
     assert.equal(await page.locator('[data-rec-segments] button').count(), 1);
-    assert.equal(await page.locator('[data-rec-factor]').inputValue(), '1');
+    assert.deepEqual(await page.locator('[data-rec-factor]').allTextContents(), ['1×','1.5×','2×','2.5×','3×']);
+    assert.equal(await page.locator('[data-rec-factor][aria-pressed=true]').textContent(), '1×');
     assert.ok(await page.locator('[data-rec-export-rate-field]').isHidden());
     await seek(1000);
     await page.locator('[data-rec-split]').click();
@@ -170,11 +264,11 @@ const cases = [
     await page.locator('[data-rec-split]').click();
     await factor(1);
     assert.deepEqual(await page.locator('[data-rec-segments] button').allTextContents(), ['1×','1.5×','2×','1×']);
-    for (const [ms, z] of [[0,1],[1000,1.25],[1800,1.5],[2500,1.75],[3500,2],[4000,1.5],[4900,1]]) {
+    for (const [ms, z] of [[0,1],[1000,Math.sqrt(1.5)],[1800,1.5],[2500,Math.sqrt(3)],[3500,2],[4000,Math.sqrt(2)],[4900,1]]) {
       await seek(ms);
       const transform = await page.evaluate(() => q('video').style.transform);
       if (z === 1) assert.equal(transform, '');
-      else assert.ok(transform.endsWith('scale(' + z + ')'), transform);
+      else assert.ok(Math.abs(Number(transform.match(/scale\(([\d.]+)\)/)?.[1]) - z) < .00001, transform);
       if (z === 2) assert.match(transform, /-100%/);
     }
     await page.locator('[data-rec-trim]').click();
@@ -305,7 +399,7 @@ try {
   for (const lang of ['zh', 'en']) {
     for (const [name, run] of cases) {
       const page = await fixture(lang);
-      try { await run(page); results.push({ lang, name, passed: true }); }
+      try { await run(page, lang); results.push({ lang, name, passed: true }); }
       catch (error) { results.push({ lang, name, passed: false, error: error.message }); }
       await page.close();
     }

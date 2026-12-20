@@ -133,7 +133,8 @@ check(installerTemplate.includes('!include WinVer.nsh'), 'NSIS installer must lo
 check(installerTemplate.includes('${IfNot} ${AtLeastWin10}'), 'NSIS installer must reject unsupported pre-Windows 10 systems');
 check(installerTemplate.includes('${VersionCompare} "17134" "$0" $1'), 'NSIS installer must reject Windows 10 builds older than 1803');
 check(!/WebView2(?!-Setup-Guide\.txt)|EdgeUpdate|NSISdl::|inetc::/i.test(installerTemplate), 'NSIS must install offline without detecting or installing WebView2');
-check(installerTemplate.includes('!define MUI_FINISHPAGE_RUN_NOTCHECKED'), 'Opening the app from installer completion must be opt-in');
+check(installerTemplate.includes('!define MUI_FINISHPAGE_RUN_FUNCTION RunMainBinary') && !installerTemplate.includes('!define MUI_FINISHPAGE_RUN_NOTCHECKED'), 'Interactive setup offers a checked launch option');
+check(/Function RunMainBinary\s+\$\{If\} \$\{RebootFlag\}\s+Return\s+\$\{EndIf\}\s+nsis_tauri_utils::RunAsUser/.test(installerTemplate), 'Launch only as the desktop user and never while a reboot is pending');
 
 const trackedFiles = execFileSync('git', ['ls-files', '-z'], { cwd: repositoryRoot })
   .toString('utf8')

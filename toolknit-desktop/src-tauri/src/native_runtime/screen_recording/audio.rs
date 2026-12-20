@@ -1,20 +1,27 @@
 use super::{AudioOptions, CaptureError, LiveControls, Segment};
 use std::{
-    collections::VecDeque,
     fs::File,
     io::{BufWriter, Write},
+    sync::{
+        atomic::{AtomicBool, Ordering},
+        Arc, Mutex,
+    },
     time::{Duration, Instant},
 };
 use windows::core::{Interface, GUID, HSTRING};
 use windows::Win32::{
+    Foundation::{CloseHandle, HANDLE},
     Media::Audio::{
         eCapture, eMultimedia, eRender, Endpoints::IAudioMeterInformation, IAudioCaptureClient,
         IAudioClient, IMMDevice, IMMDeviceEnumerator, MMDeviceEnumerator,
-        AUDCLNT_BUFFERFLAGS_SILENT, AUDCLNT_BUFFERFLAGS_TIMESTAMP_ERROR,
-        AUDCLNT_E_DEVICE_INVALIDATED, AUDCLNT_SHAREMODE_SHARED, AUDCLNT_STREAMFLAGS_AUTOCONVERTPCM,
-        AUDCLNT_STREAMFLAGS_LOOPBACK, AUDCLNT_STREAMFLAGS_SRC_DEFAULT_QUALITY, DEVICE_STATE_ACTIVE,
-        WAVEFORMATEX, WAVE_FORMAT_PCM,
+        AUDCLNT_BUFFERFLAGS_DATA_DISCONTINUITY, AUDCLNT_BUFFERFLAGS_SILENT,
+        AUDCLNT_BUFFERFLAGS_TIMESTAMP_ERROR, AUDCLNT_E_DEVICE_INVALIDATED,
+        AUDCLNT_SHAREMODE_SHARED, AUDCLNT_STREAMFLAGS_AUTOCONVERTPCM,
+        AUDCLNT_STREAMFLAGS_EVENTCALLBACK, AUDCLNT_STREAMFLAGS_LOOPBACK,
+        AUDCLNT_STREAMFLAGS_SRC_DEFAULT_QUALITY, DEVICE_STATE_ACTIVE, WAVEFORMATEX,
+        WAVE_FORMAT_PCM,
     },
+    System::Threading::{CreateEventW, WaitForMultipleObjects},
     System::{
         Com::{CoCreateInstance, CoTaskMemFree, CLSCTX_INPROC_SERVER, STGM_READ},
         Performance::{QueryPerformanceCounter, QueryPerformanceFrequency},
@@ -164,50 +171,25 @@ impl Clock {
     }
 }
 
-#[derive(Default)]
-struct Timeline {
-    frames: VecDeque<[i16; 2]>,
-}
+#[path = "audio_signal.rs"]
+mod signal;
+use signal::{Mixer, Timeline};
+type Queue = Arc<Mutex<Timeline>>;
 
-impl Timeline {
-    fn insert(&mut self, offset: i64, bytes: &[u8]) {
-        let skip = offset.saturating_neg().max(0) as usize;
-        let offset = offset.max(0) as usize;
-        let count = (bytes.len() / BYTES_PER_FRAME)
-            .saturating_sub(skip)
-            .min(MAX_QUEUED_FRAMES.saturating_sub(offset));
-        if count == 0 {
-            return;
-        }
-        if self.frames.len() < offset + count {
-            self.frames.resize(offset + count, [0; 2]);
-        }
-        let input = bytes.chunks_exact(BYTES_PER_FRAME).skip(skip).take(count);
-        for (target, frame) in self.frames.range_mut(offset..offset + count).zip(input) {
-            *target = [
-                i16::from_le_bytes([frame[0], frame[1]]),
-                i16::from_le_bytes([frame[2], frame[3]]),
-            ];
+struct Wake(HANDLE);
+impl Drop for Wake {
+    fn drop(&mut self) {
+        unsafe {
+            let _ = CloseHandle(self.0);
         }
     }
-
-    fn next(&mut self) -> [i16; 2] {
-        self.frames.pop_front().unwrap_or([0; 2])
-    }
-}
-
-fn mix_frame(tracks: impl ExactSizeIterator<Item = [i16; 2]>) -> [i16; 2] {
-    let source_count = tracks.len().max(1) as i32;
-    let [left, right] = tracks.fold([0i32; 2], |[left, right], frame| {
-        [left + i32::from(frame[0]), right + i32::from(frame[1])]
-    });
-    [(left / source_count) as i16, (right / source_count) as i16]
 }
 
 struct Endpoint {
     client: IAudioClient,
     capture: IAudioCaptureClient,
-    timeline: Timeline,
+    wake: Option<Wake>,
+    next_tick: Option<i128>,
     device: Option<IMMDevice>,
     changed_at: Option<Instant>,
     disconnected: bool,
@@ -305,18 +287,31 @@ impl Endpoint {
     }
 
     fn open_device(device: IMMDevice, loopback: bool) -> windows::core::Result<Self> {
-        let client: IAudioClient = unsafe { device.Activate(CLSCTX_INPROC_SERVER, None)? };
-        let mut endpoint = Self::initialize(client, loopback)?;
+        let open = |events| {
+            let client: IAudioClient = unsafe { device.Activate(CLSCTX_INPROC_SERVER, None)? };
+            Self::initialize(client, loopback, events)
+        };
+        let mut endpoint = open(true).or_else(|_| open(false))?;
         endpoint.device = Some(device);
         Ok(endpoint)
     }
 
-    fn initialize(client: IAudioClient, loopback: bool) -> windows::core::Result<Self> {
+    fn initialize(
+        client: IAudioClient,
+        loopback: bool,
+        events: bool,
+    ) -> windows::core::Result<Self> {
         let mut flags =
             AUDCLNT_STREAMFLAGS_AUTOCONVERTPCM | AUDCLNT_STREAMFLAGS_SRC_DEFAULT_QUALITY;
         if loopback {
             flags |= AUDCLNT_STREAMFLAGS_LOOPBACK;
         }
+        let wake = if events {
+            flags |= AUDCLNT_STREAMFLAGS_EVENTCALLBACK;
+            Some(Wake(unsafe { CreateEventW(None, false, false, None)? }))
+        } else {
+            None
+        };
         let format = WAVEFORMATEX {
             wFormatTag: WAVE_FORMAT_PCM as u16,
             nChannels: 2,
@@ -328,11 +323,15 @@ impl Endpoint {
         };
         unsafe {
             client.Initialize(AUDCLNT_SHAREMODE_SHARED, flags, 2_500_000, 0, &format, None)?;
+            if let Some(event) = &wake {
+                client.SetEventHandle(event.0)?;
+            }
             let capture = client.GetService()?;
             Ok(Self {
                 client,
                 capture,
-                timeline: Timeline::default(),
+                wake,
+                next_tick: None,
                 device: None,
                 changed_at: None,
                 disconnected: false,
@@ -410,7 +409,7 @@ impl Endpoint {
         &mut self,
         clock: &Clock,
         segments: &[Segment],
-        sent: u64,
+        queue: &Queue,
         muted: bool,
     ) -> windows::core::Result<()> {
         self.level *= 0.96;
@@ -430,21 +429,24 @@ impl Endpoint {
                     None,
                     Some(&mut timestamp),
                 )?;
+                let broken = flags & AUDCLNT_BUFFERFLAGS_DATA_DISCONTINUITY.0 as u32 != 0;
+                let span = i128::from(count) * 10_000_000 / i128::from(SAMPLE_RATE);
+                let now = clock.ticks_at(Instant::now());
+                let first_tick = if flags & AUDCLNT_BUFFERFLAGS_TIMESTAMP_ERROR.0 as u32 == 0
+                    && timestamp != 0
+                {
+                    i128::from(timestamp)
+                } else {
+                    self.next_tick
+                        .filter(|tick| !broken && (now - tick).abs() < 2_500_000)
+                        .unwrap_or(now - span)
+                };
+                self.next_tick = Some(first_tick + span);
                 if !muted && !data.is_null() && flags & AUDCLNT_BUFFERFLAGS_SILENT.0 as u32 == 0 {
-                    let first_tick = if flags & AUDCLNT_BUFFERFLAGS_TIMESTAMP_ERROR.0 as u32 == 0
-                        && timestamp != 0
-                    {
-                        i128::from(timestamp)
-                    } else {
-                        clock.ticks_at(Instant::now())
-                            - i128::from(count) * 10_000_000 / i128::from(SAMPLE_RATE)
-                    };
                     let bytes = std::slice::from_raw_parts(data, count as usize * BYTES_PER_FRAME);
-                    for segment in segments.iter().rev().take_while(|segment| {
-                        segment
-                            .end
-                            .is_none_or(|end| clock.ticks_at(end) > first_tick)
-                    }) {
+                    // A single packet may straddle a rapid pause/resume. Append
+                    // both recorded slices in order; the FIFO cannot backfill.
+                    for segment in segments {
                         if let Some((output, mut range)) =
                             packet_slice(clock, segment, first_tick, count as usize)
                         {
@@ -467,10 +469,10 @@ impl Endpoint {
                                         ) / 32768.0,
                                     )
                                 });
-                            self.timeline.insert(
-                                (i128::from(output) - i128::from(sent)) as i64
-                                    + (skip / BYTES_PER_FRAME) as i64,
+                            queue.lock().unwrap_or_else(|e| e.into_inner()).push(
+                                output + (skip / BYTES_PER_FRAME) as u64,
                                 samples,
+                                broken,
                             );
                         }
                     }
@@ -488,13 +490,10 @@ impl Drop for Endpoint {
     }
 }
 
-pub(super) struct AudioCapture {
+struct Devices {
     endpoints: Vec<Endpoint>,
     clock: Clock,
-    sent: u64,
-    pcm: Vec<u8>,
     running: bool,
-    stems: Vec<BufWriter<File>>,
     has_system_sound: bool,
     next_device_check: Instant,
 }
@@ -505,23 +504,20 @@ thread_local! {
     pub(super) static TEST_MICROPHONE_RECONNECT_FAILURES: std::cell::Cell<u8> = const { std::cell::Cell::new(0) };
 }
 
-impl AudioCapture {
-    pub(super) fn start(
+impl Devices {
+    fn start(
         options: AudioOptions,
         microphone_id: Option<&str>,
         application_pid: Option<u32>,
-        stems: Vec<File>,
-    ) -> Result<Option<Self>, &'static str> {
-        if !options.system_sound && !options.microphone {
-            return Ok(None);
-        }
+    ) -> Result<Self, &'static str> {
         let clock = Clock::new().map_err(|error| report("audioFailed", error))?;
         let enumerator = enumerator().map_err(|error| report("audioFailed", error))?;
         let mut endpoints = Vec::with_capacity(2);
         if options.system_sound {
             let system = if let Some(pid) = application_pid {
                 (|| {
-                    let endpoint = Endpoint::initialize(process_client(pid)?, true)?;
+                    let endpoint = Endpoint::initialize(process_client(pid)?, true, true)
+                        .or_else(|_| Endpoint::initialize(process_client(pid)?, true, false))?;
                     unsafe {
                         endpoint.client.Start()?;
                     }
@@ -540,21 +536,19 @@ impl AudioCapture {
                     .map_err(|error| report("microphoneFailed", error))?,
             );
         }
-        Ok(Some(Self {
+        Ok(Self {
             endpoints,
             clock,
-            sent: 0,
-            pcm: Vec::new(),
             running: true,
-            stems: stems.into_iter().map(BufWriter::new).collect(),
             has_system_sound: options.system_sound,
             next_device_check: Instant::now(),
-        }))
+        })
     }
 
     pub(super) fn read(
         &mut self,
         segments: &[Segment],
+        queues: &[Queue],
         running: bool,
         controls: &std::sync::Mutex<LiveControls>,
     ) {
@@ -612,7 +606,11 @@ impl AudioCapture {
             }
             if endpoint.changed_at != status.changed_at {
                 endpoint.changed_at = status.changed_at;
-                endpoint.timeline = Timeline::default();
+                queues[index]
+                    .lock()
+                    .unwrap_or_else(|e| e.into_inner())
+                    .boundary();
+                endpoint.next_tick = None;
                 endpoint.level = 0.0;
             }
             let result = (|| {
@@ -628,9 +626,14 @@ impl AudioCapture {
                     }
                 }
                 if self.running {
-                    endpoint.read(&self.clock, segments, self.sent, status.muted)?;
+                    endpoint.read(&self.clock, segments, &queues[index], status.muted)?;
                 }
                 if self.running != running {
+                    queues[index]
+                        .lock()
+                        .unwrap_or_else(|e| e.into_inner())
+                        .boundary();
+                    endpoint.next_tick = None;
                     unsafe {
                         if running {
                             endpoint.client.Start()?;
@@ -644,7 +647,11 @@ impl AudioCapture {
             })();
             if let Err(error) = result {
                 endpoint.disconnected = true;
-                endpoint.timeline = Timeline::default();
+                queues[index]
+                    .lock()
+                    .unwrap_or_else(|e| e.into_inner())
+                    .boundary();
+                endpoint.next_tick = None;
                 let code = if system {
                     "systemDisconnected"
                 } else {
@@ -670,6 +677,146 @@ impl AudioCapture {
         self.running = running;
     }
 
+    fn wait(&self) {
+        let mut events = [HANDLE::default(); 2];
+        let mut count = 0;
+        for device in &self.endpoints {
+            if let Some(event) = device.wake.as_ref().filter(|_| !device.disconnected) {
+                events[count] = event.0;
+                count += 1;
+            }
+        }
+        if count == 0 || !self.running {
+            std::thread::sleep(Duration::from_millis(5));
+        } else {
+            let timeout = if count < self.endpoints.len() { 5 } else { 12 };
+            unsafe {
+                WaitForMultipleObjects(&events[..count], false, timeout);
+            }
+        }
+    }
+}
+
+pub(super) struct AudioCapture {
+    worker: Option<std::thread::JoinHandle<()>>,
+    stop: Arc<AtomicBool>,
+    queues: Vec<Queue>,
+    has_system: bool,
+    mixer: Mixer,
+    sent: u64,
+    pcm: Vec<u8>,
+    stems: Vec<BufWriter<File>>,
+}
+
+impl Drop for AudioCapture {
+    fn drop(&mut self) {
+        self.stop();
+    }
+}
+
+impl AudioCapture {
+    pub(super) fn start(
+        options: AudioOptions,
+        microphone_id: Option<&str>,
+        application_pid: Option<u32>,
+        stems: Vec<File>,
+        timeline: Arc<super::RecordingTimeline>,
+        controls: Arc<Mutex<LiveControls>>,
+    ) -> Result<Option<Self>, &'static str> {
+        let count = usize::from(options.system_sound) + usize::from(options.microphone);
+        if count == 0 {
+            return Ok(None);
+        }
+        let queues: Vec<Queue> = (0..count).map(|_| Queue::default()).collect();
+        let captures = queues.clone();
+        let stop = Arc::new(AtomicBool::new(false));
+        let stopping = stop.clone();
+        let microphone = microphone_id.map(str::to_owned);
+        let operation = super::super::trace::current();
+        let (tx, rx) = std::sync::mpsc::sync_channel(1);
+        let worker = std::thread::Builder::new()
+            .name("recording-audio".into())
+            .spawn(move || {
+                super::super::trace::worker(operation, || {
+                    let _apartment = match super::Apartment::enter() {
+                        Ok(value) => value,
+                        Err(error) => {
+                            let _ = tx.send(Err(report("audioFailed", error)));
+                            return;
+                        }
+                    };
+                    let mut devices =
+                        match Devices::start(options, microphone.as_deref(), application_pid) {
+                            Ok(devices) => devices,
+                            Err(code) => {
+                                let _ = tx.send(Err(code));
+                                return;
+                            }
+                        };
+                    if tx.send(Ok(())).is_err() {
+                        return;
+                    }
+                    let mut segments = Vec::new();
+                    loop {
+                        devices.wait();
+                        let end = stopping.load(Ordering::Acquire);
+                        // Never hold the recording clock over a driver call.
+                        let running = {
+                            let clock = timeline.lock();
+                            let entries = clock.segments();
+                            segments.clear();
+                            segments.extend_from_slice(&entries[entries.len().saturating_sub(2)..]);
+                            !end && (entries.is_empty() || clock.active_at(Instant::now()))
+                        };
+                        #[cfg(test)]
+                        if std::mem::take(&mut controls.lock().unwrap().interrupt_microphone) {
+                            TEST_MICROPHONE_OFFLINE_UNTIL
+                                .with(|v| v.set(Some(Instant::now() + Duration::from_secs(2))));
+                            TEST_MICROPHONE_RECONNECT_FAILURES.with(|v| v.set(4));
+                        }
+                        devices.read(&segments, &captures, running, &controls);
+                        if end {
+                            break;
+                        }
+                    }
+                })
+            })
+            .map_err(|error| report("audioFailed", error))?;
+        let mut capture = Self {
+            worker: Some(worker),
+            stop,
+            queues,
+            has_system: options.system_sound,
+            mixer: Mixer::default(),
+            sent: 0,
+            pcm: Vec::new(),
+            stems: vec![],
+        };
+        rx.recv().map_err(|_| "audioFailed")??;
+        capture.replace_stems(stems);
+        Ok(Some(capture))
+    }
+
+    pub(super) fn stop(&mut self) {
+        self.stop.store(true, Ordering::Release);
+        if let Some(worker) = self.worker.take() {
+            if worker.join().is_err() {
+                super::super::diagnostics::warn(
+                    "TK-REC-003",
+                    "audio-operation",
+                    "audioInterrupted",
+                );
+            }
+            if self
+                .queues
+                .iter()
+                .any(|q| q.lock().unwrap_or_else(|e| e.into_inner()).overruns > 0)
+            {
+                super::super::trace::warning("TK-REC-003", "audio-operation", "audioInterrupted");
+            }
+        }
+    }
+
     pub(super) fn replace_stems(&mut self, stems: Vec<File>) {
         self.stems = stems.into_iter().map(BufWriter::new).collect();
     }
@@ -686,25 +833,31 @@ impl AudioCapture {
             elapsed.saturating_sub(AUDIO_DELAY)
         };
         let end = sample_count(elapsed);
+        // Feed Media Foundation whole 10 ms blocks except at a file boundary.
         while self.sent < end {
-            let frame_count = (end - self.sent).min(u64::from(SAMPLE_RATE / 10));
+            let frame_count = (end - self.sent).min(480);
+            if !finish && frame_count < 480 {
+                break;
+            }
             self.pcm.clear();
-            for _ in 0..frame_count {
-                let samples = self
-                    .endpoints
-                    .iter_mut()
-                    .map(|endpoint| endpoint.timeline.next());
-                let mut write_error = Ok(());
-                let stems = &mut self.stems;
-                let mixed = mix_frame(samples.enumerate().map(|(index, frame)| {
-                    if let Some(stem) = stems.get_mut(index).filter(|_| write_error.is_ok()) {
-                        let [left, right] = frame.map(i16::to_le_bytes);
-                        write_error = stem.write_all(&[left[0], left[1], right[0], right[1]]);
+            let mut buffers = [[[0i16; 2]; 480]; 2];
+            let size = frame_count as usize;
+            for (index, queue) in self.queues.iter().enumerate() {
+                let slot = index + usize::from(!self.has_system);
+                let samples = &mut buffers[slot][..size];
+                queue
+                    .lock()
+                    .unwrap_or_else(|e| e.into_inner())
+                    .drain(samples);
+                if let Some(stem) = self.stems.get_mut(index) {
+                    for [left, right] in samples {
+                        stem.write_all(&left.to_le_bytes())?;
+                        stem.write_all(&right.to_le_bytes())?;
                     }
-                    frame
-                }));
-                write_error?;
-                for sample in mixed {
+                }
+            }
+            for i in 0..size {
+                for sample in self.mixer.mix(buffers[0][i], buffers[1][i]) {
                     self.pcm.extend_from_slice(&sample.to_le_bytes());
                 }
             }
@@ -722,7 +875,7 @@ impl AudioCapture {
 
 #[cfg(test)]
 mod tests {
-    use super::{mix_frame, packet_slice, Clock, Segment, Timeline, MAX_QUEUED_FRAMES};
+    use super::{packet_slice, Clock, Mixer, Segment, Timeline, MAX_QUEUED_FRAMES};
     use std::time::{Duration, Instant};
 
     #[test]
@@ -759,29 +912,128 @@ mod tests {
     fn delayed_audio_is_aligned_with_the_video_sample_clock() {
         let mut system = Timeline::default();
         let mut microphone = Timeline::default();
-        system.insert(-1, &[7, 0, 9, 0, 12, 0, 24, 0]);
-        microphone.insert(1, &[6, 0, 8, 0]);
-        microphone.insert(MAX_QUEUED_FRAMES as i64, &[1, 0, 2, 0]);
-
-        assert_eq!(
-            mix_frame([system.next(), microphone.next()].into_iter()),
-            [6, 12]
-        );
-        assert_eq!(
-            mix_frame([system.next(), microphone.next()].into_iter()),
-            [3, 4]
-        );
-        assert_eq!(
-            mix_frame([system.next(), microphone.next()].into_iter()),
-            [0, 0]
-        );
+        system.push(0, &[12, 0, 24, 0], false);
+        microphone.push(1, &[6, 0, 8, 0], false);
+        microphone.push(MAX_QUEUED_FRAMES as u64, &[1, 0, 2, 0], false);
+        let mut a = [[0; 2]; 3];
+        let mut b = a;
+        system.drain(&mut a[..1]);
+        system.drain(&mut a[1..]);
+        microphone.drain(&mut b[..2]);
+        microphone.drain(&mut b[2..]);
+        let mut mixer = Mixer::default();
+        assert_eq!(mixer.mix(a[0], b[0]), [12, 24]);
+        assert_eq!(mixer.mix(a[1], b[1]), [6, 8]);
+        assert_eq!(mixer.mix(a[2], b[2]), [0, 0]);
     }
 
     #[test]
     fn dual_sources_do_not_clip_and_single_source_keeps_its_level() {
-        let full_scale = [i16::MAX, i16::MIN];
-        assert_eq!(mix_frame([full_scale].into_iter()), full_scale);
-        assert_eq!(mix_frame([full_scale, full_scale].into_iter()), full_scale);
+        let mut mixer = Mixer::default();
+        let tone = [8000, -8000];
+        assert_eq!(mixer.mix(tone, [0; 2]), tone);
+        assert_eq!(mixer.mix([0; 2], tone), tone);
+        let full = [i16::MAX, i16::MIN];
+        assert!(mixer
+            .mix(full, full)
+            .iter()
+            .all(|x| x.unsigned_abs() <= 29203));
+    }
+
+    #[test]
+    #[ignore = "requires Windows Media Foundation and FFmpeg, no recording devices"]
+    fn synthetic_audio_survives_native_aac() {
+        use super::super::{Apartment, Quality, TemporaryMp4, Video};
+        use super::{AudioCapture, Queue};
+        let _apartment = Apartment::enter().unwrap();
+        let ffmpeg = crate::native_runtime::dependencies_runtime::get_ffmpeg_path().unwrap();
+        let frame = vec![0; 320 * 180 * 4];
+        for (system, mic, silent_mic) in [
+            (true, false, false),
+            (false, true, false),
+            (true, true, true),
+            (true, true, false),
+        ] {
+            let file = TemporaryMp4::create(&std::env::temp_dir()).unwrap();
+            let mut encoder =
+                Video::encoder(&file.path, (320, 180), true, Quality::Standard, 30).unwrap();
+            let mut audio = AudioCapture {
+                worker: None,
+                stop: Default::default(),
+                queues: (0..usize::from(system) + usize::from(mic))
+                    .map(|_| Queue::default())
+                    .collect(),
+                has_system: system,
+                mixer: Mixer::default(),
+                sent: 0,
+                pcm: vec![],
+                stems: vec![],
+            };
+            for i in 0..200u64 {
+                if i * 30 / 100 != (i + 1) * 30 / 100 {
+                    encoder
+                        .send_frame_buffer(&frame, ((i * 30 / 100) * 10_000_000 / 30) as i64)
+                        .unwrap();
+                }
+                for (k, q) in audio.queues.iter().enumerate() {
+                    let is_mic = !system || k == 1;
+                    if is_mic && silent_mic {
+                        continue;
+                    }
+                    let hz = if is_mic { 700.0 } else { 400.0 };
+                    let bytes: Vec<_> = (0..480)
+                        .flat_map(|n| {
+                            let x = (6000.0
+                                * (std::f64::consts::TAU * hz * n as f64 / 48000.0).sin())
+                                as i16;
+                            [x, x].into_iter().flat_map(i16::to_le_bytes)
+                        })
+                        .collect();
+                    q.lock().unwrap().push(i * 480 + i % 2, &bytes, false);
+                }
+                // Simulate a half-second encoder stall while capture continues.
+                if !(50..100).contains(&i) {
+                    audio
+                        .write(&mut encoder, Duration::from_millis((i + 1) * 10), i == 199)
+                        .unwrap();
+                }
+            }
+            encoder.finish().unwrap();
+            let out = std::process::Command::new(&ffmpeg)
+                .args(["-v", "error", "-i"])
+                .arg(&file.path)
+                .args(["-vn", "-ar", "48000", "-ac", "1", "-f", "s16le", "pipe:1"])
+                .output()
+                .unwrap();
+            assert!(out.status.success());
+            let samples: Vec<_> = out
+                .stdout
+                .chunks_exact(2)
+                .map(|b| i16::from_le_bytes([b[0], b[1]]) as f64)
+                .collect();
+            assert!(
+                samples.len().abs_diff(96000) <= 3072,
+                "AAC duration: {}",
+                samples.len()
+            );
+            let body = &samples[4800..91200];
+            let expected = if system && mic && !silent_mic {
+                6000.0
+            } else {
+                6000.0 / 2f64.sqrt()
+            };
+            let low = body
+                .chunks_exact(480)
+                .map(|b| (b.iter().map(|v| v * v).sum::<f64>() / 480.0).sqrt())
+                .fold(f64::INFINITY, f64::min);
+            let jump = body
+                .windows(2)
+                .map(|p| (p[1] - p[0]).abs())
+                .fold(0.0, f64::max);
+            println!("system={system} mic={mic} silent_mic={silent_mic}: min 10ms RMS={low:.0}, max step={jump:.0}");
+            assert!(low > expected * 0.85 && low < expected * 1.15);
+            assert!(jump < 1600.0);
+        }
     }
 
     #[test]

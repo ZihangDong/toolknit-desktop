@@ -941,7 +941,7 @@ impl GraphicsCaptureApiHandler for SourcePreview {
             frame.buffer()?
         };
         let (width, height) = (buffer.width(), buffer.height());
-        let (w, h) = fit_size((width, height), (480, 270));
+        let (w, h) = fit_size((width, height), (1280, 720));
         let pitch = buffer.row_pitch() as usize;
         let pixels = buffer.as_raw_buffer();
         let mut image = image::RgbImage::from_fn(w, h, |x, y| {
@@ -1729,6 +1729,8 @@ pub(super) fn record_with_controls(
         options.microphone_id.as_deref(),
         application_pid,
         stems,
+        timeline.clone(),
+        controls.clone(),
     )
     .inspect_err(|code| {
         super::diagnostics::warn("TK-REC-003", "audio-start", code);
@@ -1914,11 +1916,6 @@ pub(super) fn record_with_controls(
             } else if started.elapsed() >= Duration::from_secs(10) {
                 break;
             }
-        }
-        if let Some(audio) = &mut audio {
-            let timeline = timeline.lock();
-            let running = timeline.segments().is_empty() || timeline.active_at(Instant::now());
-            audio.read(timeline.segments(), running, &controls);
         }
         let mut overlay_frame = None;
         let mut update_overlay = false;
@@ -2266,6 +2263,9 @@ pub(super) fn record_with_controls(
 
     let cancelled = stop.load(Ordering::Acquire);
     timeline.lock().stop(Instant::now());
+    if let Some(audio) = &mut audio {
+        audio.stop();
+    }
     on_saving();
     let capture_result = if control.is_finished() {
         control.wait()
@@ -2291,7 +2291,6 @@ pub(super) fn record_with_controls(
             write_error.get_or_insert(report("savedInterrupted", error));
         }
         if let Some(mut audio) = audio {
-            audio.read(timeline.lock().segments(), false, &controls);
             if let Err(error) = audio.write(&mut video.encoder, elapsed, true) {
                 write_error.get_or_insert(report("audioInterrupted", error));
             }
@@ -2853,11 +2852,7 @@ mod split_tests {
                         controls.clone(),
                         |_, _, _, _| {},
                         || {
-                            audio::TEST_MICROPHONE_OFFLINE_UNTIL.with(|until| {
-                                until.set(Some(Instant::now() + Duration::from_secs(2)));
-                            });
-                            audio::TEST_MICROPHONE_RECONNECT_FAILURES
-                                .with(|remaining| remaining.set(4));
+                            controls.lock().unwrap().interrupt_microphone = true;
                         },
                         || {},
                     )

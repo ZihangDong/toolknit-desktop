@@ -24,6 +24,8 @@ export function createVisualEditor({ find, scope, tr, cameraChanged, onChange })
   let camera = { ...defaultCameraRect };
   let cameraDrag = null;
   const stage = find('source-image');
+  const frame = find('source-stage');
+  const previewButton = find('preview-source');
   const cameraStage = find('camera-stage');
   const cameraTile = find('camera-position');
   const cameraSize = find('camera-size');
@@ -43,7 +45,16 @@ export function createVisualEditor({ find, scope, tr, cameraChanged, onChange })
     maskControl.disabled = stage.hidden || masks.length >= 12;
     stage.classList.toggle('is-drawing', drawing);
     maskUndo.disabled = !masks.length;
-    find('mask-actions').hidden = stage.hidden && !masks.length;
+    if (stage.hidden && !masks.length) find('mask-actions').hidden = true;
+  }
+
+  function showStage(visible) {
+    stage.hidden = frame.hidden = find('mask-actions').hidden = find('mask-hint').hidden = !visible;
+    previewButton.setAttribute('aria-expanded', String(visible));
+    const key = visible ? 'collapsePreview' : 'previewSource';
+    previewButton.dataset.i18n = 'home.screenRecording.' + key;
+    previewButton.textContent = tr(key);
+    renderMasks();
   }
 
   function reset() {
@@ -55,25 +66,27 @@ export function createVisualEditor({ find, scope, tr, cameraChanged, onChange })
   function hide() {
     drawing = false;
     draft = start = null;
-    stage.hidden = true;
     stage.replaceChildren();
-    find('mask-actions').hidden = find('mask-hint').hidden = true;
-    renderMasks();
+    stage.style.removeProperty('--source-ratio');
+    showStage(false);
   }
 
   function preview({ jpeg, width, height }) {
     if (masks.length && basis && (basis[0] !== width || basis[1] !== height)) {
+      // Do not silently remove privacy masks. Leave Undo reachable when the
+      // old source geometry prevents reopening the image.
+      find('mask-actions').hidden = false;
       throw 'maskGeometryChanged';
     }
     basis = [width, height];
+    stage.style.setProperty('--source-ratio', String(width / height));
     const image = stage.ownerDocument.createElement('img');
     image.className = 'screen-recording-source-image';
     image.src = 'data:image/jpeg;base64,' + jpeg;
     image.alt = tr('sourceImage');
     image.draggable = false;
     stage.replaceChildren(image);
-    stage.hidden = find('mask-actions').hidden = find('mask-hint').hidden = false;
-    renderMasks();
+    showStage(true);
   }
 
   scope.event(maskControl, 'click', () => {

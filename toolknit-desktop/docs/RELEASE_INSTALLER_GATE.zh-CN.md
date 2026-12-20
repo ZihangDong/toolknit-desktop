@@ -2,7 +2,9 @@
 
 ## GitHub Actions 安装验收
 
-通过生产浏览器、原生内存和其他发布检查后，CI 构建通用 NSIS 安装包，再用 `scripts/bundle-current-user-installer.ps1` 为当前用户更新生成专用包。验收只接受本次构建、版本一致且 SHA-256 已核实的安装器和原生可执行文件。两包通过后，CI 各写一份 `.sha256`，并将两个安装包和校验文件上传至 GitHub Release 草稿。 [Release 工作流](../../.github/workflows/release.yml)
+通过生产浏览器、原生内存和其他发布检查后，CI 构建通用 NSIS 安装包，再用 `scripts/bundle-current-user-installer.ps1` 为当前用户更新生成专用包。验收只接受本次构建、版本一致且 SHA-256 已核实的安装器和原生可执行文件。两包通过后，CI 各写一份 `.sha256`，默认上传至 GitHub Release 草稿。 [Release 工作流](../../.github/workflows/release.yml)
+
+旧客户端按正式标签提示升级，不能等打标签后才准备官网下载。需要先验收时，从 main 手动运行 Release，填写预期版本标签并勾选 `candidate`。浏览器和安装验收固定在同一 main 提交，只上传 `desktop-candidate-<SHA>` 工作流产物，不创建标签或 Release。核对安装包、校验文件和第三方源码，确认下载入口可用后再发布同一提交与同一批文件，不用第二次构建产物覆盖已分发文件。
 
 | 安装包 | 安装范围 | Windows 权限清单 |
 | --- | --- | --- |

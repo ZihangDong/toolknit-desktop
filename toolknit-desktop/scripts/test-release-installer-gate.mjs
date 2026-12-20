@@ -16,6 +16,17 @@ assert.ok(release.indexOf('Validate required pinned upgrade baseline') < release
 assert.ok(release.indexOf('Accept this release installer') > release.indexOf('name: Build Tauri'));
 assert.ok(release.indexOf('Accept this release installer') < release.indexOf('name: Upload to Release'));
 assert.ok(release.includes("if: success() && steps.installer.outcome == 'success'"));
+const candidate = release.slice(release.indexOf('name: Upload accepted candidate'), release.indexOf('name: Upload to Release'));
+assert.equal(release.split('ref: ${{ inputs.candidate && github.sha || inputs.tag || github.ref }}').length - 1, 2);
+assert.ok(release.includes("$env:GITHUB_REF -ne 'refs/heads/main'"));
+assert.ok(release.includes('$releaseCommit -ne $env:GITHUB_SHA'));
+assert.ok(release.includes('git tag --list $tag'));
+assert.ok(candidate.includes("steps.installer.outcome == 'success' && inputs.candidate"));
+assert.ok(candidate.includes('actions/upload-artifact@'));
+assert.ok(release.slice(release.indexOf('name: Upload to Release')).includes("steps.installer.outcome == 'success' && !inputs.candidate"));
+for (const asset of ['installer', 'checksum', 'current_user_installer', 'current_user_checksum']) {
+  assert.ok(candidate.includes('${{ steps.installer.outputs.' + asset + ' }}'));
+}
 assert.ok(release.includes('${{ steps.installer.outputs.installer }}'));
 assert.ok(!release.includes('bundle/nsis/*.exe'));
 assert.ok(prepare.includes('LastWriteTimeUtc -lt $started.UtcDateTime'));

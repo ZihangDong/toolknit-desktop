@@ -48,7 +48,12 @@ assert.match(source, /Section Install\b[\s\S]*ExtractInstallFile "\$\{TOOLKNIT_W
 assert.match(source, /Section Uninstall\b[\s\S]*RemoveUninstallFile "\$INSTDIR\\WebView2-Setup-Guide\.txt"/);
 assert.match(guide, /^\uFEFF[\s\S]*独立安装程序[\s\S]*目标电脑离线[\s\S]*Evergreen Standalone Installer[\s\S]*target computer is offline/);
 assert.match(guide, /https:\/\/developer\.microsoft\.com\/microsoft-edge\/webview2\/#download-section/);
-assert.match(source, /!define MUI_FINISHPAGE_RUN_NOTCHECKED/);
+assert.doesNotMatch(source, /!define MUI_FINISHPAGE_RUN_NOTCHECKED/);
+assert.match(source, /!define MUI_FINISHPAGE_RUN\s+!define MUI_FINISHPAGE_RUN_TEXT "\$\(launchToolKnit\)"\s+!define MUI_FINISHPAGE_RUN_FUNCTION RunMainBinary/);
+assert.match(source, /Function \.onInstSuccess[\s\S]*?\$PassiveMode = 1\s+\$\{OrIf\} \$\{Silent\}[\s\S]*?"\/R"/);
+assert.match(upgrade, /ExecWait '"\$PLUGINSDIR\\\$\{MAINBINARYNAME\}\.exe" --install-prepare "\$ToolKnitFileToCheck"'/);
+assert.match(upgrade, /\$ToolKnitFileToCheck == "\$INSTDIR\\\$\{MAINBINARYNAME\}\.exe"\s+Call RequestInstallExit/);
+assert.doesNotMatch(upgrade, /KillProcess|taskkill|TerminateProcess|ExecWait [^\n]*\$INSTDIR/i);
 assert.match(source, /Function RunMainBinary\s+\$\{If\} \$\{RebootFlag\}\s+Return/);
 assert.match(source, /Function \.onInstSuccess\s+\$\{If\} \$\{RebootFlag\}\s+SetErrorLevel 3010/);
 assert.match(source, /Function RestorePreviousInstallLocation\s+\$\{If\} \$RequestedInstallDir != ""/);
@@ -60,7 +65,7 @@ assert.match(cleanup, /\$0 == '\$\\"\$INSTDIR\\\$\{MAINBINARYNAME\}\.exe\$\\" --
 assert.match(cleanup, /GetShellWindow/);
 assert.match(cleanup, /ImpersonateLoggedOnUser/);
 assert.doesNotMatch(source, /!insertmacro CheckIfAppIsRunning/);
-for (const label of ['upgradeUninstallFailed', 'upgradeUninstallReboot', 'appFileReleaseFailed', 'fileSearchCleanupFailed', 'uninstallTitle', 'uninstallPurge', 'uninstallLeftovers', 'uninstallChangeInProgress']) {
+for (const label of ['launchToolKnit', 'installClosingApp', 'installAppBusy', 'upgradeUninstallFailed', 'upgradeUninstallReboot', 'appFileReleaseFailed', 'fileSearchCleanupFailed', 'uninstallTitle', 'uninstallPurge', 'uninstallLeftovers', 'uninstallChangeInProgress']) {
   for (const language of ['ENGLISH', 'SIMPCHINESE']) {
     assert.ok(source.includes(`LangString ${label} \${LANG_${language}}`));
   }
