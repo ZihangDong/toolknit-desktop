@@ -247,7 +247,8 @@ jobs:
         run: |
           New-Item -ItemType Directory -Path 'tmp/test-runs/release-installer-acceptance' -Force | Out-Null
           [DateTimeOffset]::UtcNow.ToString('o') | Set-Content -LiteralPath 'tmp/test-runs/release-installer-acceptance/build-started.txt'
-          npm run tauri -- build --bundles nsis
+          # PowerShell can consume npm.ps1's -- separator and drop --bundles.
+          & ./node_modules/.bin/tauri.cmd build --bundles nsis
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           ./scripts/bundle-current-user-installer.ps1
 

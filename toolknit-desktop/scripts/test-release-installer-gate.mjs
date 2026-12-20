@@ -11,6 +11,9 @@ const release = await readFile(path.join(app, '../.github/workflows/release.yml'
 const browser = await readFile(path.join(app, '../.github/workflows/browser-smoke.yml'), 'utf8');
 const acceptance = await readFile(path.join(app, 'scripts/qa-release-installer.ps1'), 'utf8');
 const prepare = await readFile(path.join(app, 'scripts/prepare-release-installer-acceptance.ps1'), 'utf8');
+const currentUser = await readFile(path.join(app, 'scripts/bundle-current-user-installer.ps1'), 'utf8');
+assert.match(release, /^ +& \.\/node_modules\/\.bin\/tauri\.cmd build --bundles nsis\r?$/m);
+assert.match(currentUser, /^ +& \.\/node_modules\/\.bin\/tauri\.cmd bundle --bundles nsis --config \$config\r?$/m);
 const vm = await readFile(path.join(app, 'scripts/qa-release-installer-vm.ps1'), 'utf8');
 assert.ok(release.indexOf('Validate required pinned upgrade baseline') < release.indexOf('name: Setup Node'));
 assert.ok(release.indexOf('Accept this release installer') > release.indexOf('name: Build Tauri'));
