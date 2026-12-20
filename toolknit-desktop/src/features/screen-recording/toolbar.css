@@ -1,20 +1,20 @@
 :root {
-  color-scheme: light;
+  color-scheme: var(--tk-color-scheme, light);
   font: 13px "Segoe UI", "Microsoft YaHei UI", sans-serif;
-  --surface: #fff;
-  --ink: #20242a;
-  --muted: #555e6a;
-  --line: #e1e4e9;
-  --hover: #eef1f5;
-  --selected: #e8f0ff;
-  --accent: #2053a0;
-  --danger: #ad262e;
-  --danger-surface: #fff0ee;
-  --warning: #80540c;
+  --surface: var(--tk-page-bg, white);
+  --hover: var(--tk-surface-hover);
+  --selected: var(--tk-accent-soft);
+  --accent: var(--tk-accent);
+  --danger: var(--tk-danger);
+  --danger-surface: color-mix(in srgb,var(--danger) 12%,var(--surface));
+  --warning: var(--tk-warning);
   --button-size: clamp(20px, 6.5vw, 36px);
-  background: transparent;
-  color: var(--ink);
+  background: var(--surface);
+  color: var(--tk-ink, #202124);
 }
+
+body[data-phase="setup"] main { border-radius: 999px; }
+#recordingToolbarDismiss { flex: none; border-radius: 50%; }
 
 body {
   margin: 0;
@@ -28,13 +28,11 @@ main {
   align-items: center;
   justify-content: space-between;
   gap: 8px;
-  height: calc(100vh - 4px);
-  margin: 1px 2px 3px;
-  padding: 0 7px 0 5px;
+  height: 100vh;
+  padding: 0 10px;
   border: 1px solid var(--line);
   border-radius: 10px;
   background: var(--surface);
-  box-shadow: 0 1px 2px #17223126;
 }
 
 .recording-toolbar-grip,
@@ -82,6 +80,19 @@ main {
 body[data-phase="recording"] .recording-toolbar-dot {
   background: #d3343d;
 }
+body[data-phase="paused"] .recording-toolbar-dot { background: #df8c19; }
+#recordingToolbarSize { width: 28px; height: 28px; flex: none; border-radius: 50%; }
+body.is-mini main { border-radius: 999px; cursor: grab; padding-inline: 12px 5px; gap: 4px; }
+body.is-mini :is(.recording-toolbar-grip > svg, #recordingToolbarPhase,
+  .recording-toolbar-tools, .recording-toolbar-controls, .recording-toolbar-audio) { display: none; }
+body.is-mini time { font-variant-numeric: tabular-nums; font-size: 12px; }
+@media (prefers-reduced-motion: no-preference) {
+  body.is-mini[data-phase="recording"] .recording-toolbar-dot { animation: rec-pulse 1.8s ease-in-out infinite; }
+  @keyframes rec-pulse { 50% { opacity: .56; } }
+}
+@media (min-width: 481px) {
+  body:not([data-phase="setup"]) button { width: clamp(22px, 4.2vw, 32px); }
+}
 
 body.is-low-space .recording-toolbar-dot {
   background: var(--warning);
@@ -100,14 +111,14 @@ time {
   white-space: nowrap;
 }
 
-body.has-audio-warning .recording-toolbar-status {
+body:not([data-phase="setup"]):not(.is-mini) .recording-toolbar-status {
   display: grid;
   grid-template-columns: auto minmax(0, 1fr);
   row-gap: 0;
   width: 100%;
 }
 
-body.has-audio-warning #recordingToolbarPhase {
+body:not([data-phase="setup"]):not(.is-mini) #recordingToolbarPhase {
   grid-column: 2;
 }
 
@@ -148,14 +159,15 @@ main > [hidden] {
   flex: none;
   width: auto;
   padding-inline: 12px;
-  background: var(--danger);
-  color: white;
+  border-radius: 999px;
+  background: var(--tk-accent);
+  color: var(--tk-on-accent);
   font: inherit;
   font-weight: 600;
 }
 
 #recordingToolbarStart:enabled:hover {
-  background: #901d25;
+  opacity: .86;
 }
 
 .recording-toolbar-audio button {
@@ -211,7 +223,7 @@ button[aria-pressed="true"] {
 }
 
 #recordingToolbarStop:enabled:hover {
-  background: #ffe0dc;
+  background: color-mix(in srgb,var(--danger) 20%,var(--surface));
 }
 
 svg {

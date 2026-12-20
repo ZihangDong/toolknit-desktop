@@ -8,6 +8,7 @@ Var PreviousUninstallStatus
 Var PreviousUninstallExitCode
 Var ToolKnitFileToCheck
 Var ToolKnitFileError
+Var InstallExitBlocked
 
 Function PreparePreviousUninstaller
   StrCpy $PreviousUninstallStatus ""
@@ -171,6 +172,37 @@ Function InvokePreviousUninstaller
   ${EndIf}
 FunctionEnd
 
+Function RequestInstallExit
+  ; Never execute the existing target with setup privileges. Extract the
+  ; bundled helper only on contention, and run it with a private working dir.
+  Push $0
+  Push $1
+  Push $OUTDIR
+  ClearErrors
+  InitPluginsDir
+  IfErrors install_exit_done
+  StrCmp $PLUGINSDIR "" install_exit_done
+  SetOutPath "$PLUGINSDIR"
+  IfErrors install_exit_done
+  DetailPrint "$(installClosingApp)"
+  SetOverwrite try
+  File "/oname=$PLUGINSDIR\${MAINBINARYNAME}.exe" "${MAINBINARYSRCPATH}"
+  SetOverwrite lastused
+  ${IfNot} ${Errors}
+    ClearErrors
+    ExecWait '"$PLUGINSDIR\${MAINBINARYNAME}.exe" --install-prepare "$ToolKnitFileToCheck"' $1
+    ${IfNot} ${Errors}
+    ${AndIf} $1 = 1603
+      StrCpy $InstallExitBlocked 1
+    ${EndIf}
+  ${EndIf}
+  install_exit_done:
+  Pop $0
+  SetOutPath "$0"
+  Pop $1
+  Pop $0
+FunctionEnd
+
 ; Open existing files without changing them. A stopped process or scanner may
 ; still hold a file briefly. Installation probes the same write access and share
 ; mode used by NSIS File. Uninstallation probes DELETE access.
@@ -180,6 +212,9 @@ Function ${Name}
   Push $1
   StrCpy $ToolKnitFileError 0
   StrCpy $0 40
+  !if "${Name}" == "ToolKnitWaitForFileWrite"
+    StrCpy $InstallExitBlocked 0
+  !endif
   file_release_retry:
     System::Call 'kernel32::CreateFileW(w "$ToolKnitFileToCheck", i ${Access}, i ${Sharing}, p 0, i 3, i 0x80, p 0) p .r1 ?e'
     Pop $ToolKnitFileError
@@ -197,6 +232,15 @@ Function ${Name}
     ${If} $1 = 32
     ${OrIf} $1 = 33
     ${OrIf} $1 = 5
+      !if "${Name}" == "ToolKnitWaitForFileWrite"
+        ${If} $0 = 40
+        ${AndIf} $ToolKnitFileToCheck == "$INSTDIR\${MAINBINARYNAME}.exe"
+          Call RequestInstallExit
+          ${If} $InstallExitBlocked = 1
+            Goto file_release_done
+          ${EndIf}
+        ${EndIf}
+      !endif
       IntOp $0 $0 - 1
       ${If} $0 > 0
         Sleep 250

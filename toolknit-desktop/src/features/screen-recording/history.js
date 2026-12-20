@@ -125,7 +125,7 @@ export function createRecordingHistory({ element, call, t, getLang, clock, displ
     }
     if (historyAction === 'diagnosis') {
       const entry = entries.find(row => String(row.id) === historyId);
-      await showCaptureReport(entry?.operationId);
+      await showCaptureReport(entry?.operationId, { recording: true });
       return;
     }
     busy = true;

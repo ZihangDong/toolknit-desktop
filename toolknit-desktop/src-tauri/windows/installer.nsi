@@ -361,7 +361,7 @@ Var AppStartMenuFolder
 !define MUI_FINISHPAGE_SHOWREADME_TEXT "$(createDesktop)"
 !define MUI_FINISHPAGE_SHOWREADME_FUNCTION CreateOrUpdateDesktopShortcut
 !define MUI_FINISHPAGE_RUN
-!define MUI_FINISHPAGE_RUN_NOTCHECKED
+!define MUI_FINISHPAGE_RUN_TEXT "$(launchToolKnit)"
 !define MUI_FINISHPAGE_RUN_FUNCTION RunMainBinary
 ; Never restart Windows automatically or launch the app when a reboot is pending.
 !define MUI_FINISHPAGE_NOREBOOTSUPPORT
@@ -388,6 +388,12 @@ UninstPage custom un.ShowUninstallResult
   !include "{{this}}"
 {{/each}}
 
+LangString launchToolKnit ${LANG_ENGLISH} "Launch ToolKnit"
+LangString launchToolKnit ${LANG_SIMPCHINESE} "启动 ToolKnit"
+LangString installClosingApp ${LANG_ENGLISH} "Waiting for ToolKnit to save and exit..."
+LangString installClosingApp ${LANG_SIMPCHINESE} "正在等待 ToolKnit 保存并退出..."
+LangString installAppBusy ${LANG_ENGLISH} "ToolKnit could not exit safely. Save your edits, finish active tasks or exit ToolKnit from the tray, then retry."
+LangString installAppBusy ${LANG_SIMPCHINESE} "ToolKnit 暂时无法安全退出。请保存编辑内容、结束正在运行的任务，或从系统托盘退出 ToolKnit 后重试。"
 LangString unsupportedWindows ${LANG_ENGLISH} "ToolKnit Desktop requires Windows 10 or later. Windows 7, 8 and 8.1 are not supported."
 LangString unsupportedWindows ${LANG_SIMPCHINESE} "ToolKnit Desktop 需要 Windows 10 或更高版本，Windows 7、8 和 8.1 不受支持。"
 LangString unsupportedWindowsVersion ${LANG_ENGLISH} "ToolKnit Desktop requires Windows 10 version 1803 (build 17134) or later. Please update Windows before installing."
@@ -573,7 +579,9 @@ Section EarlyChecks
 SectionEnd
 
 Function RetryInstallWrite
-  ${If} $ToolKnitFileError != 0
+  ${If} $InstallExitBlocked = 1
+    MessageBox MB_ICONEXCLAMATION|MB_RETRYCANCEL "$(installAppBusy)" /SD IDCANCEL IDRETRY retry_install_write
+  ${ElseIf} $ToolKnitFileError != 0
     DetailPrint "$(appFileReleaseFailed)"
     MessageBox MB_ICONEXCLAMATION|MB_RETRYCANCEL "$(appFileReleaseFailed)" /SD IDCANCEL IDRETRY retry_install_write
   ${Else}

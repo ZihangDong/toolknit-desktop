@@ -6,7 +6,7 @@
 
 - **95 tools across 12 categories.**
 - **PDF to Excel.** Extract native PDF text tables or recognize scanned tables with local OCR, review cells, and export a workbook.
-- **Screen recording.** Capture a display, window, or custom area with optional system audio, microphone, camera, and cursor effects. Pause, annotate, add markers, and recover interrupted recordings. Preview, trim, export, or send recordings to Subtitle Workbench.
+- **Screen recording.** Capture a display, window, or custom area with optional system audio, microphone, camera, and cursor effects. Pause, annotate, add markers, and recover interrupted recordings. Collapse the toolbar during capture. Trim, set smooth 1x to 3x zoom segments, export, or send recordings to Subtitle Workbench. Separate audio buffers improve mixing levels and continuity.
 - **Images to PDF.** Drag a thumbnail or its handle to reorder pages as soon as they are imported. Hold the pointer at the top or bottom of a long list to keep it scrolling. The exported PDF follows the new page order.
 - **Shortcuts and diagnostics.** Manage global and in-app shortcuts in Settings. Check for conflicts or restore defaults. Screenshot and screen recording diagnostics show timelines and error IDs. Developers can enable F12 for the current session.
 - **Files, tasks, and subtitles.** Quick Launcher hands files off to compatible tools. Task Center recovers interrupted image conversion, image compression, audio conversion, and video conversion queues. Document Search updates its index incrementally. Subtitle Workbench can preview and cut media using text selections or burn subtitles into a video. Workflows adds two PDF presets.
@@ -14,6 +14,8 @@
 - **Reliability fixes.** Restored local meeting drafts, batch rename records and interrupted-operation recovery, and the safe-removal notice while a disk scan stops.
 
 ## Setup and usage
+
+Compatible idle instances close during an upgrade. If an older version remains open, save your work and exit from the tray. Launch after installation is checked by default and can be cleared. It does not enable startup at login.
 
 - The lightweight 3.5.0 Windows x64 installer is planned for distribution through Qicaiyun. Links to the installer and the SHA-256 checksum file will be published after the files are uploaded and verified.
 - Starting with 3.5.0, selecting an update in the app downloads, verifies, and installs it automatically. Confirm the restart when installation finishes. Updates keep the existing installation scope. Current-user updates run without administrator permissions. All-users updates use the Windows administrator prompt when required. The update dialog also offers a link to the official download page. Users on 3.4.0 or earlier use the existing website link for their first upgrade.

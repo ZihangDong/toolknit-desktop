@@ -20,8 +20,8 @@ const errors = [];
 const styles = [...(await readFile('index.html', 'utf8')).matchAll(/<link\s+rel="stylesheet"\s+href="([^"]+)"[^>]*>/g)]
   .map(([, href]) => `<link rel="stylesheet" href="${href.replace(/^\.\//, '/')}">`).join('');
 
-async function fixture(lang, savedLayout, outputPrefs) {
-  const page = await browser.newPage({ viewport: { width: 1024, height: 900 } });
+async function fixture(lang, savedLayout, outputPrefs, deviceScaleFactor = 1) {
+  const page = await browser.newPage({ viewport: { width: 1024, height: 900 }, deviceScaleFactor });
   page.setDefaultTimeout(6000);
   page.on('pageerror', error => errors.push(error.message));
   const locale = JSON.parse(await readFile(path.join('src/locales', `${lang}.json`), 'utf8'));
@@ -85,6 +85,10 @@ async function fixture(lang, savedLayout, outputPrefs) {
       transformCallback: callback => callback,
       convertFileSrc: path => qa.mediaUrls?.[path] ?? '',
       invoke: async (command, args = {}) => {
+        if (command === 'plugin:event|listen' && args.event === 'recording-toolbar-dismiss') {
+          qa.dismiss = args.handler;
+          return 2;
+        }
         if (command === 'plugin:event|listen' && args.event === 'recording-toolbar-start') {
           qa.toolbarStart = args.handler;
           return 1;
@@ -116,7 +120,7 @@ async function fixture(lang, savedLayout, outputPrefs) {
           preflight: { operationId: fields.operationId, checks: qa.checks },
           acknowledgeInterruption: null,
           defaultVideoPath: 'C:/Videos/default.mp4', diskSpace: { low: false },
-          previewSource: { jpeg: '', width: 1920, height: 1080 },
+          previewSource: { jpeg: qa.previewImage || '', width: 1920, height: 1080, ...qa.geometry },
           previewSaved: { path: qa.status.path, markers: [] },
           previewHistory: { id: fields.id, path: qa.history.find(row => row.id === fields.id)?.path, markers: [1000] },
           start: { phase: 'recording', elapsedMs: 0 }, pickRegion: qa.status,
@@ -155,8 +159,158 @@ async function showAll(page) {
   await page.locator('[data-rec-layout-all]').click();
 }
 
+const tab = (page, key) => page.locator('[data-rec-tab="' + key + '"]').click();
+async function compactToolbar(lang) {
+  const page = await browser.newPage({ viewport: { width: 744, height: 52 }, deviceScaleFactor: lang === 'zh' ? 1 : 1.75 });
+  page.setDefaultTimeout(6000);
+  page.on('pageerror', e => errors.push(e.message));
+  await page.addInitScript(lang => {
+    localStorage.setItem('toolknit-lang', lang);
+    const status = window.toolbar = { lang, phase: 'recording', annotation: 'off', elapsedMs: 3661000,
+      cameraConfigured: true, cameraVisible: true, microphone: { enabled: true }, systemSound: { enabled: true } };
+    window.__TAURI_INTERNALS__ = {
+      metadata: { currentWindow: { label: 'screen-recording-toolbar' } },
+      invoke: async (command, args) => {
+        if (command !== 'screen_recording_toolbar') return;
+        if (args.action.compact) status.compact = args.action.compact.value;
+        return { ...status };
+      }
+    };
+  }, lang);
+  try {
+    await page.goto(server.resolvedUrls.local[0] + 'recording-toolbar.html');
+    const size = page.locator('#recordingToolbarSize');
+    const visible = () => page.locator('button:visible').evaluateAll(nodes => nodes.map(b => b.id));
+    await size.click();
+    await page.waitForSelector('body.is-mini');
+    await page.setViewportSize({ width: 138, height: 38 });
+    assert.deepEqual(await visible(), ['recordingToolbarSize']);
+    assert.equal(await page.locator('time').textContent(), '01:01:01');
+    assert.ok(await page.locator('.recording-toolbar-dot').isVisible());
+    assert.equal(await size.getAttribute('aria-expanded'), 'false');
+    const timer = await page.locator('time').boundingBox();
+    assert.ok(timer.x + timer.width < (await size.boundingBox()).x);
+    await page.screenshot({ path: path.join(output, lang + '-compact.png') });
+    await page.evaluate(() => { toolbar.phase = 'paused'; });
+    await page.waitForSelector('body.is-mini[data-phase=paused]');
+    await size.click();
+    await page.waitForSelector('body:not(.is-mini)');
+    await page.setViewportSize({ width: 744, height: 52 });
+    assert.ok((await visible()).includes('recordingToolbarStop'));
+    assert.ok(await page.locator('#recordingToolbarPhase').evaluate(el => el.clientWidth >= el.scrollWidth));
+    assert.equal(await size.getAttribute('aria-expanded'), 'true');
+    await page.screenshot({ path: path.join(output, lang + '-expanded.png') });
+    await size.click();
+    await page.waitForSelector('body.is-mini');
+    await page.evaluate(() => { toolbar.lowSpace = true; });
+    await page.waitForSelector('body:not(.is-mini).is-low-space');
+  } finally {
+    await page.close();
+  }
+}
+
 const cases = [
+  ['studio cards, theme and collapsible source masks survive resize', async (page, lang) => {
+    await page.evaluate(async lang => {
+      const { applyTheme } = await import('/src/app/theme-palette.js');
+      applyTheme(document.documentElement, { mode: lang === 'zh' ? 'light' : 'dark', preset: 'custom', customColor: '#905226' });
+      window.dispatchEvent(new Event('toolknit-theme-change'));
+    }, lang);
+    for (const [width, height] of [[1280,720], [1366,768], [1920,1080], [1400,900]]) {
+      await page.setViewportSize({ width, height });
+      const bounds = await page.evaluate(() => {
+        const poster = document.querySelector('.rec-poster');
+        return [poster.scrollWidth - poster.clientWidth, poster.scrollHeight - poster.clientHeight,
+          q('scroll').scrollWidth - q('scroll').clientWidth, q('start').getBoundingClientRect().bottom - innerHeight];
+      });
+      assert.ok(bounds.every(n => n <= 1), width + ': ' + bounds);
+    }
+    await page.waitForFunction(() => getComputedStyle(q('float').nextElementSibling).backgroundColor === getComputedStyle(q('start')).backgroundColor);
+    assert.equal(await page.evaluate(() => qa.calls.filter(c => c.action === 'setupToolbar').at(-1).themeColor), '#905226');
+    await page.screenshot({ path: path.join(output, lang + '-setup.png') });
+    await page.evaluate(() => {
+      const canvas = document.createElement('canvas');
+      canvas.width = 1280;
+      canvas.height = 720;
+      const ctx = canvas.getContext('2d');
+      ctx.fillStyle = '#334756';
+      ctx.fillRect(0, 0, 1280, 720);
+      ctx.fillStyle = '#deecfa';
+      ctx.fillRect(320, 180, 640, 360);
+      qa.previewImage = canvas.toDataURL('image/jpeg').split(',')[1];
+    });
+    const field = name => page.locator('[data-rec-' + name + ']');
+    await field('preview-source').click();
+    await field('mask-draw').click();
+    await field('source-image').scrollIntoViewIfNeeded();
+    const rect = await field('source-image').boundingBox();
+    const parent = await field('source-stage').boundingBox();
+    assert.ok(rect.width >= 640 && Math.abs(rect.x + rect.width/2 - parent.x - parent.width/2) < 1);
+    assert.ok((await field('mask-draw').boundingBox()).y >= rect.y + rect.height + 15);
+    await page.mouse.move(rect.x + rect.width * .25, rect.y + rect.height * .25);
+    await page.mouse.down();
+    await page.mouse.move(rect.x + rect.width * .75, rect.y + rect.height * .75);
+    await page.mouse.up();
+    await page.screenshot({ path: path.join(output, lang + '-mask.png') });
+    assert.equal(await page.locator('.screen-recording-mask').count(), 1, JSON.stringify(rect));
+    await field('preview-source').click();
+    assert.ok(await field('mask-actions').isHidden());
+    await page.setViewportSize({ width: 1024, height: 720 });
+    await field('preview-source').click();
+    await page.locator('.screen-recording-mask').waitFor();
+    const ratio = await page.evaluate(() => document.querySelector('.screen-recording-mask').getBoundingClientRect().width / q('source-image').getBoundingClientRect().width);
+    assert.ok(Math.abs(ratio - .5) < .01);
+    await field('preview-source').click();
+    await page.evaluate(() => qa.geometry = { width: 1080, height: 1920 });
+    await field('preview-source').click();
+    await field('message').waitFor();
+    assert.ok(await field('source-image').isHidden());
+    await field('mask-undo').click();
+    assert.equal(await page.locator('.screen-recording-mask').count(), 0);
+    for (const [width, height] of [[1080,1920], [3440,1440]]) {
+      await page.evaluate(([width, height]) => qa.geometry = { width, height }, [width, height]);
+      await field('preview-source').click();
+      const image = await field('source-image').boundingBox();
+      assert.ok(Math.abs(image.width / image.height - width / height) < .002);
+      await field('preview-source').click();
+    }
+    await tab(page, 'advanced');
+    await page.screenshot({ path: path.join(output, lang + '-advanced.png') });
+  }],
+  ['setup dismissal persists without closing the page and is reversible', async page => {
+    await page.waitForFunction(() => qa.dismiss);
+    await page.evaluate(() => qa.dismiss());
+    await page.waitForFunction(() => !q('float').checked);
+    await reopen(page);
+    await ready(page);
+    await page.waitForFunction(() => qa.calls.filter(c => c.action === 'setupToolbar').length >= 4);
+    const setup = () => page.evaluate(() => qa.calls.filter(c => c.action === 'setupToolbar').at(-1));
+    assert.equal((await setup()).visible, false);
+    assert.equal((await setup()).pageOpen, true);
+    await page.locator('[data-rec-float]').check();
+    await page.waitForFunction(() => qa.calls.filter(c => c.action === 'setupToolbar').at(-1).visible);
+    assert.ok(await page.locator('[data-rec-start]').isEnabled());
+  }],
+  ['background and opt-out saves keep the setup page and never open an editor', async page => {
+    for (const autoEdit of [false, undefined]) {
+      if (autoEdit === undefined) {
+        await tab(page, 'advanced');
+        await page.locator('[data-rec-show-main]').uncheck();
+      }
+      await page.evaluate(() => { qa.status = { phase: 'recording', elapsedMs: 900 }; });
+      await page.locator('[data-rec-pause-toggle]').waitFor();
+      assert.ok(await page.locator('[data-rec-quality]').isDisabled());
+      assert.ok(await page.locator('[data-rec-frame-rate]').isDisabled());
+      await page.evaluate(autoEdit => {
+        qa.status = { phase: 'saved', path: 'C:/Videos/no-preview.mp4', elapsedMs: 1000, autoEdit };
+      }, autoEdit);
+      await page.locator('[data-rec-saved-path]').waitFor();
+      assert.equal(await page.locator('[data-rec-setup]').isVisible(), true);
+      assert.equal(await page.evaluate(() => qa.calls.some(c => c.action === 'previewSaved')), false);
+    }
+  }],
   ['main window preferences survive restart independently of toolbar visibility', async (page, lang) => {
+    await tab(page, 'advanced');
     await page.locator('[data-rec-minimize-main]').uncheck();
     await page.locator('[data-rec-show-main]').uncheck();
     assert.match(await page.locator('[data-rec-main-hint]').textContent(), /系统托盘|system tray/);
@@ -173,7 +327,7 @@ const cases = [
   ['component defaults, keyboard dismissal and saved layouts survive a fresh session', async (page, lang) => {
     const field = name => page.locator('[data-rec-' + name + ']');
     const toggle = part => page.locator('[data-layout-part="' + part + '"]');
-    for (const name of ['source', 'audio', 'quality', 'frame-rate', 'cursor', 'history', 'start', 'choose', 'rate-info']) {
+    for (const name of ['source', 'audio', 'quality', 'frame-rate', 'start', 'choose', 'rate-info']) {
       assert.ok(await field(name).isVisible(), name);
     }
     for (const name of ['container','codec','camera','mark','profiles','stop-minutes','size-estimate']) {
@@ -187,24 +341,28 @@ const cases = [
     await page.keyboard.press('Escape');
     assert.ok(await field('layout-panel').isHidden());
     assert.equal(await page.evaluate(() => document.activeElement === q('components')), true);
+    await tab(page, 'advanced');
     assert.ok(await field('container').isVisible());
     assert.ok(await field('history').isHidden());
     await field('compact').click();
     assert.ok(await field('container').isHidden());
     assert.ok(await field('cursor').isHidden());
+    await tab(page, 'settings');
     assert.ok(await field('audio').isVisible());
-    assert.ok(await field('audio-slot').isVisible());
+    assert.ok(await field('audio').isVisible());
     const saved = await page.evaluate(() => localStorage.getItem('toolknit.screenRecording.layout.v1'));
     assert.ok(saved);
     const next = await fixture(lang, saved);
     try {
       assert.equal(await next.locator('[data-rec-compact]').getAttribute('aria-pressed'), 'true');
       await next.locator('[data-rec-compact]').click();
+      await tab(next, 'advanced');
       assert.ok(await next.locator('[data-rec-container]').isVisible());
       assert.ok(await next.locator('[data-rec-history]').isHidden());
       await next.locator('[data-rec-components]').click();
       await next.locator('[data-rec-layout-reset]').click();
       assert.ok(await next.locator('[data-rec-container]').isHidden());
+      await tab(next, 'history');
       assert.ok(await next.locator('[data-rec-history]').isVisible());
     } finally { await next.close(); }
     await field('components').click();
@@ -216,8 +374,9 @@ const cases = [
   ['hidden settings keep the exact recording request and leave stop available', async page => {
     const field = name => page.locator('[data-rec-' + name + ']');
     await showAll(page);
-    assert.ok(await field('audio-slot').isHidden());
+    assert.ok(await field('audio').isVisible());
     await field('frame-rate').selectOption('120');
+    await tab(page, 'advanced');
     await field('countdown').selectOption('0');
     await field('stop-minutes').fill('5');
     await field('split-mb').fill('800');
@@ -232,7 +391,9 @@ const cases = [
     assert.equal(await field('include-toolbar').isChecked(), true);
     assert.equal(await page.evaluate(() => JSON.parse(localStorage.getItem('toolknit.screenRecording.output.v1')).hideMainOnStart), false);
     await field('include-toolbar').uncheck();
+    await tab(page, 'settings');
     await field('microphone').check();
+    await tab(page, 'advanced');
     await field('camera').check();
     await field('preflight').click();
     await settled(page);
@@ -241,6 +402,7 @@ const cases = [
     await page.keyboard.press('Escape');
     for (const name of ['source','options','audio','history','camera-control','profiles','mark']) assert.ok(await field(name).isHidden(),name);
     assert.ok(await field('hidden-summary').isVisible());
+    await tab(page, 'settings');
     assert.ok(await field('choose').isVisible());
     await field('start').click();
     await page.waitForFunction(() => qa.calls.some(c => c.action === 'start'));
@@ -261,6 +423,7 @@ const cases = [
   ['hidden invalid limits can be fixed, and the layout picker fits small screens', async (page, lang) => {
     const field = name => page.locator('[data-rec-' + name + ']');
     await showAll(page);
+    await tab(page, 'advanced');
     await field('stop-minutes').fill('0');
     await field('compact').click();
     await field('fix-limits').click();
@@ -311,7 +474,7 @@ const cases = [
     const rate = page.locator('[data-rec-frame-rate]');
     assert.equal(await rate.inputValue(), '30');
     assert.match(await page.locator('[data-rec-rate-info]').textContent(), /180/);
-    assert.equal(await page.locator('.screen-recording-layout .rec-toggle input[role=switch]').count(), 11);
+    assert.equal(await page.locator('.screen-recording-controls .rec-toggle input[role=switch]').count(), 11);
     assert.ok(await page.locator('[data-rec-application-field]').isHidden());
     assert.ok(await page.locator('[data-rec-tracks-field]').isHidden());
     assert.ok(await page.evaluate(() => [...document.querySelectorAll('.rec-switch-field')].every(field => {
@@ -338,6 +501,7 @@ const cases = [
     assert.equal(await rate.inputValue(), '180');
     await source.selectOption('monitor:1');
     await showAll(page);
+    await tab(page, 'advanced');
     await page.locator('[data-rec-hide-main]').uncheck();
     await page.locator('[data-rec-profile-name]').fill('180 FPS');
     await page.locator('[data-rec-profile-save]').click();
@@ -361,6 +525,7 @@ const cases = [
       } });
     });
     await page.locator('[data-rec-pause-toggle]').waitFor();
+    await tab(page, 'history');
     await page.locator('[data-history-action="review"]').click();
     await page.waitForFunction(() => !q('trim-end').disabled);
     await page.evaluate(() => {
@@ -375,7 +540,7 @@ const cases = [
     const cut = await page.locator('[data-rec-cuts] button').innerText();
     assert.match(cut, /00:00:00\.750/);
     await page.evaluate(() => { qa.status = { phase: 'saved', path: 'C:/Videos/new.mp4', elapsedMs: 2000 }; });
-    await page.locator('[data-rec-saved-path]').waitFor();
+    await page.locator('[data-rec-review-notice]').waitFor();
     assert.deepEqual(await page.evaluate(() => qa.calls.filter(c => ['previewHistory', 'previewSaved', 'saveChapterTitles', 'trim'].includes(c.action))),
       [{ action: 'previewHistory', id: 1 }]);
     assert.equal(await page.evaluate(() => q('video').src), 'blob:history-A');
@@ -384,6 +549,7 @@ const cases = [
     assert.equal(await page.locator('[data-rec-cuts] button').innerText(), cut);
     assert.equal(await page.locator('[data-rec-trim-start]').inputValue(), '0.9');
     await page.locator('[data-rec-review-latest]').click();
+    await page.locator('[data-rec-discard] [value=leave]').click();
     await page.waitForFunction(() => q('video').src === 'blob:saved-B');
     assert.equal(await page.evaluate(() => qa.calls.filter(c => c.action === 'previewSaved').length), 1);
     assert.equal(await page.locator('[data-rec-review-notice]').isHidden(), true);
@@ -391,10 +557,11 @@ const cases = [
   ['saving while a history preview loads does not replace the pending selection', async page => {
     await page.evaluate(() => { qa.hold('previewHistory'); qa.status = { phase: 'recording', elapsedMs: 500 }; });
     await page.locator('[data-rec-pause-toggle]').waitFor();
+    await tab(page, 'history');
     await page.locator('[data-history-action="review"]').click();
     await page.waitForFunction(() => qa.pending('previewHistory'));
     await page.evaluate(() => { qa.status = { phase: 'saved', path: 'C:/Videos/new.mp4', elapsedMs: 2000 }; });
-    await page.locator('[data-rec-saved-path]').waitFor();
+    await page.locator('[data-rec-review-notice]').waitFor();
     assert.equal(await page.evaluate(() => qa.calls.some(c => c.action === 'previewSaved')), false);
     await page.evaluate(() => qa.release('previewHistory', { id: 1, path: qa.history[0].path, markers: [1000] }));
     await page.locator('[data-rec-review-marks] input').waitFor();
@@ -413,7 +580,7 @@ const cases = [
       await page.evaluate(name => { qa.status = { phase: 'saved', path: 'C:/Videos/' + name + '.mp4', elapsedMs: 2000 }; }, name);
       await panel.waitFor();
       assert.equal(await previews(), 1);
-      assert.equal(await page.evaluate(() => document.activeElement === q('review-close')), true);
+      assert.equal(await page.evaluate(() => document.activeElement === q('player')), true);
       assert.equal(await page.evaluate(() => {
         const bounds = q('review-panel').getBoundingClientRect();
         return bounds.top >= 0 && q('trim-start').getBoundingClientRect().bottom <= innerHeight;
@@ -450,6 +617,7 @@ const cases = [
     assert.deepEqual(await page.evaluate(() => qa.calls.filter(c => c.action === 'setupToolbar').map(c => c.visible)), [true, false, true]);
     await page.evaluate(() => { qa.stale(); });
     assert.equal(await page.evaluate(() => qa.calls.some(c => c.action === 'preflight')), false);
+    await tab(page, 'advanced');
     await page.locator('[data-rec-countdown]').selectOption('3');
     await page.evaluate(() => { qa.toolbarStart(); });
     await page.waitForFunction(() => qa.calls.some(c => c.action === 'toolbarAvailability' && !c.canStart && c.countdown > 0));
@@ -520,6 +688,7 @@ const cases = [
     await page.waitForFunction(() => qa.calls.some(call => call.action === 'retrySave'));
     await page.locator('[data-rec-review-panel]').waitFor();
     await page.locator('[data-rec-review-close]').click();
+    await tab(page, 'history');
     const recovery = page.locator('[data-recovery-save-as]');
     await recovery.click();
     await page.waitForFunction(() => qa.calls.some(call => call.action === 'recover'));
@@ -529,6 +698,7 @@ const cases = [
     assert.equal(await page.evaluate(() => qa.calls.some(call => call.action === 'start')), false);
   }],
   ['partial recovery keeps its retry actions when refreshing fails', async (page, lang) => {
+    await tab(page, 'history');
     const recording = page.locator('[data-rec-recovery-list] li').filter({ hasText: 'current-recovery.mp4' });
     const recover = recording.locator('[data-recovery-id]').first();
     await page.evaluate(() => {
@@ -568,6 +738,10 @@ const cases = [
     assert.equal(await page.evaluate(() => qa.calls.some(call => call.action === 'start')), false);
     await page.locator('[data-rec-diagnosis]').click();
     const dialog = page.locator('.capture-report');
+    await dialog.locator('[data-summary=issues]').waitFor();
+    assert.ok(await dialog.locator('code').isHidden());
+    await page.screenshot({ path: path.join(output, 'report-' + await page.evaluate(() => window.__screenRecordingI18nFixture.lang) + '.png') });
+    await dialog.locator('summary').click();
     await dialog.getByText('hresult:0xC00D6D60').waitFor();
     assert.equal(await dialog.locator('code').textContent(), await page.evaluate(() => qa.calls.find(call => call.action === 'preflight').operationId));
     assert.match(await dialog.locator('ul').textContent(), /编码|encoder/i);
@@ -602,6 +776,7 @@ const cases = [
       qa.history.unshift(row);
       qa.status = { phase: 'saved', path: row.path, elapsedMs: row.durationMs, operationId: id };
     }, operationId);
+    await page.locator('[data-rec-review-close]').click();
     await page.locator('[data-rec-saved-path]').waitFor();
     const dialog = page.locator('.capture-report');
     await diagnosis.click();
@@ -615,11 +790,14 @@ const cases = [
     await page.evaluate(() => { qa.status = { phase: 'idle', elapsedMs: 0 }; });
     await ready(page);
     await reopen(page);
+    await tab(page, 'history');
     const historyDiagnosis = page.locator('[data-history-action=diagnosis]');
     await historyDiagnosis.waitFor();
     assert.equal(await historyDiagnosis.count(), 1);
     await historyDiagnosis.focus();
     await page.keyboard.press('Enter');
+    await dialog.locator('[data-summary=warnings]').waitFor();
+    await dialog.locator('summary').click();
     await dialog.getByText(/hresult:0x88890004/).waitFor();
     assert.equal(await dialog.locator('code').textContent(), operationId);
     await page.screenshot({ path: path.join(output, `history-operation-diagnostics-${await page.locator('html').getAttribute('lang')}.png`) });
@@ -638,18 +816,21 @@ const cases = [
     const operationId = 'op-00000000000000000000000000000001';
     await page.evaluate(id => { qa.interruptions = [id]; }, operationId);
     await reopen(page);
+    await tab(page, 'history');
     await page.locator('[data-rec-interruption-list] li').waitFor();
     await page.locator('[data-rec-recovery-list]').getByText('current-recovery.mp4').waitFor();
     await page.locator('[data-rec-interruption-list]').getByRole('button', { name: /查看本次诊断|View operation diagnostics/ }).click();
     assert.equal(await page.locator('.capture-report code').textContent(), operationId);
   }],
   ['a recovery-file read failure preserves cached files and new interruptions', async page => {
+    await tab(page, 'history');
     await page.locator('[data-rec-recovery-list]').getByText('current-recovery.mp4').waitFor();
     await page.evaluate(() => {
       qa.interruptions = ['op-00000000000000000000000000000001'];
       qa.hold('recoveries');
     });
     await reopen(page);
+    await tab(page, 'history');
     const interruption = page.locator('[data-rec-interruption-list] li');
     await interruption.getByText(/暂时无法确认|could not be checked/).waitFor();
     await page.evaluate(() => qa.release('recoveries', 'unavailable', true));
@@ -669,6 +850,7 @@ const cases = [
   ['an interruption read failure preserves known interruptions and fresh recovery files', async page => {
     await page.evaluate(() => { qa.interruptions = ['op-00000000000000000000000000000001']; });
     await reopen(page);
+    await tab(page, 'history');
     const interruption = page.locator('[data-rec-interruption-list] li');
     await interruption.waitFor();
     await page.evaluate(() => {
@@ -676,6 +858,7 @@ const cases = [
       qa.hold('interruptions');
     });
     await reopen(page);
+    await tab(page, 'history');
     await page.locator('[data-rec-recovery-list]').getByText('fresh-recovery.mp4').waitFor();
     await page.evaluate(() => qa.release('interruptions', 'unavailable', true));
     await page.locator('[data-rec-interruptions-error]').waitFor();
@@ -852,6 +1035,7 @@ const cases = [
   }],
   ['old profile save cannot clear new input or replace current selection', async page => {
     await showAll(page);
+    await tab(page, 'advanced');
     await page.locator('[data-rec-profile-name]').fill('Original profile');
     await page.evaluate(() => qa.hold('saveProfile'));
     await page.locator('[data-rec-profile-save]').click();
@@ -863,6 +1047,7 @@ const cases = [
     assert.equal(await page.locator('[data-rec-profile-list]').inputValue(), 'current');
   }],
   ['dependency retry from a closed page cannot start a new recording', async page => {
+    await tab(page, 'advanced');
     await page.locator('[data-rec-recovery]').check();
     await page.locator('[data-rec-countdown]').selectOption('0');
     await page.evaluate(() => qa.available = false);
@@ -890,6 +1075,7 @@ const cases = [
   }],
   ['confirmation from a closed page cannot delete a recording after reopen', async page => {
     await page.evaluate(() => qa.hold('dialogConfirm'));
+    await tab(page, 'history');
     await page.locator('[data-history-action="deleteHistory"]').click();
     await page.waitForFunction(() => qa.pending('dialogConfirm'));
     await reopen(page);
@@ -899,6 +1085,7 @@ const cases = [
   }],
   ['late history failure cannot announce on a reopened page', async page => {
     await page.evaluate(() => qa.hold('deleteHistory'));
+    await tab(page, 'history');
     await page.locator('[data-history-action="deleteHistory"]').click();
     await page.waitForFunction(() => qa.pending('deleteHistory'));
     await reopen(page);
@@ -908,6 +1095,7 @@ const cases = [
   }],
   ['a replaced history file retains the entry and explains how to remove it', async page => {
     await page.evaluate(() => qa.hold('deleteHistory'));
+    await tab(page, 'history');
     await page.locator('[data-history-action="deleteHistory"]').click();
     await page.waitForFunction(() => qa.pending('deleteHistory'));
     await page.evaluate(() => qa.release('deleteHistory', 'historyIdentityMismatch', true));
@@ -919,6 +1107,7 @@ const cases = [
   }],
   ['a deletion already submitted refreshes current history when it finishes', async page => {
     await page.evaluate(() => qa.hold('deleteHistory'));
+    await tab(page, 'history');
     await page.locator('[data-history-action="deleteHistory"]').click();
     await page.waitForFunction(() => qa.pending('deleteHistory'));
     await reopen(page);
@@ -937,6 +1126,7 @@ const cases = [
     assert.equal(await page.locator('[data-rec-message]').textContent(), '');
   }],
   ['recording continues across page close and fresh native status is restored', async page => {
+    await tab(page, 'advanced');
     await page.locator('[data-rec-countdown]').selectOption('0');
     await page.evaluate(() => qa.hold('start'));
     await page.locator('[data-rec-start]').click();
@@ -966,13 +1156,16 @@ const cases = [
     await settled(page);
     assert.equal(await page.locator('[data-rec-output]').textContent(), 'C:/Videos/chosen.mp4');
     await showAll(page);
+    await tab(page, 'advanced');
     await page.locator('[data-rec-profile-name]').fill('New profile');
     await page.locator('[data-rec-profile-save]').click();
     await settled(page);
     assert.equal(await page.locator('[data-rec-profile-name]').inputValue(), '');
+    await tab(page, 'history');
     await page.locator('[data-history-action="deleteHistory"]').click();
     await page.waitForFunction(() => qa.toasts.length === 1);
     assert.equal(await page.evaluate(() => qa.calls.filter(call => call.action === 'deleteHistory').length), 1);
+    await tab(page, 'advanced');
     await page.locator('[data-rec-recovery]').check();
     await page.locator('[data-rec-countdown]').selectOption('0');
     await page.evaluate(() => qa.available = false);
@@ -987,7 +1180,9 @@ const cases = [
 
 try {
   for (const lang of ['zh', 'en']) {
+    await compactToolbar(lang);
     for (const [name, run] of cases) {
+      if (process.env.TOOLKNIT_RECORDING_CASE && !name.includes(process.env.TOOLKNIT_RECORDING_CASE)) continue;
       const page = await fixture(lang);
       try { await run(page, lang); results.push({ lang, name, passed: true }); }
       catch (error) { results.push({ lang, name, passed: false, error: error.message }); }
@@ -995,9 +1190,10 @@ try {
     }
   }
   await writeFile(path.join(output, 'results.json'), JSON.stringify({ results, errors }, null, 2));
-  for (const [lang, theme, width] of [['zh', 'light', 1024], ['en', 'dark', 700],
-    ['en', 'dark', 1024], ['en', 'dark', 1440]]) {
-    const page = await fixture(lang);
+  for (const [lang, theme, width, scale] of [['zh', 'light', 1024, 1], ['en', 'dark', 700, 1.75],
+    ['en', 'dark', 1024, 1.5], ['en', 'dark', 1440, 1.25]]) {
+    const page = await fixture(lang, undefined, undefined, scale);
+    assert.equal(await page.evaluate(() => devicePixelRatio), scale);
     await page.setViewportSize({ width, height: 900 });
     await showAll(page);
     await page.evaluate(async theme => {
@@ -1008,6 +1204,7 @@ try {
       qa.history = [{ id: 42, path: 'C:/Videos/ToolKnit-2026-12-14_10-30-00-123.mp4',
         savedAtMs: 1797244200000, durationMs: 65000, operationId: `op-${'a'.repeat(32)}` }];
     });
+    await tab(page, 'history');
     await page.locator('[data-history-refresh]').click();
     await page.locator('[data-history-list] li').waitFor();
     const beforeFonts = await page.locator('.screen-recording-workbench').evaluate(node => ({
@@ -1081,9 +1278,10 @@ try {
       && button.right <= (layout.historyList.right ?? layout.bounds.right) + 1
       && button.scrollWidth <= button.clientWidth + 1),
     `${lang} ${width}px history actions fit and remain readable: ${JSON.stringify(evidence)}`);
-    for (const selector of ['.screen-recording-workbench h1', '[data-rec-source]', '[data-rec-refresh]',
+    for (const selector of ['[data-rec-source]', '[data-rec-refresh]',
       '[data-rec-preview-source]', '[data-rec-choose]', '[data-rec-container]', '[data-rec-start]',
       '[data-rec-preflight]', '[data-rec-profile-list]', '[data-rec-profile-save]']) {
+      await tab(page, /container|preflight|profile/.test(selector) ? 'advanced' : 'settings');
       const control = page.locator(selector);
       assert.equal(await control.isVisible(), true, `${lang} ${selector} is visible`);
       if (selector !== '[data-rec-profile-save]' && await control.evaluate(node => node.matches('button, select, input'))) {

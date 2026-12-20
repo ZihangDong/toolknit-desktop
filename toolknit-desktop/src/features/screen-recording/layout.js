@@ -63,8 +63,7 @@ export function initRecordingLayout({ overlay, scope, find, onChange }) {
   const switches = [...panel.querySelectorAll('[data-layout-part]')];
   const elements = [...overlay.querySelectorAll('[data-rec-part]')];
   const options = find('options');
-  const audio = find('audio'), audioSlot = find('audio-slot');
-  const wide = view.matchMedia('(min-width: 661px)');
+
   const layout = defaults();
   let compact = false;
   const visible = key => compact ? basics.has(key) : layout[key];
@@ -75,16 +74,6 @@ export function initRecordingLayout({ overlay, scope, find, onChange }) {
       if (typeof saved?.parts?.[key] === 'boolean') layout[key] = saved.parts[key];
     }
   } catch { /* Preferences are optional. */ }
-
-  function reflowAudio() {
-    // Reuse the same fieldset so changing layouts keeps devices, meters and handlers.
-    const inSidebar = wide.matches && visible('audio') && !visible('profiles')
-      && !options.hasAttribute('data-layout-hidden');
-    if (inSidebar === audioSlot.contains(audio)) return;
-    if (inSidebar) audioSlot.append(audio);
-    else options.before(audio);
-  }
-  scope.event(wide, 'change', reflowAudio);
 
   function apply() {
     compactButton.setAttribute('aria-pressed', String(compact));
@@ -97,8 +86,11 @@ export function initRecordingLayout({ overlay, scope, find, onChange }) {
     for (const el of elements) {
       el.toggleAttribute('data-layout-hidden', !el.dataset.recPart.split(' ').every(visible));
     }
-    options.toggleAttribute('data-layout-hidden', !options.querySelector(':scope > :not(legend, [data-layout-hidden])'));
-    reflowAudio();
+    for (const group of options.querySelectorAll('.rec-option-group')) {
+      group.hidden = !group.querySelector('[data-rec-part]:not([data-layout-hidden])');
+    }
+    options.toggleAttribute('data-layout-hidden', !options.querySelector('.rec-option-group:not([hidden])'));
+
   }
 
   function commit() {

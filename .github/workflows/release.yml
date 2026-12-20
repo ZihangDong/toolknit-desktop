@@ -7,9 +7,13 @@ on:
   workflow_dispatch:
     inputs:
       tag:
-        description: Existing vMAJOR.MINOR.PATCH tag to build from main
+        description: Expected vMAJOR.MINOR.PATCH (existing tag required unless preparing a candidate)
         required: true
         type: string
+      candidate:
+        description: Validate the current main commit and upload artifacts only, without publishing a tag
+        type: boolean
+        default: false
 
 concurrency:
   group: release-${{ inputs.tag || github.ref_name }}
@@ -20,7 +24,7 @@ jobs:
     if: github.event_name != 'workflow_dispatch' || github.ref == 'refs/heads/main'
     uses: ./.github/workflows/browser-smoke.yml
     with:
-      ref: ${{ inputs.tag || github.ref }}
+      ref: ${{ inputs.candidate && github.sha || inputs.tag || github.ref }}
   build-windows:
     needs: browser-smoke
     if: github.event_name != 'workflow_dispatch' || github.ref == 'refs/heads/main'
@@ -36,13 +40,14 @@ jobs:
         uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
         with:
           fetch-depth: 0
-          ref: ${{ inputs.tag || github.ref }}
+          ref: ${{ inputs.candidate && github.sha || inputs.tag || github.ref }}
 
       - name: Validate release tag and versions
         shell: pwsh
         env:
           RELEASE_TAG: ${{ github.ref_name }}
           DISPATCH_RELEASE_TAG: ${{ inputs.tag }}
+          CANDIDATE_ONLY: ${{ inputs.candidate }}
         run: |
           $tag = $env:RELEASE_TAG
           if ($env:DISPATCH_RELEASE_TAG) {
@@ -56,9 +61,17 @@ jobs:
           git fetch origin main --no-tags
           if ($LASTEXITCODE -ne 0) { throw "Unable to fetch main for release validation" }
           $releaseCommit = git rev-parse HEAD
-          $tagCommit = git rev-parse --verify "refs/tags/${tag}^{commit}"
-          if ($LASTEXITCODE -ne 0 -or $tagCommit -ne $releaseCommit) {
-            throw "Release checkout must match the existing tag $tag"
+          if ($env:CANDIDATE_ONLY -eq 'true') {
+            if ($env:GITHUB_EVENT_NAME -ne 'workflow_dispatch' -or $env:GITHUB_REF -ne 'refs/heads/main' -or
+                $releaseCommit -ne $env:GITHUB_SHA -or $releaseCommit -ne (git rev-parse origin/main)) {
+              throw "Candidate must match the dispatched main commit"
+            }
+            if (git tag --list $tag) { throw "Candidate tag $tag already exists" }
+          } else {
+            $tagCommit = git rev-parse --verify "refs/tags/${tag}^{commit}"
+            if ($LASTEXITCODE -ne 0 -or $tagCommit -ne $releaseCommit) {
+              throw "Release checkout must match the existing tag $tag"
+            }
           }
           git merge-base --is-ancestor $releaseCommit origin/main
           if ($LASTEXITCODE -ne 0) {
@@ -265,8 +278,22 @@ jobs:
           retention-days: 7
           if-no-files-found: warn
 
+      - name: Upload accepted candidate without creating a tag
+        if: success() && steps.installer.outcome == 'success' && inputs.candidate
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7
+        with:
+          name: desktop-candidate-${{ github.sha }}
+          retention-days: 14
+          if-no-files-found: error
+          path: |
+            ${{ steps.installer.outputs.installer }}
+            ${{ steps.installer.outputs.checksum }}
+            ${{ steps.installer.outputs.current_user_installer }}
+            ${{ steps.installer.outputs.current_user_checksum }}
+            toolknit-desktop/src-tauri/resources/taskbar-appearance/TranslucentTB-2026.4-source.zip
+
       - name: Upload to Release
-        if: success() && steps.installer.outcome == 'success'
+        if: success() && steps.installer.outcome == 'success' && !inputs.candidate
         uses: softprops/action-gh-release@3bb12739c298aeb8a4eeaf626c5b8d85266b0e65 # v2
         with:
           tag_name: ${{ inputs.tag || github.ref_name }}

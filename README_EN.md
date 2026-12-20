@@ -36,7 +36,7 @@ Most need no account. Supported file tasks run locally in your browser. Network 
 
 ### Then bring it to your desktop
 
-The 3.5.0 release candidate includes **95 desktop tools across 12 categories**. The stable 3.4.0 release has **92 desktop tools across 12 categories**. The 75 tools in V3.3 are listed in the historical catalog below.
+The 3.5.0 release candidate includes **95 desktop tools across 12 categories**. The stable 3.4.0 release has **92 desktop tools across 12 categories**. The catalog below links to the V3.3 archive.
 
 V3.4 adds **PDF to PPT** for exporting selected pages as image-based PPTX at 144, 200 or 300 DPI. Each slide contains a movable, replaceable full-page picture. The tool supports cancellation and local saving.
 
@@ -57,7 +57,7 @@ See [Get started](#08--get-started) for installation requirements and instructio
 
 ### V3.5 release candidate changes
 
-- Screen recording captures a display, window, or region. Pause, annotate, add markers, or send a recording to Subtitle Workbench.
+- Record a display, window, or region with a collapsible toolbar and independently buffered system and microphone audio. Trim the video, edit smooth zoom segments on a separate track, or send it to Subtitle Workbench.
 - Images to PDF improves thumbnail drag reordering. Quick Launcher can hand files off to tools, Subtitle Workbench can edit video by transcript and burn in subtitles, and Task Center can recover supported batch conversions after restart. [V3.5 release candidate notes](docs/desktop-update.en.md)
 
 ### V3.4 updates
@@ -380,25 +380,25 @@ File-size, page, pixel and batch limits vary by tool; support is not unlimited f
 
 ## Complete tool catalog
 
-The archived catalog below lists the V3.3 desktop tools. The 3.5.0 release candidate includes 95 tools, available by category and search on the desktop home page. [Release history](docs/desktop-update.en.md)
+The catalog follows the V3.5 desktop categories. See the [V3.3 archive](https://github.com/ZihangDong/toolknit-desktop/blob/v3.3.0/README_EN.md) for the previous list.
 
 <details>
-<summary><strong>Expand the V3.3 release catalog of 75 desktop tools / 12 categories</strong></summary>
+<summary><strong>Expand the V3.5 candidate catalog of 95 desktop tools / 12 categories</strong></summary>
 
 | Category | Count | Tools |
 | --- | ---: | --- |
-| PDF | 17 | Merge, split, page numbers, crop, export images, export Word, scanned-style PDF, images to PDF, text / Markdown extraction, editor with blank PDF creation, rotate, encrypt, decrypt, compress, text enhancement, Excel to PDF, Word to PDF |
+| PDF | 21 | Merge, split, page numbers, crop, export images, export Word, scanned-style PDF, images to PDF, text / Markdown extraction, editor with blank PDF creation, rotate, encrypt, decrypt, compress, text enhancement, Excel to PDF, Word to PDF, PDF to PPT, PDF to Excel, object removal, redaction |
 | PPT | 7 | Export PDF, export images, extract images, AI text extraction, compress, AI outline, AI draft / PPTX |
-| Image | 7 | Crop, smart color replacement, background removal, format conversion, compress, stitch, icon generator |
+| Image | 10 | Crop, smart color replacement, background removal, format conversion, compress, stitch, icon generator, OCR editor, table scanner, logo designer |
 | Audio | 4 | Format conversion, BPM measurement, trim, extract audio |
-| Video | 3 | Format conversion, full-resolution frame, GIF clipping |
-| Text | 5 | Markdown editor, media transcription, teleprompter, text statistics, text formatting |
+| Video | 4 | Format conversion, full-resolution frame, GIF clipping, screen recording |
+| Text | 7 | Markdown editor, media transcription, teleprompter, text statistics, text formatting, subtitle workbench, meeting notes |
 | Calculator | 5 | Body fat, timestamp, mortgage, interest, password generator |
 | Creative | 4 | Palette extraction, color-space comparison, quick screenshot, typing test |
-| Cleanup | 4 | Quick file search, AI large-file cleanup, C drive cleanup, duplicate files |
+| Cleanup | 12 | Quick file search, AI large-file cleanup, C drive cleanup, duplicate files, quick launcher, content search, document comparison, folder automation, batch rename, task center, workflows, disk usage |
 | AI | 5 | PDF to Markdown, text polishing, translation, document generation, spreadsheet generation |
-| Hardware | 8 | System overview, CPU / memory, GPU / displays, motherboard / firmware, storage / health, network / devices, power / sensors, clipboard history |
-| Developer | 6 | JSON formatting, Base64, URL encoding / decoding, UUID, JWT viewer, Hash & Crypto |
+| Hardware | 9 | System overview, CPU / memory, GPU / displays, motherboard / firmware, storage / health, network / devices, power / sensors, clipboard history, taskbar appearance |
+| Developer | 7 | JSON formatting, Base64, URL encoding / decoding, UUID, JWT viewer, Hash & Crypto, XML tools |
 
 </details>
 

@@ -1,4 +1,4 @@
-//! Graceful shutdown for Windows uninstall. Match the installed executable
+//! Graceful shutdown for Windows setup and uninstall. Match the installed executable
 //! before contacting a window so portable copies and other installs can stay open.
 use super::{dependencies_runtime::IS_CONVERTING, read_initial_lang, runner, screen_recording};
 use runner::ExitIntent;
@@ -133,6 +133,19 @@ unsafe extern "system" fn find_window(hwnd: HWND, context: LPARAM) -> BOOL {
 pub(super) fn dispatch() -> Option<i32> {
     let mut args = std::env::args_os().skip(1);
     let arg = args.next()?;
+    // Setup runs its own packaged helper, never an executable from a
+    // user-selected installation directory. Only ask idle instances to quit.
+    if arg == "--install-prepare" {
+        let target = args.next().map(PathBuf::from);
+        return Some(match (target, args.next(), std::env::current_exe()) {
+            (Some(target), None, Ok(helper))
+                if target.is_absolute() && target.file_name() == helper.file_name() =>
+            {
+                prepare(QUIET, target).unwrap_or(BLOCKED)
+            }
+            _ => BLOCKED,
+        } as i32);
+    }
     let mode = if arg == "--uninstall-prepare" {
         INTERACTIVE
     } else if arg == "--uninstall-prepare-quiet" {
@@ -143,12 +156,15 @@ pub(super) fn dispatch() -> Option<i32> {
     if args.next().is_some() {
         return Some(BLOCKED as i32);
     }
-    Some(prepare(mode).unwrap_or(BLOCKED) as i32)
+    let result = std::env::current_exe()
+        .ok()
+        .and_then(|exe| prepare(mode, exe));
+    Some(result.unwrap_or(BLOCKED) as i32)
 }
 
-fn prepare(mode: usize) -> Option<u32> {
+fn prepare(mode: usize, exe: PathBuf) -> Option<u32> {
     let mut probe = Probe {
-        exe: std::env::current_exe().ok()?.canonicalize().ok()?,
+        exe: exe.canonicalize().ok()?,
         message: message(),
         mode,
         processes: Vec::new(),

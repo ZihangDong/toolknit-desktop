@@ -1,7 +1,8 @@
 param(
   [string]$Compiler = "$env:LOCALAPPDATA\tauri\NSIS\makensis.exe",
   [string]$GeneratedRoot = '',
-  [string]$Payload = ''
+  [string]$Payload = '',
+  [switch]$OverlayOnly
 )
 $ErrorActionPreference = 'Stop'
 $desktopRoot = Split-Path $PSScriptRoot -Parent
@@ -19,7 +20,7 @@ $dataName = "$product-data"
 $appFileName = "$product.exe"
 $guideSource = Join-Path $desktopRoot 'src-tauri\windows\WebView2-Setup-Guide.txt'
 $manufacturer = 'ToolKnit-Installer-QA'
-$taskRoot = Join-Path $desktopRoot "tmp\test-runs\installer-native-$testId"
+$taskRoot = if ($OverlayOnly) { Join-Path $env:TEMP "installer-native-$testId" } else { Join-Path $desktopRoot "tmp\test-runs\installer-native-$testId" }
 $dataDirs = @("$taskRoot\roaming\$dataName", "$taskRoot\roaming\$bundleId", "$taskRoot\local\$bundleId")
 $installRoot = Join-Path $taskRoot 'installed app'
 $uninstallKey = "HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\$product"
@@ -290,8 +291,128 @@ function Installer([string]$name) {
   Compile $script
   return (Join-Path $taskRoot "$name.exe")
 }
+# Exercise the compiled MUI checkbox and callback without launching an app.
+function Test-LaunchChoice {
+  $settings = [regex]::Matches($source, '(?m)^!define MUI_FINISHPAGE_RUN[^\r\n]*') | ForEach-Object { $_.Value }
+  $labels = [regex]::Matches($source, '(?m)^LangString launchToolKnit [^\r\n]*') | ForEach-Object { $_.Value }
+  $script = @'
+Unicode true
+RequestExecutionLevel user
+Name "Installer QA"
+OutFile "finish-qa.exe"
+!include MUI2.nsh
+!include FileFunc.nsh
+__SETTINGS__
+!define MUI_PAGE_CUSTOMFUNCTION_SHOW VerifyChoice
+!insertmacro MUI_PAGE_FINISH
+!insertmacro MUI_LANGUAGE "English"
+!insertmacro MUI_LANGUAGE "SimpChinese"
+__LABELS__
+Function VerifyChoice
+  HideWindow
+  SendMessage $mui.FinishPage.Run ${BM_GETCHECK} 0 0 $0
+  ${If} $0 != ${BST_CHECKED}
+    SetErrorLevel 90
+    Quit
+  ${EndIf}
+  ${GetParameters} $1
+  ${If} $1 == "/uncheck"
+    SendMessage $mui.FinishPage.Run ${BM_SETCHECK} ${BST_UNCHECKED} 0
+  ${EndIf}
+  SetErrorLevel 11
+  GetDlgItem $0 $HWNDPARENT 1
+  System::Call 'user32::PostMessageW(p r0, i ${BM_CLICK}, p 0, p 0)'
+FunctionEnd
+Function RunMainBinary
+  SetErrorLevel 12
+FunctionEnd
+Section
+SectionEnd
+'@
+  $script = $script.Replace('__SETTINGS__', ($settings -join [Environment]::NewLine)).Replace('__LABELS__', ($labels -join [Environment]::NewLine))
+  $file = Join-Path $taskRoot 'finish-qa.nsi'
+  [IO.File]::WriteAllText($file, $script, [Text.UTF8Encoding]::new($false))
+  Compile $file
+  $exe = Join-Path $taskRoot 'finish-qa.exe'
+  Assert ((Run $exe '/default') -eq 12) 'Default finish did not invoke the launch action'
+  Assert ((Run $exe '/uncheck') -eq 11) 'Unchecking launch did not suppress the action'
+  Write-Output 'PASS finish-launch-default-and-opt-out'
+}
+
+# A hidden, isolated window speaks the existing quiet-exit protocol. The
+# installer must contact the exact installed path, not a same-named copy.
+function Test-OverlayExit {
+  $stub = Join-Path $taskRoot 'window-fixture.exe'
+  Add-Type -OutputAssembly $stub -OutputType WindowsApplication -ReferencedAssemblies System.Windows.Forms -TypeDefinition @'
+using System;
+using System.IO;
+using System.Runtime.InteropServices;
+using System.Windows.Forms;
+class InstallerExitFixture : NativeWindow {
+    [DllImport("user32.dll", CharSet = CharSet.Unicode)]
+    static extern int RegisterWindowMessage(string name);
+    static readonly int prepare = RegisterWindowMessage("ToolKnitDesktop.PrepareUninstall.1");
+    static readonly string dir = AppDomain.CurrentDomain.BaseDirectory;
+    protected override void WndProc(ref Message msg) {
+        if (msg.Msg != prepare) { base.WndProc(ref msg); return; }
+        if (msg.WParam.ToInt32() == 2) {
+            File.WriteAllText(dir + "notified", "quiet");
+            if (File.Exists(dir + "busy")) { msg.Result = new IntPtr(1603); return; }
+            msg.Result = new IntPtr(0x544b);
+            Application.ExitThread();
+        }
+    }
+    [STAThread] static void Main(string[] args) {
+        if (args.Length != 0) { Environment.Exit(77); }
+        var window = new InstallerExitFixture();
+        window.CreateHandle(new CreateParams());
+        File.WriteAllText(dir + "ready", "ready");
+        Application.Run();
+        GC.KeepAlive(window);
+    }
+}
+'@
+  $other = Join-Path $taskRoot 'other install'
+  New-Item -ItemType Directory -Path $other | Out-Null
+  $busy = Join-Path $installRoot 'busy'
+  New-Item -ItemType File -Path $busy | Out-Null
+  $fixtures = @()
+  try {
+    foreach ($dir in @($other, $installRoot)) {
+      $app = Join-Path $dir $appFileName
+      Copy-Item -LiteralPath $stub -Destination $app -Force
+      $p = Start-Process -FilePath $app -WindowStyle Hidden -PassThru
+      $fixtures += $p
+      $timer = [Diagnostics.Stopwatch]::StartNew()
+      while (-not (Test-Path -LiteralPath (Join-Path $dir 'ready'))) {
+        Assert ((-not $p.HasExited) -and $timer.ElapsedMilliseconds -lt 10000) 'Fixture did not start'
+        Start-Sleep -Milliseconds 50
+      }
+    }
+    $code = Run $installer "/S /CurrentUser /NS /D=$installRoot"
+    Assert ($code -eq 1603 -and (Test-Path -LiteralPath (Join-Path $installRoot 'notified'))) 'Busy instance did not block setup'
+    Assert ((-not $p.HasExited) -and ((FileHash $app) -eq (FileHash $stub))) 'Busy app was stopped or replaced'
+    $results.Add([pscustomobject]@{case='busy-overlay-preserved';exitCode=$code})
+    Write-Output 'PASS busy-overlay-preserved'
+    Remove-Item -LiteralPath $busy
+    Case 'idle-overlay-auto-exit'
+    Assert ($p.HasExited -and $p.ExitCode -eq 0) 'Target did not exit gracefully'
+    Assert ((-not $fixtures[0].HasExited) -and (-not (Test-Path -LiteralPath (Join-Path $other 'notified')))) 'Another installation was contacted'
+    Write-Output 'PASS same-name-other-path-preserved'
+  } finally {
+    foreach ($p in $fixtures) {
+      if (-not $p.HasExited) { $p.Kill(); $p.WaitForExit(5000) | Out-Null }
+      $p.Dispose()
+    }
+    $target = Join-Path $installRoot $appFileName
+    if ((Test-Path -LiteralPath $target) -and ((FileHash $target) -eq (FileHash $stub))) {
+      Copy-Item -LiteralPath $fixturePayload -Destination $target -Force
+    }
+  }
+}
 $priorUpgrade = $env:TOOLKNIT_INSTALLER_QA_UPGRADE
 try {
+  Test-LaunchChoice
   $installer = Installer 'offline-install'
   $blockedInstallRoot = Join-Path $taskRoot 'blocked app'
   $blockedResources = Join-Path $blockedInstallRoot 'resources'
@@ -308,6 +429,8 @@ try {
   Write-Output 'PASS conflicting-resource-path-blocks-install'
 
   Case 'plain-install-with-guide'
+  Test-OverlayExit
+  if ($OverlayOnly) { return }
   $installedApp = Join-Path $installRoot $appFileName
   $updateLock = [System.Threading.Mutex]::new($false, "Global\$bundleId.update-uninstall")
   try {

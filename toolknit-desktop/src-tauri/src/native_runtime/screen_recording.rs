@@ -193,6 +193,11 @@ struct Recording {
     #[cfg(windows)]
     page_open: bool,
     #[cfg(windows)]
+    toolbar_dark: bool,
+    #[cfg(windows)]
+    toolbar_color: Option<String>,
+    auto_edit: bool,
+    #[cfg(windows)]
     hidden_for_capture: bool,
     #[cfg(windows)]
     capture_page_owned: bool,
@@ -248,6 +253,8 @@ struct AudioStatus {
 #[derive(Default)]
 struct LiveControls {
     annotation: Annotation,
+    #[cfg(all(test, windows))]
+    interrupt_microphone: bool,
     #[cfg(all(test, windows))]
     fail_encoder_start: bool,
     #[cfg(all(test, windows))]
@@ -314,6 +321,7 @@ fn acknowledge_interruption(state: &RecordingState, id: &str) -> Result<(), &'st
 #[serde(rename_all = "camelCase")]
 struct Status {
     phase: Phase,
+    auto_edit: bool,
     frame_rate: u32,
     elapsed_ms: u64,
     path: Option<String>,
@@ -353,6 +361,7 @@ impl Recording {
         let controls = self.controls.as_ref().and_then(|value| value.lock().ok());
         Status {
             phase: self.phase,
+            auto_edit: self.auto_edit,
             frame_rate: self.frame_rate,
             elapsed_ms,
             path: self.path.clone(),
@@ -758,8 +767,13 @@ pub(super) fn on_exit_requested(
 #[derive(Deserialize)]
 #[serde(tag = "action", rename_all = "camelCase")]
 pub(crate) enum RecordingRequest {
+    #[serde(rename_all = "camelCase")]
     SetupToolbar {
         visible: bool,
+        page_open: Option<bool>,
+        #[serde(default)]
+        dark: bool,
+        theme_color: Option<String>,
     },
     #[serde(rename_all = "camelCase")]
     ToolbarAvailability {
@@ -1089,11 +1103,17 @@ pub(crate) async fn screen_recording(
 
     let state = app.state::<RecordingState>();
     match request {
-        RecordingRequest::SetupToolbar { visible } => {
+        RecordingRequest::SetupToolbar { visible, page_open, dark, theme_color } => {
             #[cfg(windows)]
-            toolbar::setup(&app, visible);
+            {
+                state.lock().toolbar_color = theme_color.filter(|color| {
+                    color.len() == 7 && color.starts_with('#') &&
+                        color.as_bytes()[1..].iter().all(u8::is_ascii_hexdigit)
+                });
+                toolbar::setup(&app, page_open.unwrap_or(visible), visible, dark);
+            }
             #[cfg(not(windows))]
-            let _ = visible;
+            let _ = (visible, page_open, dark, theme_color);
             return Ok(serde_json::Value::Null);
         }
         RecordingRequest::ToolbarAvailability {
@@ -1854,6 +1874,7 @@ fn begin(
         }
         recording.phase = Phase::Starting;
         recording.frame_rate = options.frame_rate;
+        recording.auto_edit = origin == StartOrigin::Page && options.show_main_on_finish;
         recording.hidden_for_capture = false;
         recording.capture_page_owned = false;
         recording.operation_id = operation_id.clone();

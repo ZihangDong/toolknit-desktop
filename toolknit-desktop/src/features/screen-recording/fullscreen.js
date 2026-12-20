@@ -16,9 +16,7 @@ export function createFullscreen({ find, media, scope, isTauri, onViewing, toggl
     slider.max = find('seek').max;
     slider.value = String(time);
     timer.textContent = label;
-    const playing = tr(media.paused ? 'playEdit' : 'pauseEdit');
     const sound = tr(media.muted ? 'unmuteEdit' : 'muteEdit');
-    if (play.textContent !== playing) play.textContent = playing;
     if (mute.textContent !== sound) mute.textContent = sound;
   }
 
@@ -72,9 +70,9 @@ export function createFullscreen({ find, media, scope, isTauri, onViewing, toggl
     bar.hidden = true;
     onViewing?.(false);
     if (restoreFocus && enter.isConnected) {
-      enter.focus({ preventScroll: true });
+      player.focus({ preventScroll: true });
       const restoreScroll = () => {
-        if (!active && !review.hidden && !scope.disposed && doc.activeElement === enter) workbench.scrollTop = scrollTop;
+        if (!active && !review.hidden && !scope.disposed && doc.activeElement === player) workbench.scrollTop = scrollTop;
       };
       restoreScroll();
       queue.then(() => view.requestAnimationFrame(restoreScroll));
@@ -122,7 +120,26 @@ export function createFullscreen({ find, media, scope, isTauri, onViewing, toggl
   scope.event(doc, 'fullscreenchange', () => {
     if (!isTauri && active && doc.fullscreenElement !== player) leave();
   });
+  // Space is a studio shortcut even after editing a segment or clicking a button.
+  // Keep text entry, native selection controls and modal surfaces independent.
   scope.event(view, 'keydown', event => {
+    if ((event.code === 'Space' || event.key === ' ') && !event.defaultPrevented && !event.isComposing && event.keyCode !== 229 &&
+        !event.altKey && !event.ctrlKey && !event.metaKey && !event.shiftKey &&
+        !review.closest('[hidden], [inert], [aria-hidden="true"]') && review.getClientRects().length &&
+        !doc.querySelector('dialog[open]') &&
+        ![...doc.querySelectorAll('[role="dialog"][aria-modal="true"]:not([aria-hidden="true"])')]
+          .some(dialog => !dialog.contains(review) && dialog.getClientRects().length) &&
+        !event.target.isContentEditable &&
+        !event.target.closest?.('input:not([type="range"]), textarea, select, [role="textbox"], [role="combobox"], [role="menu"], [role="listbox"]') &&
+        ![...doc.querySelectorAll('[role="menu"], [role="listbox"]')].some(el => el.getClientRects().length) &&
+        !find('toggle-play').disabled) {
+      event.preventDefault();
+      event.stopImmediatePropagation();
+      clearTimeout(clickTimer);
+      if (active) showControls();
+      if (!event.repeat) toggle();
+      return;
+    }
     if (!active) return;
     showControls();
     if (event.key === 'Escape') {
@@ -136,9 +153,6 @@ export function createFullscreen({ find, media, scope, isTauri, onViewing, toggl
         event.preventDefault();
         (event.shiftKey ? exit : play).focus();
       }
-    } else if (event.code === 'Space' && !event.target.closest('button')) {
-      event.preventDefault();
-      if (!event.repeat) toggle();
     } else if (['ArrowLeft', 'ArrowRight'].includes(event.key) && event.target !== slider) {
       event.preventDefault();
       seekTo(media.currentTime * 1000 + (event.key === 'ArrowLeft' ? -5000 : 5000));

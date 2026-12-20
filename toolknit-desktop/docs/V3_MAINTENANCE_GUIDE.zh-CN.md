@@ -8,6 +8,15 @@
 - [离线安装与 WebView2 启动验证](WINDOWS_INSTALLER_VALIDATION.zh-CN.md#v35-验收步骤)
 - [3.5.0 发布说明](../../docs/desktop-update.md) · [English](../../docs/desktop-update.en.md)
 
+### 屏幕录制工作台
+
+- 准备页的 `setupToolbar` 分别传页面存活 `pageOpen` 与准备浮窗偏好计算出的 `visible`，可选 `dark` 和 `themeColor` 同步主题。辅助页先读取状态，布局后发 `ready`；显示后以 `{ painted: presentation }` 回执当前窗口轮次。录制态是否入镜由原录制选项控制，截图通过辅助窗口组临时隐藏。Windows 交互桌面运行 `native_launcher_reopen_pixels` 与 `native_toolbar_visibility_and_capture` 两个忽略项。
+- `data-rec-source-stage` 只负责居中，遮挡坐标相对内部实际图像计算；收起不重置遮挡，换来源重置。普通和全屏预览复用播放器的空格处理，表单和对话框优先。录屏诊断调用 `showCaptureReport(id, { recording: true })`，仅更改展示，保留原 JSON。回归运行 `test:screen-recording-setup-browser` 和 `test:screen-recording-review-browser`。
+
+- 录制态通过 `screen_recording_toolbar` 的 `{ compact: { value, animate } }` 与状态 `compact` 同步；`#recordingToolbarSize` 改变实际窗口尺寸，仅本次录制有效。暂停保持，异常告警展开。新录制默认展开，不写入准备页偏好。
+- `[data-rec-zoom]` 为按钮组，`[data-rec-factor]` 是 1 至 3 的五个半倍步进按钮，选中值读 `aria-pressed`。旧倍率仍可导出。预览与导出同步维护 `zoom-track.js` 和 `zoom.rs`，以原片时间计算稳定区、停留和平滑过渡。
+- 设备线程只向限长队列写入 48 kHz PCM。混音前保存分轨，暂停/静音和分卷不可重置累计采样位置。Windows 运行 `synthetic_audio_survives_native_aac`（忽略项）验证编码后音量和连续性，不打开真实录音设备。
+
 ## V3.3 Word 转 PDF（2026-11-02）
 
 新增 `word-to-pdf` 入口，开发目录为 74 工具 / 12 分类 / 78 CLI/MCP。首页「新功能」按版本分组，V3.3 排在 V3.2 前；V3.2 六项原入口继续保留，后续版本在版本映射中新增分组。Word 渲染复用 Office 依赖门禁，完整 LibreOffice + UNO/Python；不得用浏览器图片化 DOCX 结果替代真实 PDF。原生和 CLI 共享 `src-tauri/resources/office/word-to-pdf.py`，CLI stage 必须在持有锁时复制此驱动。新增命令、事件、边界和测试见 [维护说明](WORD_TO_PDF.zh-CN.md)。

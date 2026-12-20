@@ -567,6 +567,8 @@ pub fn run() {
             file_search::initialize(app.handle());
             workbench::bootstrap(app.handle());
             screen_recording::initialize_interruptions(app.handle());
+            #[cfg(windows)]
+            screen_recording::toolbar::register_capture_group(app.handle());
             screen_recording::hotkeys::initialize(app.handle());
             Ok(())
         })
