@@ -1,10 +1,10 @@
 # ToolKnit Desktop 更新日志
 
-当前桌面正式版为 V3.4（3.4.0）。Windows x64 轻量安装包由七彩云分发。CLI / MCP 从 npm 独立安装，3.3.0 于 2026 年 11 月 15 日发布。
+当前桌面正式版为 V3.5（3.5.0）。Windows x64 轻量安装包由七彩云分发。CLI / MCP 从 npm 独立安装，3.3.0 于 2026 年 11 月 15 日发布。
 
-## V3.5（未发布）
+## V3.5（2026-12-21）
 
-以下是已在当前源码中实现、计划纳入 V3.5.0 的改动，发布日期待定。对照基线为 2026 年 12 月 1 日更新的 V3.4 Windows x64 轻量安装包，构建提交为 `83a4e45`。当前源码目录有 95 项桌面工具，CLI / MCP 源码提供 78 项能力。[3.5.0 发布说明](docs/desktop-update.md#toolknit-desktop-350)
+[Windows x64 正式版](https://github.com/ZihangDong/toolknit-desktop/releases/tag/v3.5.0)。95 项桌面工具，12 个分类。CLI / MCP 源码提供 78 项能力，npm 独立发布。[3.5.0 发布说明](docs/desktop-update.md#toolknit-desktop-350)
 
 ### 新增 Windows 屏幕录制
 

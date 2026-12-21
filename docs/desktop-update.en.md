@@ -1,6 +1,6 @@
 # ToolKnit Desktop 3.5.0
 
-3.5.0 is a Windows x64 release candidate. [Version 3.4.0](#toolknit-desktop-340) remains the current stable download. The candidate adds screen recording, file workflows, keyboard shortcuts, diagnostics, and offline setup.
+[Version 3.5.0](https://github.com/ZihangDong/toolknit-desktop/releases/tag/v3.5.0) is available for Windows x64. The official desktop app is permanently free. This release does not update the npm package.
 
 ## What's in 3.5
 
@@ -17,7 +17,7 @@
 
 Compatible idle instances close during an upgrade. If an older version remains open, save your work and exit from the tray. Launch after installation is checked by default and can be cleared. It does not enable startup at login.
 
-- The lightweight 3.5.0 Windows x64 installer is planned for distribution through Qicaiyun. Links to the installer and the SHA-256 checksum file will be published after the files are uploaded and verified.
+- [Windows x64 installer](https://github.com/ZihangDong/toolknit-desktop/releases/download/v3.5.0/toolknit-desktop_3.5.0_x64-setup.exe) · [SHA-256 checksum](https://github.com/ZihangDong/toolknit-desktop/releases/download/v3.5.0/toolknit-desktop_3.5.0_x64-setup.exe.sha256) · [Official download page](https://toolknit.com/exe.html). The installer is not Authenticode-signed. The `current-user` asset is for in-app updates of per-user installations.
 - Starting with 3.5.0, selecting an update in the app downloads, verifies, and installs it automatically. Confirm the restart when installation finishes. Updates keep the existing installation scope. Current-user updates run without administrator permissions. All-users updates use the Windows administrator prompt when required. The update dialog also offers a link to the official download page. Users on 3.4.0 or earlier use the existing website link for their first upgrade.
 - The app requires Windows 10 version 1803 (build 17134) or later on x64, including Windows 11. Screen capture requires Windows 10 version 2004 or later.
 - The installer runs entirely offline. If ToolKnit reports a missing Microsoft Edge WebView2 Runtime at launch, open `WebView2-Setup-Guide.txt` in the installation folder. Download the Evergreen Standalone Installer for the target Windows architecture on a connected PC, copy it to the offline PC, run it, then reopen ToolKnit. [Bilingual WebView2 setup guide](../toolknit-desktop/src-tauri/windows/WebView2-Setup-Guide.txt)
