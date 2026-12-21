@@ -4,7 +4,7 @@
 
 # ToolKnit Desktop 3.5
 
-> V3.5 is in development and has not been released. Version 3.5.0 is a Windows x64 release candidate. Version 3.4.0 remains the stable download and is available as a lightweight Windows x64 installer. The CLI and MCP are distributed separately through npm. Author-owned source uses the MIT License. [Download and release notes](docs/desktop-update.en.md)
+> [Download V3.5.0](https://github.com/ZihangDong/toolknit-desktop/releases/tag/v3.5.0) for Windows x64. The official desktop app is permanently free. Author-owned code uses the MIT License. CLI and MCP are distributed separately through npm. [Release notes](docs/desktop-update.en.md)
 
 **One toolbox for the little tasks scattered across your desktop.**
 
@@ -36,7 +36,7 @@ Most need no account. Supported file tasks run locally in your browser. Network 
 
 ### Then bring it to your desktop
 
-The 3.5.0 release candidate includes **95 desktop tools across 12 categories**. The stable 3.4.0 release has **92 desktop tools across 12 categories**. The catalog below links to the V3.3 archive.
+Version 3.5.0 includes **95 desktop tools across 12 categories**. The previous 3.4.0 release has **92 desktop tools across 12 categories**. The catalog below links to the V3.3 archive.
 
 V3.4 adds **PDF to PPT** for exporting selected pages as image-based PPTX at 144, 200 or 300 DPI. Each slide contains a movable, replaceable full-page picture. The tool supports cancellation and local saving.
 
@@ -52,13 +52,13 @@ Optionally **encrypt PDFs during conversion** with AES-256, an opening password 
 Available installers are listed on the [Windows download page](https://toolknit.com/exe.html).
 Set an output folder and favorite your tools. Install models only when needed.
 Enable **one-click recording mode** for startup, clipboard monitoring and floating history. Press `Alt + Q` to capture.
-The 3.5.0 candidate home page groups **What's New** by **V3.5, V3.4, V3.3 and V3.2**, newest first.
+The 3.5.0 home page groups **What's New** by **V3.5, V3.4, V3.3 and V3.2**, newest first.
 See [Get started](#08--get-started) for installation requirements and instructions.
 
-### V3.5 release candidate changes
+### V3.5 release changes
 
 - Record a display, window, or region with a collapsible toolbar and independently buffered system and microphone audio. Trim the video, edit smooth zoom segments on a separate track, or send it to Subtitle Workbench.
-- Images to PDF improves thumbnail drag reordering. Quick Launcher can hand files off to tools, Subtitle Workbench can edit video by transcript and burn in subtitles, and Task Center can recover supported batch conversions after restart. [V3.5 release candidate notes](docs/desktop-update.en.md)
+- Images to PDF improves thumbnail drag reordering. Quick Launcher can hand files off to tools, Subtitle Workbench can edit video by transcript and burn in subtitles, and Task Center can recover supported batch conversions after restart. [V3.5 release notes](docs/desktop-update.en.md)
 
 ### V3.4 updates
 
@@ -383,7 +383,7 @@ File-size, page, pixel and batch limits vary by tool; support is not unlimited f
 The catalog follows the V3.5 desktop categories. See the [V3.3 archive](https://github.com/ZihangDong/toolknit-desktop/blob/v3.3.0/README_EN.md) for the previous list.
 
 <details>
-<summary><strong>Expand the V3.5 candidate catalog of 95 desktop tools / 12 categories</strong></summary>
+<summary><strong>Expand the V3.5 catalog of 95 desktop tools / 12 categories</strong></summary>
 
 | Category | Count | Tools |
 | --- | ---: | --- |

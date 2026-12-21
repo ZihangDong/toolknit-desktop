@@ -1,8 +1,8 @@
 # ToolKnit Desktop 3.5.0
 
-3.5.0 是 Windows x64 发布候选版。当前稳定下载仍为 [3.4.0](#toolknit-desktop-340)。
+[3.5.0 正式版](https://github.com/ZihangDong/toolknit-desktop/releases/tag/v3.5.0) 适用于 Windows x64。官方桌面端永久免费，本次不更新 npm 包。
 
-## V3.5 候选版记录
+## V3.5 正式版记录
 
 - 12 个分类、95 项工具。
 - **PDF 转 Excel**。直接提取原生文字表格，或使用本地 OCR 识别扫描表格，逐格校对后导出工作簿。
@@ -17,7 +17,7 @@
 
 覆盖安装时，支持自动退出的空闲实例会安全退出。旧版若仍在运行，请先保存工作并从托盘退出。安装完成页默认勾选启动，可取消，不会因此开启开机自启。
 
-- 3.5.0 Windows x64 轻量安装包计划通过七彩云分发。安装包下载链接与 SHA-256 校验文件链接将在上传并核验后公布。
+- [Windows x64 通用安装包](https://github.com/ZihangDong/toolknit-desktop/releases/download/v3.5.0/toolknit-desktop_3.5.0_x64-setup.exe) · [SHA-256 校验文件](https://github.com/ZihangDong/toolknit-desktop/releases/download/v3.5.0/toolknit-desktop_3.5.0_x64-setup.exe.sha256) · [官网下载](https://toolknit.com/exe.html)。安装包未进行 Authenticode 签名。带 `current-user` 的附件供应用内按当前用户范围更新使用。
 - 从 3.5.0 开始，点击应用内更新即可下载、校验并自动安装，安装完成后确认重启。更新会保留原安装范围。为当前用户安装时无需管理员权限，为所有用户安装时按 Windows 提示确认管理员权限。更新弹窗仍提供打开官网的入口。使用 3.4.0 或更早版本的用户首次升级时，通过原有官网入口下载。
 - 系统要求为 Windows 10 1803（内部版本 17134）或更新的 x64 版本，包括 Windows 11。屏幕采集需要 Windows 10 2004 或更新版本。
 - 安装包可全程离线运行。若 ToolKnit 启动时提示缺少 Microsoft Edge WebView2 Runtime，请打开安装目录中的 `WebView2-Setup-Guide.txt`。在联网电脑下载与目标 Windows 架构匹配的 Evergreen 独立安装程序，复制到离线电脑运行，完成后重新打开 ToolKnit。[中英文 WebView2 安装指南](../toolknit-desktop/src-tauri/windows/WebView2-Setup-Guide.txt)
