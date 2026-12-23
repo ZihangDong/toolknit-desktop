@@ -22,7 +22,22 @@
 
 ## About the project and me
 
-<p><img src="assets/readme/v3.1/spider-wave.svg" alt="The ToolKnit spider blinks and waves hello" width="88" height="88" /></p>
+<table>
+  <tr>
+    <td width="104" align="center" valign="middle"><a href="https://bunny.net?ref=0sfbqc6oes"><img src="assets/readme/sponsors/bunny-net.png" alt="Bunny.net" width="72" height="72" /></a></td>
+    <td valign="middle">
+      <strong><a href="https://bunny.net?ref=0sfbqc6oes">Bunny.net · Global CDN and website protection</a></strong><br />
+      We use Bunny.net for the ToolKnit web app and recommend it to independent developers. Bunny CDN serves files from locations close to visitors. Bunny Shield provides a web application firewall (WAF) and DDoS protection.
+    </td>
+  </tr>
+  <tr>
+    <td width="104" align="center" valign="middle"><img src="assets/readme/v3.1/spider-wave.svg" alt="The ToolKnit spider blinks and waves hello" width="88" height="88" /></td>
+    <td valign="middle">
+      <strong><a href="https://cf.cowxapi.com/register?aff=28G79Z33FT63">Author's pick: Niuniu API · Sign up for tokens from its own GPT Pro account pool (no individual accounts)</a></strong><br />
+      Niuniu advertises prices 50% below those of API resellers, with a minimum top-up of 100. For trial credit, message wcnmmde on WeChat with the code Toolknit. Check the provider's site for current pricing, credits, and terms.
+    </td>
+  </tr>
+</table>
 
 Hi, I am Zihang Dong, an independent developer turning everyday annoyances into small tools.
 ToolKnit is a spider weaving a growing web. Each need adds a thread and becomes a tool. People discover it, use it and help improve it.

@@ -24,6 +24,13 @@
 
 <table>
   <tr>
+    <td width="104" align="center" valign="middle"><a href="https://bunny.net?ref=0sfbqc6oes"><img src="assets/readme/sponsors/bunny-net.png" alt="Bunny.net" width="72" height="72" /></a></td>
+    <td valign="middle">
+      <strong><a href="https://bunny.net?ref=0sfbqc6oes">Bunny.net 兔子 CDN · 全球加速与网站防护</a></strong><br />
+      ToolKnit 网页端也在用，推荐给独立开发者。Bunny CDN 让访客就近加载网站资源，Bunny Shield 提供 Web 应用防火墙（WAF）和 DDoS 防护。
+    </td>
+  </tr>
+  <tr>
     <td width="104" align="center" valign="middle"><img src="assets/readme/v3.1/spider-wave.svg" alt="眨眨眼、挥挥手的 ToolKnit 小蜘蛛" width="88" height="88" /></td>
     <td valign="middle">
       <strong><a href="https://cf.cowxapi.com/register?aff=28G79Z33FT63">🐂 作者推荐（点击注册账号）：牛牛自建账号分发 Token（GPT PRO 号池，不接散户）</a></strong><br />
