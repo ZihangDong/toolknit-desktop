@@ -12,6 +12,8 @@
 
 [MIT 开源许可与来源致谢](#源码许可)
 
+[![ToolKnit MCP server](https://glama.ai/mcp/servers/@ZihangDong/toolknit-desktop/badges/score.svg)](https://glama.ai/mcp/servers/@ZihangDong/toolknit-desktop)
+
 <p align="center">
 <a href="https://toolknit.com/exe.html"><img src="assets/readme/v3.1/link-download-zh.svg" alt="下载 Windows 版" width="168" height="40" /></a>
 <a href="https://toolknit.com"><img src="assets/readme/v3.1/link-web-zh.svg" alt="打开网页端" width="144" height="40" /></a>
