@@ -22,23 +22,6 @@
 
 ## 关于项目和我
 
-<table>
-  <tr>
-    <td width="104" align="center" valign="middle"><a href="https://bunny.net?ref=0sfbqc6oes"><img src="assets/readme/sponsors/bunny-net.png" alt="Bunny.net" width="72" height="72" /></a></td>
-    <td valign="middle">
-      <strong><a href="https://bunny.net?ref=0sfbqc6oes">Bunny.net 兔子 CDN · 全球加速与网站防护</a></strong><br />
-      ToolKnit 网页端也在用，推荐给独立开发者。Bunny CDN 让访客就近加载网站资源，Bunny Shield 提供 Web 应用防火墙（WAF）和 DDoS 防护。
-    </td>
-  </tr>
-  <tr>
-    <td width="104" align="center" valign="middle"><img src="assets/readme/v3.1/spider-wave.svg" alt="眨眨眼、挥挥手的 ToolKnit 小蜘蛛" width="88" height="88" /></td>
-    <td valign="middle">
-      <strong><a href="https://cf.cowxapi.com/register?aff=28G79Z33FT63">🐂 作者推荐（点击注册账号）：牛牛自建账号分发 Token（GPT PRO 号池，不接散户）</a></strong><br />
-      对比中转站便宜 50%，100 起充。如需试用金，请联系微信wcnmmde 发暗号Toolknit。价格、体验金与服务规则以服务方页面为准。
-    </td>
-  </tr>
-</table>
-
 你好，我是董子航，一个把日常麻烦做成小工具的独立开发者。
 ToolKnit 像一只不停织网的蜘蛛。每个需求牵出一根线，织成一个工具。大家发现它、使用它，也帮它变得更好。
 小男孩是我，头顶的蜘蛛是这个工具箱的小伙伴。
@@ -508,6 +491,29 @@ FFmpeg、LibreOffice 与可选模型仍按需安装，源码不包含用户密�
 - ToolKnit 品牌、域名、官网服务和未包含在本仓库中的网页端代码不因本许可而授权；输入文件和转换结果仍属于各自权利人。
 
 早期发布版本保留随包附带的声明，已有 Apache-2.0 等授权继续有效。[历史 PDF 转 Word 条款](LICENSES/ToolKnit-PDF-Word-Source-View-1.0.md)记录了早期版本的许可。
+
+### 项目赞助
+
+<table>
+  <tr>
+    <td width="104" align="center" valign="middle"><a href="https://bunny.net?ref=0sfbqc6oes"><img src="assets/readme/sponsors/bunny-net.png" alt="Bunny.net" width="72" height="72" /></a></td>
+    <td valign="middle">
+      <strong><a href="https://bunny.net?ref=0sfbqc6oes">Bunny.net 兔子 CDN · 全球加速与网站防护</a></strong><br />
+      ToolKnit 网页端也在用，推荐给独立开发者。Bunny CDN 让访客就近加载网站资源，Bunny Shield 提供 Web 应用防火墙（WAF）和 DDoS 防护。
+    </td>
+  </tr>
+  <tr>
+    <td width="104" align="center" valign="middle"><img src="assets/readme/v3.1/spider-wave.svg" alt="眨眨眼、挥挥手的 ToolKnit 小蜘蛛" width="88" height="88" /></td>
+    <td valign="middle">
+      <strong><a href="https://cf.cowxapi.com/register?aff=28G79Z33FT63">🐂 作者推荐（点击注册账号）：牛牛自建账号分发 Token（GPT PRO 号池，不接散户）</a></strong><br />
+      对比中转站便宜 50%，100 起充。如需试用金，请联系微信wcnmmde 发暗号Toolknit。价格、体验金与服务规则以服务方页面为准。
+    </td>
+  </tr>
+</table>
+
+![Exa logo](https://exa.imgix.net/site/brand/exa-mark-email.png)
+
+Sponsored by **Exa**, the search engine for AI. [Try Exa Search →](<https://exa.ai/?utm_source=github&utm_medium=readme&utm_campaign=oss_builder_grant&utm_content=oss_2915941446fd0fa2c593d5516e473090>)
 
 ## Star History
 
