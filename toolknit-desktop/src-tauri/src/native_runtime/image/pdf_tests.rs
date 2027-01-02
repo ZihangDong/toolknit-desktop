@@ -1,6 +1,7 @@
 #[cfg(test)]
 mod pdf_to_image_backend_tests {
     use super::*;
+    use crate::native_runtime::pdf_capacity::PdfPageMode;
     use image::{GenericImageView, ImageEncoder};
     use tauri::ipc::IpcResponse;
 
