@@ -28,8 +28,8 @@ function record(capacity, { tool, stage, result, pages = 0, limit = null, dpi = 
   const details = {
     tool, stage, result, mode: capacity.mode, tier: capacity.tier, recommended: capacity.recommended,
     pages, pageLimit: Number.isFinite(limit) ? limit : null, dpi,
-    totalMemoryMiB: mib(resources.totalMemoryBytes), availableMemoryMiB: mib(resources.availableMemoryBytes),
-    tempAvailableMiB: mib(resources.tempAvailableBytes), logicalCores: resources.logicalCores ?? null,
+    totalMemoryMib: mib(resources.totalMemoryBytes), availableMemoryMib: mib(resources.availableMemoryBytes),
+    tempAvailableMib: mib(resources.tempAvailableBytes), logicalCores: resources.logicalCores ?? null,
     elapsedMs, processedPages, traceId: capacity.traceId ?? null
   };
   void rawInvoke('record_pdf_capacity_event', { details }).catch(() => {});
