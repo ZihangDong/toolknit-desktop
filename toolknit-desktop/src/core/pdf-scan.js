@@ -22,9 +22,9 @@ export function validateScanSettings(value) {
   }
   return settings;
 }
-export function validateScanPages(count) {
+export function validateScanPages(count, limit = SCAN_LIMITS.pages) {
   if (!Number.isInteger(count) || count < 1) throw scanError('invalid');
-  if (count > SCAN_LIMITS.pages) throw scanError('pages-large');
+  if (count > limit) throw scanError('pages-large');
 }
 export function scanPageRange(text, count) {
   validateScanPages(count);

@@ -34,6 +34,8 @@
     "test:pdf-concurrency-browser": "node scripts/test-pdf-concurrency-browser.mjs",
     "test:pdf-to-ppt": "node scripts/test-pdf-to-ppt.mjs",
     "test:pdf-to-ppt-browser": "node scripts/test-pdf-to-ppt-browser.mjs",
+    "test:pdf-capacity": "node scripts/test-pdf-capacity.mjs",
+    "test:pdf-capacity-browser": "node scripts/test-pdf-capacity-browser.mjs",
     "test:pdf-to-image": "node scripts/test-pdf-to-image-core.mjs && node scripts/test-pdf-to-image-export-modes.mjs",
     "test:pdf-to-image-tool-contract": "node scripts/test-pdf-to-image-tool-contract.mjs",
     "test:pdf-to-scan": "node scripts/test-pdf-to-scan-core.mjs",
@@ -314,7 +316,7 @@
     "mermaid": "^12.2.0",
     "music-tempo": "^1.0.3",
     "ogl": "^1.0.11",
-    "papaparse": "5.5.3",
+    "papaparse": "5.7.2",
     "pdf-lib": "^1.17.1",
     "pdf-lib-plus-encrypt": "^1.1.0",
     "pdfjs-dist": "6.2.108",
@@ -332,7 +334,8 @@
       "unzipper": "0.12.5"
     },
     "readdir-glob": {
-      "minimatch": "11.0.10"
+      ".": "3.0.1",
+      "minimatch": "11.0.33"
     }
   }
 }

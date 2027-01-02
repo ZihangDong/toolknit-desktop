@@ -1,11 +1,12 @@
 import { copyPdfPages } from './core/pdf-page-copy.js';
 import { PDFDocument, degrees } from 'pdf-lib';
 import { flattenPdfFormForPageCopy } from './pdf-document-structure.js';
+import { appPdfPageLimit } from './core/limits/pdf-capacity.js';
 
 export const PDF_MERGE_LIMITS = Object.freeze({
   maxFiles: 25,
   maxTotalBytes: 150 * 1024 * 1024,
-  maxPreviewPages: 200
+  get maxPreviewPages() { return appPdfPageLimit('ordinary', 200); }
 });
 
 export function assertPdfMergeSelection(files, totalBytes, limits = PDF_MERGE_LIMITS) {

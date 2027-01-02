@@ -236,10 +236,11 @@ pub(crate) async fn decrypt_pdf(
     mut password: String,
     output_dir: Option<String>,
     diagnostic_incident_id: Option<String>,
+    page_mode: Option<crate::native_runtime::pdf_capacity::PdfPageMode>,
 ) -> Result<String, String> {
     let result = with_pdf_incident(
         diagnostic_incident_id,
-        decrypt_pdf_inner(&input_path, &password, output_dir.as_deref()),
+        decrypt_pdf_inner(&input_path, &password, output_dir.as_deref(), page_mode),
     )
     .await;
     clear_pdf_password(&mut password);
@@ -250,6 +251,7 @@ pub(crate) async fn decrypt_pdf_inner(
     input_path: &str,
     password: &str,
     requested_output_dir: Option<&str>,
+    page_mode: Option<crate::native_runtime::pdf_capacity::PdfPageMode>,
 ) -> Result<String, String> {
     let input = std::path::Path::new(&input_path);
     if input_path.contains('\0')
@@ -329,10 +331,12 @@ pub(crate) async fn decrypt_pdf_inner(
         .trim()
         .parse::<u32>()
         .ok();
-    if !page_output.status.success() || !matches!(page_count, Some(1..=PDF_DECRYPT_MAX_PAGES)) {
+    let limit = crate::native_runtime::pdf_capacity::pdf_page_limit(page_mode, false, PDF_DECRYPT_MAX_PAGES as usize);
+    let over_limit = page_count.is_some_and(|count| limit.is_some_and(|limit| count as usize > limit));
+    if !page_output.status.success() || !page_count.is_some_and(|count| count > 0) || over_limit {
         let _ = std::fs::remove_file(&temporary_path);
         return Err(
-            if page_count.is_some_and(|count| count > PDF_DECRYPT_MAX_PAGES) {
+            if over_limit {
                 "pdf-decrypt:too-many-pages".to_string()
             } else {
                 "pdf-decrypt:output-invalid".to_string()

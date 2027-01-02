@@ -1,3 +1,4 @@
+import { preparePdfCapacity, reportPdfCapacityOutcome } from '../../app/pdf-capacity-runtime.js';
 import { createPdfFilePicker } from '../../shared/pdf-file-picker.js';
 import { readLimitedBinaryFile } from '../../platform/binary-input.js';
 import pdfWorkerUrl from 'pdfjs-dist/legacy/build/pdf.worker.mjs?url';
@@ -169,7 +170,11 @@ export function createPdfScanController({ overlay, isTauri = false, getOutputDir
         byId('Password').value = ''; byId('PasswordHint').textContent = tr(reason === 2 ? 'passwordWrong' : 'passwordHint');
         processModal.close(); passwordModal.open();
       };
-      loaded = await task.promise; check(); validateScanPages(loaded.numPages);
+      loaded = await task.promise; check();
+      const { capacity, allowed } = await preparePdfCapacity({ tool: 'pdf-to-scan', workload: 'heavy', stage: 'import', pages: loaded.numPages, dpi: settings.dpi });
+      check();
+      if (!allowed) throw scanError(loaded.numPages > capacity.heavy ? 'pages-large' : 'capacity');
+      validateScanPages(loaded.numPages, capacity.heavy);
       releaseDocument(); pdf = loaded; loaded = null; adopted = true; file = candidate; op.loadingTask = null;
       moveFocusOutOfHiddenRegion(upload);
       upload.hidden = true; body.hidden = false;
@@ -217,9 +222,14 @@ export function createPdfScanController({ overlay, isTauri = false, getOutputDir
     const selected = workbench.getPages().filter(page => page.selected).map(page => page.pageIndex);
     if (!selected.length) return;
     const op = begin('export'), snapshot = pdf;
+    const startedAt = performance.now();
+    let capacity;
     try {
+      const decision = await preparePdfCapacity({ tool: 'pdf-to-scan', workload: 'heavy', stage: 'export', pages: selected.length, dpi: settings.dpi });
+      if (!current(op) || !decision.allowed) return;
+      capacity = decision.capacity;
       const output = await exportScannedPdf({ pdf: snapshot, pages: selected, settings: { ...settings }, fileName: file.name,
-        operation: op, isTauri, getOutputDir, onProgress: value => { if (current(op)) setProgress(value); },
+        operation: op, isTauri, getOutputDir, capacity, onProgress: value => { if (current(op)) setProgress(value); },
         onCommit: () => { if (current(op)) byId('Cancel').disabled = true; } });
       if (!current(op)) return;
       if (!isTauri) {
@@ -229,9 +239,18 @@ export function createPdfScanController({ overlay, isTauri = false, getOutputDir
         const anchor = document.createElement('a'); anchor.href = url; anchor.download = output.name;
         document.body.append(anchor); anchor.click(); anchor.remove();
       }
+      reportPdfCapacityOutcome(capacity, { tool: 'pdf-to-scan', stage: 'export', result: 'completed', pages: selected.length,
+        limit: capacity.heavy, dpi: settings.dpi, elapsedMs: Math.round(performance.now() - startedAt) });
       result = output; renderResult(); setStatus('success');
       end(op); successModal.open();
-    } catch (error) { if (current(op)) report(error); }
+    } catch (error) {
+      const stage = op.committing ? 'publish' : 'render';
+      const code = scanErrorCode(error);
+      reportPdfCapacityOutcome(capacity, { tool: 'pdf-to-scan', stage, pages: selected.length, limit: capacity?.heavy, dpi: settings.dpi,
+        elapsedMs: Math.round(performance.now() - startedAt), result: op.cancelled ? 'cancelled' : code === 'timeout' ? 'timeout'
+          : code === 'output-large' ? 'output_large' : stage === 'publish' ? 'write_failed' : 'render_failed' });
+      if (current(op)) report(error);
+    }
     finally { end(op); }
   }
   function refreshPreview() { workbench.refreshPages([workbench.currentIndex()]); }

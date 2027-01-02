@@ -153,7 +153,7 @@ mod pdf_to_image_backend_tests {
 
     #[test]
     fn pdf_to_image_json_writer_accepts_frontend_page_bytes() {
-        let session = create_pdf_to_image_session().expect("create page session");
+        let session = create_pdf_to_image_session(None).expect("create page session");
         let bytes = solid_png(12, 8, image::Rgba([10, 20, 30, 255]));
         let result = write_pdf_to_image_page_json(
             session.session_id.clone(),
@@ -273,7 +273,7 @@ mod pdf_to_image_backend_tests {
         let root = test_directory("webp-single");
         let output = root.join("outputs");
         std::fs::create_dir_all(&output).expect("create output directory");
-        let session = create_pdf_to_image_session().expect("create page session");
+        let session = create_pdf_to_image_session(None).expect("create page session");
         let bytes = solid_png(6, 4, image::Rgba([12, 34, 56, 255]));
         write_pdf_to_image_page_bytes(&session.session_id, "page_00006.png", &bytes)
             .expect("write rendered PDF page");
@@ -340,7 +340,7 @@ mod pdf_to_image_backend_tests {
         let root = test_directory("sixteen-page-long-images");
         let output = root.join("outputs");
         std::fs::create_dir_all(&output).expect("create output directory");
-        let session = create_pdf_to_image_session().expect("create page session");
+        let session = create_pdf_to_image_session(None).expect("create page session");
         for page_number in 1..=16u32 {
             let color = image::Rgba([page_number as u8, 40, 80, 255]);
             let bytes = solid_png(2, 2, color);

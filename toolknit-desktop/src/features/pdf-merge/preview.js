@@ -1,9 +1,9 @@
+import { preparePdfCapacity } from '../../app/pdf-capacity-runtime.js';
 import pdfWorkerUrl from 'pdfjs-dist/legacy/build/pdf.worker.mjs?url';
 import { pdfjsDocumentOptions, destroyPdfDocument } from '../../shared/pdfjs-options.js';
 import { createLifecycleScope } from '../../app/tool-lifecycle.js';
 import { createModalSession } from '../../app/modal-runtime.js';
 import { createPdfWorkbench } from '../../shared/pdf-workbench.js';
-import { PDF_MERGE_LIMITS } from '../../pdf-merge-core.js';
 import { onLangChange, t } from '../../i18n.js';
 
 function cancelledError() {
@@ -150,9 +150,15 @@ export function createPdfMergePreview({
           await destroyPdfDocument(documentHandle);
           throw cancelledError();
         }
-        if (pages.length + documentHandle.numPages > PDF_MERGE_LIMITS.maxPreviewPages) {
+        const decision = await preparePdfCapacity({ tool: 'pdf-merge', workload: 'ordinary', stage: 'preview',
+          pages: pages.length + documentHandle.numPages });
+        if (!isCurrent()) {
           await destroyPdfDocument(documentHandle);
-          throw new Error(`PDF inputs exceed the ${PDF_MERGE_LIMITS.maxPreviewPages}-page preview limit`);
+          throw cancelledError();
+        }
+        if (!decision.allowed) {
+          await destroyPdfDocument(documentHandle);
+          throw new Error(`PDF inputs exceed the ${decision.capacity.ordinary}-page preview limit`);
         }
 
         documents.push({ doc: documentHandle, fileData, fileName: file.name });

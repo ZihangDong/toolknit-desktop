@@ -1,4 +1,5 @@
 import { PDF_TO_IMAGE_LIMITS } from '../../pdf-to-image-core.js';
+import { readPdfPageMode } from '../../core/limits/pdf-capacity.js';
 import { createLifecycleScope } from '../../app/tool-lifecycle.js';
 import { tauriEventPromise } from '../../platform/tauri-runtime.js';
 
@@ -124,7 +125,7 @@ export function createPdfToImageExporter({
     assertOperation(operation);
     let progressUnlisten = null;
     try {
-      const session = await invoke('create_pdf_to_image_session');
+      const session = await invoke('create_pdf_to_image_session', { pageMode: operation.capacity?.tier ?? readPdfPageMode() });
       operation.sessionId = session.sessionId;
       assertOperation(operation);
       for (let index = 0; index < plan.pagePlans.length; index += 1) {

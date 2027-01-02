@@ -43,6 +43,7 @@ use system_runtime::*;
 mod office;
 use office::LibreOfficeRuntimeInfo;
 mod appearance;
+pub(crate) mod pdf_capacity;
 mod batch_rename;
 mod conversion_history;
 mod disk_space;

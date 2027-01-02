@@ -927,8 +927,10 @@ pub(crate) fn begin_pdf_enhance_write(
     directory: String,
     file_name: String,
     expected_pages: u32,
+    page_mode: Option<crate::native_runtime::pdf_capacity::PdfPageMode>,
 ) -> Result<u64, String> {
-    if expected_pages == 0 || expected_pages > MAX_PDF_ENHANCE_PAGES {
+    let limit = crate::native_runtime::pdf_capacity::pdf_page_limit(page_mode, true, MAX_PDF_ENHANCE_PAGES as usize);
+    if expected_pages == 0 || limit.is_some_and(|limit| expected_pages as usize > limit) {
         return Err("pdf-enhance:too-many-pages".to_string());
     }
     if directory.contains('\0') {
@@ -1204,18 +1206,21 @@ mod pdf_enhance_write_tests {
             directory.to_string_lossy().into_owned(),
             "stream:name.pdf".to_string(),
             1,
+            None,
         )
         .is_err());
         assert!(begin_pdf_enhance_write(
             directory.to_string_lossy().into_owned(),
             "CON.pdf".to_string(),
             1,
+            None,
         )
         .is_err());
         let session_id = begin_pdf_enhance_write(
             directory.to_string_lossy().into_owned(),
             "scan_enhanced.pdf".to_string(),
             1,
+            None,
         )
         .expect("begin PDF enhance write");
         append_pdf_enhance_chunk(session_id, b"partial".to_vec())
@@ -1267,6 +1272,7 @@ mod pdf_enhance_write_tests {
             directory.to_string_lossy().into_owned(),
             "broken_enhanced.pdf".to_string(),
             1,
+            None,
         )
         .expect("begin invalid PDF enhance write");
         append_pdf_enhance_chunk(session_id, b"%PDF-1.7\ninvalid".to_vec())

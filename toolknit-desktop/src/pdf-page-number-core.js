@@ -2,11 +2,12 @@ import { copyPdfPages } from './core/pdf-page-copy.js';
 import { PDFDocument, StandardFonts, degrees, rgb } from 'pdf-lib';
 import fontkit from './pdf-lib-fontkit.js';
 import { flattenPdfFormForPageCopy } from './pdf-document-structure.js';
+import { appPdfPageLimit } from './core/limits/pdf-capacity.js';
 
 export const PDF_PAGE_NUMBER_LIMITS = Object.freeze({
   maxFiles: 25,
   maxTotalBytes: 150 * 1024 * 1024,
-  maxPages: 200
+  get maxPages() { return appPdfPageLimit('ordinary', 200); }
 });
 
 export const PDF_PAGE_NUMBER_DEFAULTS = Object.freeze({

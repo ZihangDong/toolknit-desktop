@@ -1,3 +1,4 @@
+import { preparePdfCapacity } from '../../app/pdf-capacity-runtime.js';
 import pdfWorkerUrl from 'pdfjs-dist/legacy/build/pdf.worker.mjs?url';
 import { pdfjsDocumentOptions, destroyPdfDocument } from '../../shared/pdfjs-options.js';
 import { createLifecycleScope } from '../../app/tool-lifecycle.js';
@@ -64,7 +65,11 @@ export function createPdfRotatePreview({ overlay, workspace, workspaceClose, wor
     let doc;
     try { doc = await task.promise; } finally { if (loadingTask === task) loadingTask = null; }
     if (!isCurrent()) { await destroyPdfDocument(doc); check(); }
-    try { assertPdfRotatePageCount(doc.numPages, limits); }
+    try {
+      const { capacity } = await preparePdfCapacity({ tool: 'pdf-rotate', workload: 'ordinary', stage: 'preview', pages: doc.numPages });
+      check();
+      assertPdfRotatePageCount(doc.numPages, { ...limits, maxPreviewPages: Math.min(limits.maxPreviewPages, capacity.ordinary) });
+    }
     catch (failure) { await destroyPdfDocument(doc); throw failure; }
     loadedDocument = { doc, fileData, fileName: file.name };
     pages = Array.from({ length: doc.numPages }, (_, index) => ({

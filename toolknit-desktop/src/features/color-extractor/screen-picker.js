@@ -1,3 +1,4 @@
+import pickerTemplate from './screen-picker.html?raw';
 import { reportFeatureFailure } from '../../platform/feature-diagnostics.js';
 import { createLifecycleScope } from '../../app/tool-lifecycle.js';
 import { tauriCorePromise, tauriEventPromise } from '../../platform/tauri-runtime.js';
@@ -294,7 +295,12 @@ function createScreenPickerController({ overlay = document.getElementById('scree
 }
 
 export async function bootstrapScreenPickerOverlay({ overlay = document.getElementById('screenPickerOverlay') } = {}) {
-  if (!overlay || window.__toolknitScreenPickerBootstrapped) return;
+  if (window.__toolknitScreenPickerBootstrapped) return;
+  if (!overlay) {
+    mountTrustedTemplate(pickerTemplate, { root: document, host: document.body });
+    overlay = document.getElementById('screenPickerOverlay');
+  }
+  if (!overlay) return;
   window.__toolknitScreenPickerBootstrapped = true;
   document.documentElement.dataset.screenPicker = '1';
   overlay.classList.add('visible');
@@ -309,3 +315,4 @@ export async function bootstrapScreenPickerOverlay({ overlay = document.getEleme
 }
 
 export { createScreenPickerController };
+import { mountTrustedTemplate } from '../../app/trusted-template-runtime.js';

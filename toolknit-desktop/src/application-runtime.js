@@ -56,6 +56,7 @@ import { startExpandedReminders } from './features/expanded-tools/scheduler.js';
       import { createAiRequestRuntime } from './app/ai-request-runtime.js';
       import { extractJson } from './app/json-extractor.js';
       import { createToastManager } from './app/toast-manager.js';
+      import { bindPdfCapacitySettings, refreshPdfCapacity } from './app/pdf-capacity-runtime.js';
       import { bindCaptureRecovery } from './app/capture-recovery-runtime.js';
       import { createHelpCenterRuntime } from './app/help-center-runtime.js';
       import { createSettingsNavigationRuntime } from './app/settings-navigation-runtime.js';
@@ -595,6 +596,7 @@ import { startExpandedReminders } from './features/expanded-tools/scheduler.js';
         }
       });
       const showToast = toastManager.show;
+      const refreshPdfCapacitySettings = bindPdfCapacitySettings({ root: settingsOverlay, notify: showToast });
       window.showToast = showToast;
       window.alert = message => {
         try {
@@ -1570,6 +1572,7 @@ import { startExpandedReminders } from './features/expanded-tools/scheduler.js';
         settingsOverlay.classList.add('visible');
         settingsOverlay.removeAttribute('inert');
         settingsOverlay.setAttribute('aria-hidden', 'false');
+        refreshPdfCapacitySettings();
         window.requestAnimationFrame(() => {
           if (settingsOverlay.classList.contains('visible') && !shortcutSettings.isOpen()) {
             settingsBack?.focus({ preventScroll: true });
@@ -2062,6 +2065,7 @@ import { startExpandedReminders } from './features/expanded-tools/scheduler.js';
         refreshIcons: () => createIcons({ icons }),
         pageTransition,
         beforeOpen: async (toolId, retryOpen) => {
+          if (toolId.startsWith('pdf-')) await refreshPdfCapacity();
           if (toolId === 'ai-polish' || toolId === 'ai-translate'
             || toolId === 'ai-doc' || toolId === 'ai-table') {
             if ((toolId === 'ai-doc' && isAiDocEditorDemoEntry)

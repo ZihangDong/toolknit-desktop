@@ -1,10 +1,11 @@
 import { copyPdfPages } from './core/pdf-page-copy.js';
 import { PDFDocument, degrees } from 'pdf-lib';
 import { flattenPdfFormForPageCopy } from './pdf-document-structure.js';
+import { appPdfPageLimit } from './core/limits/pdf-capacity.js';
 
 export const PDF_ROTATE_LIMITS = Object.freeze({
   maxInputBytes: 150 * 1024 * 1024,
-  maxPreviewPages: 200
+  get maxPreviewPages() { return appPdfPageLimit('ordinary', 200); }
 });
 
 export function assertPdfRotateSelection(files, totalBytes, limits = PDF_ROTATE_LIMITS) {

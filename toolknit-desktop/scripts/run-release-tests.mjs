@@ -100,6 +100,7 @@ const releaseTests = [
   'test:image-color-replace',
   'test:crypto-tool',
   'test:developer-toolbox',
+  'test:pdf-capacity',
   'test:developer-toolbox-contract',
   'test:icon-gen',
   'test:icon-gen-tool-contract',

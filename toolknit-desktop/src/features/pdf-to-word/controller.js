@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: MIT
 // Copyright 2026 Zihang Dong.
 // Licensed under the MIT License; see LICENSE and NOTICE.
+import { preparePdfCapacity, reportPdfCapacityOutcome } from '../../app/pdf-capacity-runtime.js';
 import { readLimitedBinaryFile } from '../../platform/binary-input.js';
 import pdfWorkerUrl from 'pdfjs-dist/legacy/build/pdf.worker.mjs?url';
 import { createLifecycleScope } from '../../app/tool-lifecycle.js';
@@ -99,6 +100,9 @@ export function createPdfWordController({ overlay, isTauri = false, getOutputDir
         processModal.close({ restore: false }); stopAnimation?.(); stopAnimation = null; passwordModal.open();
       };
       const loaded = await task.promise; op.check();
+      const decision = await preparePdfCapacity({ tool: 'pdf-to-word', workload: 'heavy', stage: 'import', pages: loaded.numPages });
+      op.check();
+      if (!decision.allowed) throw wordError('pages');
       if (loaded.numPages > LIMITS.documentPages) throw wordError('pages');
       const permissions = await loaded.getPermissions(); op.check();
       if (permissions && !permissions.includes(pdfjs.PermissionFlag.COPY)) throw wordError('permission');
@@ -132,10 +136,14 @@ export function createPdfWordController({ overlay, isTauri = false, getOutputDir
     }
   }
   async function convert(pages) {
-    if (!pdf || !file || active || !owner || !pages.length || pages.length > LIMITS.selectedPages) return;
+    if (!pdf || !file || active || !owner || !pages.length) return;
     pagesModal.close({ restore: false }); const op = begin('convert'); const session = owner, name = outputName(file.name);
     let prepared;
     try {
+      const decision = await preparePdfCapacity({ tool: 'pdf-to-word', workload: 'heavy', stage: 'convert', pages: pages.length });
+      op.check();
+      if (!decision.allowed) return;
+      op.capacity = decision.capacity;
       const localOcr = createLocalOcrRuntime({ isTauri });
       prepared = await analyzeWordDocument({ pdf, pages, ops: pdfjs.OPS, operation: op, preserveGeometry: true,
         preserveScanFigures: true, refineScanText: true,
@@ -158,7 +166,13 @@ export function createPdfWordController({ overlay, isTauri = false, getOutputDir
       if (!isTauri) downloadWord(output.bytes, name, session);
       analysis = prepared; op.worker = null; result = { name: path ? path.split(/[\\/]/).pop() : name, path, quality: output.quality };
       releasePdf(); end(op); renderResult(); setStatus('success'); successModal.open();
-    } catch (error) { if (current(op)) { prepared?.worker?.dispose(); end(op); reset(); report(error); } }
+    } catch (error) {
+      if (current(op)) {
+        reportPdfCapacityOutcome(op.capacity, { tool: 'pdf-to-word', stage: 'convert', pages: pages.length,
+          limit: op.capacity?.heavy, result: error?.code === 'timeout' ? 'timeout' : 'render_failed' });
+        prepared?.worker?.dispose(); end(op); reset(); report(error);
+      }
+    }
     finally { end(op); }
   }
   function renderResult() {

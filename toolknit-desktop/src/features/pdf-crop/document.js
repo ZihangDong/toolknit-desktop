@@ -1,7 +1,8 @@
 import pdfWorkerUrl from 'pdfjs-dist/legacy/build/pdf.worker.mjs?url';
 import { pdfjsDocumentOptions, destroyPdfDocument } from '../../shared/pdfjs-options.js';
+import { preparePdfCapacity } from '../../app/pdf-capacity-runtime.js';
 import {
-  PDF_CROP_FULL_RECT,
+  PDF_CROP_FULL_RECT, PDF_CROP_LIMITS,
   assertPdfCropPageCount
 } from './core.js';
 
@@ -35,7 +36,9 @@ export async function stagePdfCropDocument({
     try { source.pdfDoc = await source.loadingTask.promise; }
     finally { active.loadingTasks.delete(source.loadingTask); }
     assertOperation(active);
-    assertPdfCropPageCount(source.pdfDoc.numPages);
+    const { capacity } = await preparePdfCapacity({ tool: 'pdf-crop', workload: 'ordinary', stage: 'import', pages: source.pdfDoc.numPages });
+    assertOperation(active);
+    assertPdfCropPageCount(source.pdfDoc.numPages, { ...PDF_CROP_LIMITS, maxPages: capacity.ordinary });
     const pages = [];
     for (let index = 0; index < source.pdfDoc.numPages; index += 1) {
       assertOperation(active);

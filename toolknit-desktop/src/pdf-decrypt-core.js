@@ -1,6 +1,8 @@
+import { appPdfPageLimit } from './core/limits/pdf-capacity.js';
+
 export const PDF_DECRYPT_LIMITS = Object.freeze({
   maxInputBytes: 150 * 1024 * 1024,
-  maxPages: 200
+  get maxPages() { return appPdfPageLimit('ordinary', 200); }
 });
 
 export const PDF_DECRYPT_ERROR_PREFIX = 'pdf-decrypt:';

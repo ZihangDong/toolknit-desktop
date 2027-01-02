@@ -9,8 +9,8 @@ const link = (id, type, target) => `<Relationship Id="${id}" Type="${rel}${type}
 const theme = { name: 'PDF Pages', background: 'FFFFFF', text: '191919', panel: 'FFFFFF', panelAlt: 'FFFFFF', accent: '191919', accentSoft: 'EEEEEE', line: 'D9D9D9', muted: '606266' };
 
 /** A page is one embedded PNG picture, with an editable picture transform. */
-export function createImagePresentation({ width, height, count, title }) {
-  validatePptPages(count);
+export function createImagePresentation({ width, height, count, title, pageLimit }) {
+  validatePptPages(count, pageLimit);
   const size = pptSlideSize(width, height), zip = new JSZip();
   let index = 0, mediaBytes = 0;
   zip.file('_rels/.rels', rootRels());

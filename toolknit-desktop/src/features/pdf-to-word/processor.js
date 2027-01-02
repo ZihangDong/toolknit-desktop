@@ -18,6 +18,8 @@ export async function analyzeWordDocument({ pdf, pages, ops, operation, onProgre
   const check = operation.check, canvas = canvasFactory();
   let totalAssets = 0, sourceFontsTried = false, rasterMathAttempts = 0; const assetOwners = new Map();
   try {
+    if (operation.capacity) await worker.request('page-profile', { pageLimit: operation.capacity.heavy });
+    check();
     operation.optionalContentConfig = await pdf.getOptionalContentConfig({ intent: 'display' }); check();
     for (let index = 0; index < pages.length; index++) {
       check(); onProgress({ key: 'analyzing', current: index + 1, total: pages.length });

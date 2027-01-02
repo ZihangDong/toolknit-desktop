@@ -1,6 +1,8 @@
+import { appPdfPageLimit } from './core/limits/pdf-capacity.js';
+
 export const PDF_ENCRYPT_LIMITS = Object.freeze({
   maxInputBytes: 150 * 1024 * 1024,
-  maxPages: 200,
+  get maxPages() { return appPdfPageLimit('ordinary', 200); },
   minPasswordLength: 8,
   maxPasswordBytes: 127,
   legacyMaxPasswordLength: 32

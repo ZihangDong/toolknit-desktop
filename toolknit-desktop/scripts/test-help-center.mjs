@@ -220,7 +220,7 @@ for (const [locale, section] of [
 ]) {
   const text = `${section.title}\n${section.html}`;
   assert.match(text, /150\s*MB/i, `${locale} PDF-to-image help must state the 150 MB input limit.`);
-  assert.match(text, /200\s*(?:页|pages?)/i, `${locale} PDF-to-image help must state the 200-page limit.`);
+  assert.match(text, /PDF\s*档位|PDF profile in Settings/i, `${locale} PDF-to-image help must point to the configurable PDF profile.`);
   for (const dpi of [144, 200, 300]) {
     assert.match(text, new RegExp(`${dpi}\\s*DPI`, 'i'), `${locale} PDF-to-image help must explain the ${dpi} DPI preset.`);
   }

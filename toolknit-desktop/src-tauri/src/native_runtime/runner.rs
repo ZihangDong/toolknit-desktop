@@ -324,6 +324,8 @@ pub fn run() {
             exists_path,
             get_file_size,
             get_hardware_overview,
+            pdf_capacity::get_pdf_capacity_resources,
+            pdf_capacity::record_pdf_capacity_event,
             get_cpu_memory_info,
             get_cpu_memory_live_stats,
             get_gpu_display_info,

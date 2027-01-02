@@ -4,6 +4,8 @@ import feedbackTemplate from './templates/feedback.html?raw';
 import aiKeyTemplate from './templates/ai-key.html?raw';
 import dependencyManagersTemplate from './templates/dependency-managers.html?raw';
 import globalDialogsTemplate from './templates/global-dialogs.html?raw';
+import recordingModeTemplate from './templates/recording-mode-prompt.html?raw';
+import releaseAnnouncementTemplate from './templates/release-announcement.html?raw';
 import { mountTrustedTemplate } from './trusted-template-runtime.js';
 import { toolTopbarMarkup } from '../shared/tool-page-shell.js';
 
@@ -41,6 +43,12 @@ const STATIC_TEMPLATE_SPECS = Object.freeze([
     name: 'global-dialogs',
     markup: globalDialogsTemplate,
     rootSelector: '#dependencyGateOverlay'
+  }),
+  Object.freeze({
+    name: 'recording-mode', markup: recordingModeTemplate, rootSelector: '#recordingModePrompt'
+  }),
+  Object.freeze({
+    name: 'release-announcement', markup: releaseAnnouncementTemplate, rootSelector: '#releaseAnnouncement'
   })
 ]);
 

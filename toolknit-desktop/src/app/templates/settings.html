@@ -86,6 +86,21 @@
               <article class="settings-v2-card span-12"><div class="settings-v2-head"><div><h3 id="settings-section-window" tabindex="-1" data-i18n="settings.windowAppearance">窗口外观</h3></div></div><div class="settings-v2-toggle-row"><div class="settings-v2-toggle-copy"><strong data-i18n="settings.windowResize">允许窗口拉伸</strong><span data-i18n="settings.windowResizeDesc">开启后可拖拽边缘调整窗口大小，最小不会低于当前设计尺寸。</span></div><button class="settings-v2-switch" id="windowResizeToggle" type="button" aria-pressed="false" data-i18n-title="settings.windowResize"></button></div><div class="settings-v2-radius-grid" role="group" data-i18n-aria-label="settings.windowRadius"><button class="settings-v2-choice settings-radius-option" type="button" data-window-radius-mode="none" data-i18n="settings.radiusNone">无圆角</button><button class="settings-v2-choice settings-radius-option" type="button" data-window-radius-mode="small" data-i18n="settings.radiusSmall">小圆角</button><button class="settings-v2-choice settings-radius-option" type="button" data-window-radius-mode="large" data-i18n="settings.radiusLarge">大圆角</button><button class="settings-v2-choice settings-radius-option" type="button" data-window-radius-mode="custom" data-i18n="settings.radiusCustom">自定义</button></div><div class="settings-v2-radius-input-row settings-radius-custom" id="windowRadiusCustomWrap"><span class="settings-v2-radius-value" data-i18n="settings.radiusValue">圆角值</span><input class="settings-v2-radius-input" id="windowRadiusCustomInput" type="number" min="0" max="32" step="1" value="10" disabled><span class="settings-v2-radius-value" id="windowRadiusValue">18px</span></div><p class="settings-v2-hint" data-i18n="settings.windowRadiusHint">首次进入 3.0 默认使用大圆角；之后会保留你的选择。自定义范围 0–32px。</p></article>
               <h2 class="settings-v2-section-heading" data-i18n="settings.generalSection">常规设置</h2>
               <article class="settings-v2-card span-6 settings-v2-storage-card"><div class="settings-v2-head"><div><h3 id="settings-section-storage" tabindex="-1" data-i18n="settings.storagePath">默认存储位置</h3></div></div><div class="settings-v2-row"><div class="settings-v2-path" id="storagePathDisplay">--</div><button class="settings-v2-btn" id="chooseStorageFolder" type="button"><i data-lucide="folder-symlink"></i><span data-i18n="settings.customStorageFolder">自定义位置</span></button><button class="settings-v2-btn" id="openStorageFolder" type="button"><i data-lucide="folder-open"></i><span data-i18n="settings.openFolder">打开文件夹</span></button></div><p class="settings-v2-hint" data-i18n="settings.storageHint">输出会自动按 PDF、图像、音频、视频、AI 文档等功能分类保存。</p></article>
+              <article class="settings-v2-card span-6" aria-labelledby="settings-section-pdf-capacity">
+                <div class="settings-v2-head"><h3 id="settings-section-pdf-capacity" tabindex="-1" data-i18n="pdfCapacity.title">PDF 页数上限</h3></div>
+                <div class="settings-v2-row">
+                  <select class="settings-v2-btn" id="pdfPageProfile" aria-labelledby="settings-section-pdf-capacity" aria-describedby="pdfPageProfileSummary">
+                    <option value="auto" data-i18n="pdfCapacity.modes.auto">自动</option>
+                    <option value="conservative" data-i18n="pdfCapacity.modes.conservative">保守</option>
+                    <option value="standard" data-i18n="pdfCapacity.modes.standard">标准</option>
+                    <option value="high" data-i18n="pdfCapacity.modes.high">高性能</option>
+                    <option value="batch" data-i18n="pdfCapacity.modes.batch">大批量</option>
+                    <option value="unlimited" data-i18n="pdfCapacity.modes.unlimited">无限页数</option>
+                  </select>
+                </div>
+                <p class="settings-v2-hint" id="pdfPageProfileSummary" role="status"></p>
+                <p class="settings-v2-hint" data-i18n="pdfCapacity.hint">自动按内存余量和 CPU 选择档位。输入大小、输出大小和单页像素的检查仍会生效。</p>
+              </article>
               <article class="settings-v2-card span-6" aria-labelledby="settings-section-shortcuts">
                 <div class="settings-v2-head"><h3 id="settings-section-shortcuts" tabindex="-1" data-i18n="settings.shortcuts.title">键盘快捷键</h3></div>
                 <div class="settings-v2-row">

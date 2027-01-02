@@ -1,3 +1,4 @@
+import { readPdfPageMode } from '../../core/limits/pdf-capacity.js';
 import { applyTranslations, onLangChange } from '../../i18n.js';
 import { tauriCorePromise } from '../../platform/tauri-runtime.js';
 import { createLifecycleScope } from '../../app/tool-lifecycle.js';
@@ -97,7 +98,7 @@ export function initPdfDecryptTool({
           if (!file.path) throw new Error('pdf-decrypt:invalid-pdf');
           return Number(await invoke('get_file_size', { path: file.path }));
         },
-        decrypt: (file, password, outputDir) => invoke('decrypt_pdf', { inputPath: file.path, password, outputDir }),
+        decrypt: (file, password, outputDir) => invoke('decrypt_pdf', { inputPath: file.path, password, outputDir, pageMode: readPdfPageMode() }),
         onUpdate: (result, done, total) => {
           const row = rows.find(row => row.id === result.id);
           if (row) Object.assign(row, { status: result.status, error: result.error, outputPath: result.outputPath });

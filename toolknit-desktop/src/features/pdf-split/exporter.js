@@ -1,3 +1,4 @@
+import { preparePdfCapacity } from '../../app/pdf-capacity-runtime.js';
 import { reportFeatureFailure } from '../../platform/feature-diagnostics.js';
 import { writeUniqueBinaryFile } from '../../platform/binary-output.js';
 import { createLifecycleScope } from '../../app/tool-lifecycle.js';
@@ -122,6 +123,9 @@ export function createPdfSplitExporter({
     setProgress(type === 'single' ? 10 : 0, t('home.pdfSplit.saving'));
 
     try {
+      const { allowed } = await preparePdfCapacity({ tool: 'pdf-split', workload: 'ordinary', stage: 'export', pages: state.pages.length });
+      assertCurrent(owner, id);
+      if (!allowed) return;
       const directory = isTauri ? await getOutputDir('PDF_Split') : '~/Downloads';
       assertCurrent(owner, id);
       const job = createPdfSplitExportJob({

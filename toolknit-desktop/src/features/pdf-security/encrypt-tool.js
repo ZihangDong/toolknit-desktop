@@ -1,3 +1,4 @@
+import { readPdfPageMode } from '../../core/limits/pdf-capacity.js';
 import { reportFeatureFailure } from '../../platform/feature-diagnostics.js';
 import { t } from '../../i18n.js';
 import { tauriCorePromise } from '../../platform/tauri-runtime.js';
@@ -160,6 +161,7 @@ export function initPdfEncryptTool({
         shell.setProgress(35, t('home.pdfEncrypt.encrypting'));
         savedPath = await invoke('encrypt_pdf', {
           inputPath: file.path,
+          pageMode: readPdfPageMode(),
           password,
           permissions: permissions(),
           outputDir: await getOutputDir('PDF_Encrypt')

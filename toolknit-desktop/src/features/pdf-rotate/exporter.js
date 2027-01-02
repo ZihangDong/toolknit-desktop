@@ -1,3 +1,4 @@
+import { preparePdfCapacity } from '../../app/pdf-capacity-runtime.js';
 import { reportFeatureFailure } from '../../platform/feature-diagnostics.js';
 import { writeUniqueBinaryFile } from '../../platform/binary-output.js';
 import { createLifecycleScope } from '../../app/tool-lifecycle.js';
@@ -141,6 +142,9 @@ export function createPdfRotateExporter({
     if (!state?.fileData || !state.pages.length) return;
     await runExport(async (owner, id) => {
       setProgress(5, t('home.pdfRotate.saving'));
+      const { allowed } = await preparePdfCapacity({ tool: 'pdf-rotate', workload: 'ordinary', stage: 'export', pages: state.pages.length });
+      assertCurrent(owner, id);
+      if (!allowed) return;
       const job = createPdfRotateExportJob({ ...state, mode,
         onProgress: percent => { if (current(owner, id)) setProgress(Math.round(percent), t('home.pdfRotate.saving')); }
       });

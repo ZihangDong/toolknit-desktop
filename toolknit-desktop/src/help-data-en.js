@@ -78,7 +78,7 @@ export const HELP_CONTENT_EN = {
   },
   'pdf-to-scan': {
     title: 'PDF to Scanned PDF',
-    html: `<div class="help-doc"><h2>PDF to Scanned PDF</h2><p>Render PDF pages into images and assemble a new scanned PDF entirely on your computer. No AI or API key is required, and the source stays unchanged.</p><h3>Select and preview</h3><ol class="help-steps"><li>Select or drop one PDF; unlock encrypted documents in the temporary password dialog</li><li>Select pages or apply ranges such as 1-3, 5; export keeps source order</li><li>Choose faithful, grayscale or natural scanning; compare original and effect previews or expand the preview</li><li>Choose 150, 200 or 300 DPI; natural mode offers grain, paper warmth and slight skew</li><li>Export, then inspect file details in the result dialog; desktop users can reveal and select the result in its folder</li></ol><h3>Limits and content changes</h3><p>Up to 64 MB and 100 pages per input, 16 million pixels and 8192 pixels per side per page, and 100 MB per output. Lower DPI, select fewer pages or split oversized inputs.</p><p>Conversion removes selectable text, interactive links, forms and existing digital signatures. A visible signature image does not retain signature validity. OCR can still recognize images; conversion is not redaction or copy protection. Faithful mode also rasterizes and JPEG-compresses content.</p><p>Visible page dimensions and orientation are preserved. Desktop results use unique names in the configured output directory under PDF_Scan; browsers download locally. Processing can be cancelled until final atomic publication; closing the tool during that final stage may still save a valid file.</p></div>`
+    html: `<div class="help-doc"><h2>PDF to Scanned PDF</h2><p>Render PDF pages into images and assemble a new scanned PDF entirely on your computer. No AI or API key is required, and the source stays unchanged.</p><h3>Select and preview</h3><ol class="help-steps"><li>Select or drop one PDF; unlock encrypted documents in the temporary password dialog</li><li>Select pages or apply ranges such as 1-3, 5; export keeps source order</li><li>Choose faithful, grayscale or natural scanning; compare original and effect previews or expand the preview</li><li>Choose 150, 200 or 300 DPI; natural mode offers grain, paper warmth and slight skew</li><li>Export, then inspect file details in the result dialog; desktop users can reveal and select the result in its folder</li></ol><h3>Limits and content changes</h3><p>Up to 64 MB, with pages limited by the PDF profile in Settings per input, 16 million pixels and 8192 pixels per side per page, and 100 MB per output. Lower DPI, select fewer pages or split oversized inputs.</p><p>Conversion removes selectable text, interactive links, forms and existing digital signatures. A visible signature image does not retain signature validity. OCR can still recognize images; conversion is not redaction or copy protection. Faithful mode also rasterizes and JPEG-compresses content.</p><p>Visible page dimensions and orientation are preserved. Desktop results use unique names in the configured output directory under PDF_Scan; browsers download locally. Processing can be cancelled until final atomic publication; closing the tool during that final stage may still save a valid file.</p></div>`
   },
   'clipboard-history': {
     title: 'Clipboard History',
@@ -288,7 +288,7 @@ export const HELP_CONTENT_EN = {
       <p>Expand one multi-page PDF or several PDFs into one page sequence, preview the final numbering, then export one merged PDF or a ZIP containing one PDF per page.</p>
       <h3>Manage Pages</h3>
       <ol class="help-steps">
-        <li>Click “Add PDFs” or drag files onto the tool. One session accepts up to 25 files, 150 MB, and 200 pages</li>
+        <li>Click “Add PDFs” or drag files onto the tool. One session accepts up to 25 files and 150 MB, with pages limited by the PDF profile in Settings</li>
         <li>Click a page to preview it and use checkboxes, Ctrl, or Shift to select multiple pages</li>
         <li>Drag the handle on a page to set final order, or remove individual and selected pages; at least one page always remains</li>
         <li>Use “Undo deletion” to restore the page sequence from immediately before the latest deletion</li>
@@ -358,7 +358,7 @@ export const HELP_CONTENT_EN = {
       <p>A long-image export accepts up to 20 selected pages and prefers groups of five. For example, 16 selected pages normally produce four files containing pages 1-5, 6-10, 11-15, and page 16. If a group would exceed the safe dimension or memory limit at the chosen clarity, ToolKnit automatically uses smaller groups instead of shrinking the original pages simply to force them into one image.</p>
 
       <div class="help-note">
-        <p>Each run accepts one PDF up to 150 MB and 200 pages. Use PDF Decrypt first for password-protected files. You can cancel an export while it is running; ToolKnit removes unfinished temporary files.</p>
+        <p>Each run accepts one PDF up to 150 MB. The PDF profile in Settings sets the page limit. Use PDF Decrypt first for password-protected files. You can cancel an export while it is running; ToolKnit removes unfinished temporary files.</p>
       </div>
     </div>`
   },
@@ -382,7 +382,7 @@ export const HELP_CONTENT_EN = {
         <li>Each page keeps a source-page comment so you can trace content back to the original PDF</li>
         <li>Switch source pages in the result preview, showing up to 2,000 characters per page. The editor receives the complete document. Reset clears the current result.</li>
         <li>Two-column layouts, rotated pages, and complex tables are reconstructed on a best-effort basis from PDF text coordinates</li>
-        <li>Each run accepts one PDF up to 150 MB, 300 pages, and 2 million extracted characters</li>
+        <li>Each run accepts one PDF up to 150 MB and 2 million extracted characters. The PDF profile in Settings sets the page limit</li>
       </ul>
 
       <div class="help-note">
@@ -426,7 +426,7 @@ export const HELP_CONTENT_EN = {
       </ol>
 
       <div class="help-note">
-        <p>Each run accepts one PDF up to 150 MB and 200 pages. Keep the password safe because lost passwords cannot be recovered; unlock an already encrypted PDF with PDF Decrypt first.</p>
+        <p>Each run accepts one PDF up to 150 MB. The PDF profile in Settings sets the page limit. Keep the password safe because lost passwords cannot be recovered; unlock an already encrypted PDF with PDF Decrypt first.</p>
       </div>
     </div>`
   },
@@ -435,7 +435,7 @@ export const HELP_CONTENT_EN = {
     title: 'PDF Decrypt',
     html: `<div class="help-doc"><h2>Batch PDF Decryption</h2>
       <p>Remove PDF passwords and permission restrictions locally. Originals stay unchanged and each output has a unique name.</p>
-      <ol class="help-steps"><li>Select or drop up to 50 PDFs. Append more files without duplicating the same path. Each file supports up to 150 MB and 200 pages.</li>
+      <ol class="help-steps"><li>Select or drop up to 50 PDFs. Append more files without duplicating the same path. Each file supports up to 150 MB. The PDF profile in Settings sets the page limit.</li>
       <li>Use the shared password, or select an individual password for a file. A blank individual password means no open password.</li>
       <li>Click Decrypt pending files, enter the shared password for this run, then confirm. View each result and locate successful outputs.</li>
       <li>Stop remaining files waits for the current file to finish, then cancels pending files. Completed outputs remain available. Adding, removing and closing are disabled while processing.</li>

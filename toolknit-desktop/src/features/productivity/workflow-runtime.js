@@ -1,3 +1,4 @@
+import { refreshPdfCapacity } from '../../app/pdf-capacity-runtime.js';
 import { readLimitedBinaryFile } from '../../platform/binary-input.js';
 import { PDFDocument } from 'pdf-lib';
 import { copyPdfPages } from '../../core/pdf-page-copy.js';
@@ -11,6 +12,8 @@ import { runPdfWorkflow } from './workflow-core.js';
 export async function executeWorkflow({ files, options, isTauri, invoke, getOutputDir, report, signal, onCommit }) {
   const check = () => { if (signal.aborted) throw new DOMException('已取消 / Cancelled', 'AbortError'); };
   const inputs = createImageInputs({ isTauri });
+  await refreshPdfCapacity();
+  check();
   return runPdfWorkflow({ files, options, check, report,
     pdf: { PDFDocument, copyPages: async (target, source, indexes) => {
       flattenPdfFormForPageCopy(source); return copyPdfPages(target, source, indexes);

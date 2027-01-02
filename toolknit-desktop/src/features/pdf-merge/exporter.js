@@ -1,3 +1,4 @@
+import { preparePdfCapacity } from '../../app/pdf-capacity-runtime.js';
 import { reportFeatureFailure } from '../../platform/feature-diagnostics.js';
 import { writeUniqueBinaryFile } from '../../platform/binary-output.js';
 import { createLifecycleScope } from '../../app/tool-lifecycle.js';
@@ -132,6 +133,9 @@ export function createPdfMergeExporter({
     setProgressSafe(5, t('home.pdfMerge.processing'));
 
     try {
+      const { allowed } = await preparePdfCapacity({ tool: 'pdf-merge', workload: 'ordinary', stage: 'export', pages: state.pages.length });
+      assertCurrent(owner, id);
+      if (!allowed) { preview.restoreAfterError(); return; }
       const bytes = await mergePdfPages(state);
       assertCurrent(owner, id);
       setProgressSafe(85, t('home.pdfMerge.processing'));

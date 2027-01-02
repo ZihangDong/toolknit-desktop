@@ -1,10 +1,11 @@
 import { copyPdfPages } from '../../core/pdf-page-copy.js';
 import { PDFDocument } from 'pdf-lib';
 import { flattenPdfFormForPageCopy } from '../../pdf-document-structure.js';
+import { appPdfPageLimit } from '../../core/limits/pdf-capacity.js';
 
 export const PDF_CROP_LIMITS = Object.freeze({
   maxInputBytes: 150 * 1024 * 1024,
-  maxPages: 500,
+  get maxPages() { return appPdfPageLimit('ordinary', 500); },
   minCropPoints: 6
 });
 

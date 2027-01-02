@@ -86,7 +86,8 @@
       "unzipper": "0.12.5"
     },
     "readdir-glob": {
-      "minimatch": "11.0.10"
+      ".": "3.0.1",
+      "minimatch": "11.0.33"
     }
   }
 }
