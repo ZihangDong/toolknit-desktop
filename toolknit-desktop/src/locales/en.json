@@ -7657,6 +7657,7 @@
     "title": "PDF page limits",
     "hint": "Automatic mode uses available memory and CPU capacity. File size and per-page pixel limits still apply.",
     "modes": { "auto": "Automatic", "conservative": "Conservative", "standard": "Standard", "high": "High performance", "batch": "Large batches", "unlimited": "Unlimited pages" },
+    "sliderLabels": { "auto": "Auto", "conservative": "Low", "standard": "Std.", "high": "High", "batch": "Batch", "unlimited": "No limit" },
     "summary": "Active profile: {tier}. Standard tools: {ordinary}. Rendering and OCR: {heavy}.",
     "modeChanged": "PDF page profile set to {tier}.",
     "sampleFailed": "Available resources could not be read. Automatic PDF limits are using the conservative profile. You can review or change it in Settings.",

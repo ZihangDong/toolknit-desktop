@@ -7657,6 +7657,7 @@
     "title": "PDF 页数上限",
     "hint": "自动按内存余量和 CPU 选择档位。输入大小、输出大小和单页像素的检查仍会生效。",
     "modes": { "auto": "自动", "conservative": "保守", "standard": "标准", "high": "高性能", "batch": "大批量", "unlimited": "无限页数" },
+    "sliderLabels": { "auto": "自动", "conservative": "保守", "standard": "标准", "high": "高性能", "batch": "大批量", "unlimited": "无限页数" },
     "summary": "当前档位：{tier}。普通工具：{ordinary}；渲染及 OCR：{heavy}。",
     "modeChanged": "PDF 页数档位已切换为「{tier}」。",
     "sampleFailed": "暂时无法读取电脑可用资源。PDF 自动档已使用保守档，可在设置中查看或调整。",
