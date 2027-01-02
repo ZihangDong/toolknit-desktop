@@ -1,6 +1,6 @@
 import { onLangChange, t } from '../i18n.js';
 import { rawInvoke } from '../platform/tauri-runtime.js';
-import { pdfCapacityStatus, readPdfPageMode, resolvePdfCapacity, setAppPdfCapacity, writePdfPageMode } from '../core/limits/pdf-capacity.js';
+import { PDF_PAGE_MODES, pdfCapacityStatus, readPdfPageMode, resolvePdfCapacity, setAppPdfCapacity, writePdfPageMode } from '../core/limits/pdf-capacity.js';
 
 const mib = value => Number.isFinite(value) && value >= 0 ? Math.floor(value / (1024 ** 2)) : null;
 const desktop = () => Boolean(globalThis.window?.__TAURI_INTERNALS__);
@@ -96,29 +96,41 @@ export function bindPdfCapacitySettings({ root, notify }) {
   bound = true;
   setAppPdfCapacity(cached);
   showToast = notify;
-  const select = root?.querySelector('#pdfPageProfile');
+  const slider = root?.querySelector('#pdfPageProfile');
+  const value = root?.querySelector('#pdfPageProfileValue');
   const summary = root?.querySelector('#pdfPageProfileSummary');
-  const update = () => {
-    if (!select || !summary) return;
-    const capacity = currentPdfCapacity();
-    select.value = capacity.mode;
+  const labels = root?.querySelectorAll('.settings-v2-pdf-profile-labels span') ?? [];
+  const selectedMode = () => PDF_PAGE_MODES[slider.valueAsNumber];
+  const render = () => {
+    if (!slider || !summary || !value) return;
+    const capacity = resolvePdfCapacity(selectedMode(), cached.resources);
+    value.textContent = label(capacity.mode);
+    slider.setAttribute('aria-valuetext', label(capacity.mode));
+    labels.forEach((item, index) => item.classList.toggle('active', index === slider.valueAsNumber));
     summary.textContent = translate('summary', { tier: label(capacity.tier), ordinary: printablePages(capacity.ordinary),
       heavy: printablePages(capacity.heavy) });
   };
-  select?.addEventListener('change', () => {
+  const update = () => {
+    if (!slider) return;
+    slider.value = String(PDF_PAGE_MODES.indexOf(readPdfPageMode()));
+    render();
+  };
+  slider?.addEventListener('input', render);
+  slider?.addEventListener('change', () => {
     try {
-      const mode = writePdfPageMode(select.value);
+      if (selectedMode() === readPdfPageMode()) return;
+      const mode = writePdfPageMode(selectedMode());
       const capacity = currentPdfCapacity();
       setAppPdfCapacity(capacity);
       lastResolvedAuto = null;
       record(capacity, { tool: 'pdf', stage: 'settings', result: 'mode_changed' });
       if (mode === 'unlimited') warn('unlimitedWarning');
       else warn('modeChanged', { tier: label(mode) }, 'info');
-      update();
-      void refreshPdfCapacity().then(update);
+      render();
+      void refreshPdfCapacity().then(render);
     } catch { warn('saveFailed'); update(); }
   });
-  onLangChange(update);
+  onLangChange(render);
   update();
-  return () => { update(); void refreshPdfCapacity().then(update); };
+  return () => { update(); void refreshPdfCapacity().then(render); };
 }

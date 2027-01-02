@@ -422,6 +422,30 @@ html:root[data-theme] .settings-overlay.v2-settings .settings-v2-path {
 html:root[data-theme] .settings-overlay.v2-settings .settings-v2-storage-card .settings-v2-path { flex-basis: 100%; }
 html:root[data-theme] .settings-overlay.v2-settings .settings-v2-card .settings-v2-hint { margin-top: 8px; }
 
+.settings-v2-pdf-profile-value { color: var(--ink); font-size: 13px; font-weight: 600; text-align: end; }
+
+.settings-v2-pdf-profile input[type="range"] {
+  display: block;
+  width: calc(100% * 5 / 6 + 16px);
+  height: 24px;
+  margin: 0 auto;
+  accent-color: var(--tk-accent);
+  cursor: pointer;
+}
+
+.settings-v2-pdf-profile-labels {
+  display: grid;
+  grid-template-columns: repeat(6, minmax(0, 1fr));
+  gap: 2px;
+  color: var(--muted);
+  font-size: 11px;
+  line-height: 1.4;
+  text-align: center;
+  overflow-wrap: anywhere;
+}
+
+.settings-v2-pdf-profile-labels .active { color: var(--ink); font-weight: 600; }
+
 .settings-support-panels {
   grid-column: 1 / -1;
   display: grid;

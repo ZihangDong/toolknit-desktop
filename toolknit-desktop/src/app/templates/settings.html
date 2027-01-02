@@ -87,16 +87,17 @@
               <h2 class="settings-v2-section-heading" data-i18n="settings.generalSection">常规设置</h2>
               <article class="settings-v2-card span-6 settings-v2-storage-card"><div class="settings-v2-head"><div><h3 id="settings-section-storage" tabindex="-1" data-i18n="settings.storagePath">默认存储位置</h3></div></div><div class="settings-v2-row"><div class="settings-v2-path" id="storagePathDisplay">--</div><button class="settings-v2-btn" id="chooseStorageFolder" type="button"><i data-lucide="folder-symlink"></i><span data-i18n="settings.customStorageFolder">自定义位置</span></button><button class="settings-v2-btn" id="openStorageFolder" type="button"><i data-lucide="folder-open"></i><span data-i18n="settings.openFolder">打开文件夹</span></button></div><p class="settings-v2-hint" data-i18n="settings.storageHint">输出会自动按 PDF、图像、音频、视频、AI 文档等功能分类保存。</p></article>
               <article class="settings-v2-card span-6" aria-labelledby="settings-section-pdf-capacity">
-                <div class="settings-v2-head"><h3 id="settings-section-pdf-capacity" tabindex="-1" data-i18n="pdfCapacity.title">PDF 页数上限</h3></div>
-                <div class="settings-v2-row">
-                  <select class="settings-v2-btn" id="pdfPageProfile" aria-labelledby="settings-section-pdf-capacity" aria-describedby="pdfPageProfileSummary">
-                    <option value="auto" data-i18n="pdfCapacity.modes.auto">自动</option>
-                    <option value="conservative" data-i18n="pdfCapacity.modes.conservative">保守</option>
-                    <option value="standard" data-i18n="pdfCapacity.modes.standard">标准</option>
-                    <option value="high" data-i18n="pdfCapacity.modes.high">高性能</option>
-                    <option value="batch" data-i18n="pdfCapacity.modes.batch">大批量</option>
-                    <option value="unlimited" data-i18n="pdfCapacity.modes.unlimited">无限页数</option>
-                  </select>
+                  <div class="settings-v2-head"><h3 id="settings-section-pdf-capacity" tabindex="-1" data-i18n="pdfCapacity.title">PDF 页数上限</h3><span id="pdfPageProfileValue" class="settings-v2-pdf-profile-value" aria-hidden="true"></span></div>
+                  <div class="settings-v2-pdf-profile">
+                    <input type="range" id="pdfPageProfile" min="0" max="5" step="1" value="0" aria-labelledby="settings-section-pdf-capacity" aria-describedby="pdfPageProfileSummary">
+                    <div class="settings-v2-pdf-profile-labels" aria-hidden="true">
+                      <span data-i18n="pdfCapacity.modes.auto">自动</span>
+                      <span data-i18n="pdfCapacity.modes.conservative">保守</span>
+                      <span data-i18n="pdfCapacity.modes.standard">标准</span>
+                      <span data-i18n="pdfCapacity.modes.high">高性能</span>
+                      <span data-i18n="pdfCapacity.modes.batch">大批量</span>
+                      <span data-i18n="pdfCapacity.modes.unlimited">无限页数</span>
+                    </div>
                 </div>
                 <p class="settings-v2-hint" id="pdfPageProfileSummary" role="status"></p>
                 <p class="settings-v2-hint" data-i18n="pdfCapacity.hint">自动按内存余量和 CPU 选择档位。输入大小、输出大小和单页像素的检查仍会生效。</p>
