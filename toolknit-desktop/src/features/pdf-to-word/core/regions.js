@@ -82,6 +82,41 @@ function components(items, linked, reach = .9) {
   return groups;
 }
 
+// QR finder patterns are separated from the data by a one-module white band.
+// Contact grouping alone splits the symbol into independently movable pictures.
+function vectorQrGroups(graphics) {
+  const unit = r => Math.min(r.width, r.height);
+  const fills = graphics.filter(g => g.fillRect && g.opaque && unit(g.rect) > 0);
+  if (fills.length < 50) return [];
+  const clusters = components(fills, (a, b) => {
+    const step = unit(a.rect);
+    return Math.abs(step - unit(b.rect)) < step * .02 && overlaps(expand(a.rect, step * 1.05), b.rect, 0);
+  });
+  return clusters.filter(group => {
+    if (group.length < 50) return false;
+    const box = union(group.map(g => g.rect)), step = unit(group[0].rect);
+    const size = Math.round(box.width / step);
+    if (size < 21 || size > 177 || size % 4 !== 1 || Math.abs(box.height / step - size) > .1) return false;
+    const cells = new Uint8Array(size * size);
+    for (const { rect } of group) {
+      const grid = [rect.x - box.x, rect.y - box.y, rect.width, rect.height].map(n => n / step);
+      if (grid.some(n => Math.abs(n - Math.round(n)) > .1)) return false;
+      const [x, y, w, h] = grid.map(Math.round);
+      if (x + w > size || y + h > size) return false;
+      for (let row = y; row < y + h; row++) cells.fill(1, row * size + x, row * size + x + w);
+    }
+    const finder = ([left, top]) => {
+      for (let y = 0; y < 7; y++) for (let x = 0; x < 7; x++) {
+        const white = Math.max(Math.abs(x - 3), Math.abs(y - 3)) === 2;
+        if (Boolean(cells[(top + y) * size + left + x]) === white) return false;
+      }
+      return true;
+    };
+    const end = size - 7;
+    return [[0, 0], [end, 0], [0, end], [end, end]].filter(finder).length >= 3;
+  });
+}
+
 function mathAdjacent(a, b, indexOwners) {
   if (indexOwners && Math.abs(a.baseline - b.baseline) > Math.max(a.size, b.size) * .65
     && (indexOwners.has(a) && indexOwners.get(a) !== b || indexOwners.has(b) && indexOwners.get(b) !== a)) return false;
@@ -549,9 +584,19 @@ export function groupPageRegions(text, graphics, rules, sources, { tableFallback
     const members = regions.filter(item => contains(expand(table.rect, 2), item.rect) && overlaps(expand(table.rect, 1), item.rect, 0));
     emit(members, 'table');
   }
-  // Wide figures are grouped by actual contact first, not by their growing hull.
   const mathMembers = new Set(mathGroups.flat());
-  for (const group of components(availableGraphics.filter(item => !mathMembers.has(item)),
+  const figures = availableGraphics.filter(item => !mathMembers.has(item));
+  const qrMembers = new Set();
+  for (const group of vectorQrGroups(figures)) {
+    const box = union(group.map(item => item.rect));
+    // A crop must not pull neighbouring text or a larger backdrop into the symbol.
+    if (group.some(item => consumed.has(item)) || text.some(item => overlaps(box, item.rect, 0))
+      || graphicsAt(box).some(item => overlaps(box, item.rect, 0) && !contains(box, item.rect, 0))) continue;
+    emit(group, 'figure');
+    group.forEach(item => qrMembers.add(item));
+  }
+  // Wide figures are grouped by actual contact first, not by their growing hull.
+  for (const group of components(figures.filter(item => !qrMembers.has(item)),
     (a, b) => overlaps(expand(a.rect, .3), b.rect, 0))) emit(group, 'figure');
   for (const group of components(preservedRules, (a, b) => overlaps(expand(a.rect, .3), b.rect, 0)
     && (a.rect.width <= 2 && b.rect.width <= 2 && Math.abs(a.rect.x - b.rect.x) <= .3

@@ -183,11 +183,11 @@ const report = {
 if (process.argv.includes('--check')) {
   const failures = [];
   // Current desktop surface includes recording, shortcuts and developer diagnostics.
-  if (report.desktopCatalog.count !== 95) failures.push(`expected 95 desktop tools, found ${report.desktopCatalog.count}`);
+  if (report.desktopCatalog.count !== 124) failures.push(`expected 124 desktop tools, found ${report.desktopCatalog.count}`);
   if (report.htmlContract.duplicateIds.length) failures.push(`duplicate HTML ids: ${report.htmlContract.duplicateIds.join(', ')}`);
   // The desktop command list includes commands for task ownership, uninstall, and in-app updates.
-  if (report.rust.commandAttributeCount !== 209) failures.push(`expected 209 Tauri command implementations, found ${report.rust.commandAttributeCount}`);
-  if (report.rust.commandCount !== 208) failures.push(`expected 208 unique Tauri command names, found ${report.rust.commandCount}`);
+  if (report.rust.commandAttributeCount !== 220) failures.push(`expected 220 Tauri command implementations, found ${report.rust.commandAttributeCount}`);
+  if (report.rust.commandCount !== 219) failures.push(`expected 219 unique Tauri command names, found ${report.rust.commandCount}`);
   if (report.rust.testCount < 93) failures.push(`expected at least 93 Rust tests, found ${report.rust.testCount}`);
   if (report.mcp.toolCount !== 78) failures.push(`expected 78 MCP tools, found ${report.mcp.toolCount}`);
   if (failures.length) {

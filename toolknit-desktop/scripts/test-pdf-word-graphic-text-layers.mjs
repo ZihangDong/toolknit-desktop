@@ -1,5 +1,8 @@
 import assert from 'node:assert/strict';
-import { mkdir, writeFile } from 'node:fs/promises';
+import { mkdir, writeFile, readFile } from 'node:fs/promises';
+import fontkit from '@pdf-lib/fontkit';
+import { needsPageOcr } from '../src/features/pdf-to-word/core/ocr-scene.js';
+import { applyResultEdits, layoutEditedText, resultTargets } from '../src/features/pdf-to-word/core/result-edit.js';
 import { PDFDocument, StandardFonts, rgb, moveTo, lineTo, closePath, fill, setFillingColor } from 'pdf-lib';
 import { createCanvas, loadImage } from '@napi-rs/canvas';
 import { getDocument, OPS } from 'pdfjs-dist/legacy/build/pdf.mjs';
@@ -8,6 +11,7 @@ import { snapshotPage, snapshotFonts, renderPage, collectPageAssets } from '../s
 import { prepareWordScene } from '../src/features/pdf-to-word/adapters/scene.js';
 import { inferDocument } from '../src/features/pdf-to-word/core/layout.js';
 import { createWordBytes } from '../src/features/pdf-to-word/adapters/docx.js';
+import { floatingLineOffset, positionedTextRuns } from '../src/features/pdf-to-word/adapters/text-layout.js';
 import { recoverGraphicTextLayers } from '../src/features/pdf-to-word/core/graphic-text-layers.js';
 import { LIMITS } from '../src/features/pdf-to-word/core/input.js';
 
@@ -146,4 +150,88 @@ try {
   await assert.rejects(collectPageAssets(excessive, canvas, createCanvas), /pdf-to-word:image/);
   canvas.width = canvas.height = 0;
 } finally { await manyTask.destroy(); }
+// A coloured page fill, white heading and diagonal lines used to turn all
+// words into one image. Verify the *actual* filtered bitmap and Word body.
+const paper = await PDFDocument.create();
+paper.registerFontkit(fontkit);
+const chinese = await paper.embedFont(await readFile('public/assets/fonts/NotoSansSC-Regular.ttf'));
+const sheet = paper.addPage([400, 500]);
+sheet.drawRectangle({ x: 0, y: 0, width: 400, height: 500, color: rgb(.94, .92, .9) });
+sheet.drawRectangle({ x: 10, y: 370, width: 380, height: 90, color: rgb(.3, .1, .1) });
+sheet.drawText('白色标题', { x: 70, y: 400, size: 24, font: chinese, color: rgb(1, 1, 1) });
+sheet.drawLine({ start: { x: 20, y: 0 }, end: { x: 140, y: 500 }, thickness: .4, color: rgb(.76, .74, .7) });
+sheet.drawText('正文可以直接修改', { x: 60, y: 310, size: 14, font: chinese });
+sheet.drawText('不可导出', { x: 60, y: 180, size: 14, font: chinese });
+sheet.drawRectangle({ x: 40, y: 165, width: 120, height: 40, color: rgb(.2, .2, .2) });
+const paperTask = getDocument({ data: await paper.save(), fontExtraProperties: true, verbosity: 0 });
+try {
+  const document = await paperTask.promise, page = await document.getPage(1), canvas = createCanvas(1, 1);
+  const operation = { optionalContentConfig: await document.getOptionalContentConfig({ intent: 'display' }) };
+  const snapshot = await snapshotPage(page, OPS, () => {}, operation.optionalContentConfig);
+  await renderPage(page, canvas, operation);
+  snapshot.fonts = snapshotFonts(page, snapshot.fontIds);
+  const { width, height } = canvas, measurementContext = createCanvas(1, 1).getContext('2d');
+  const pixels = canvas.getContext('2d').getImageData(0, 0, width, height).data;
+  const scene = prepareWordScene(snapshot, { preserveGeometry: true, width, height, pixels, measurementContext });
+  assert.equal(needsPageOcr(scene), false);
+  assert.deepEqual(scene.items.filter(i => i.type === 'text').map(i => i.text), ['白色标题', '正文可以直接修改']);
+  const assets = await collectPageAssets(scene, canvas, createCanvas);
+  assert.equal(assets.length, 1);
+  const bitmap = await loadImage(assets[0].bytes), ctx = createCanvas(bitmap.width, bitmap.height).getContext('2d');
+  ctx.drawImage(bitmap, 0, 0);
+  const sample = (y, h) => ctx.getImageData(55 * bitmap.width / 400, y * bitmap.height / 500,
+    150 * bitmap.width / 400, h * bitmap.height / 500).data.filter((_, i) => i % 4 === 0);
+  assert(sample(72, 34).every(r => r < 230), 'no white heading remains on the panel');
+  assert(sample(171, 24).every(r => r > 160), 'no black body glyphs remain on the paper');
+  const layout = inferDocument([scene], { preserveGeometry: true });
+  const output = await createWordBytes(layout, assets, { preserveGeometry: true, measurementContext });
+  const zip = await JSZip.loadAsync(output.bytes), body = await zip.file('word/document.xml').async('string');
+  assert(body.includes('白色标题') && body.includes('正文可以直接修改') && !body.includes('不可导出'));
+  assert(!body.includes('<w:framePr') && !body.includes('<w:drawing>'));
+  assert.match(await zip.file('word/header1.xml').async('string'), /behindDoc="1"/);
+  const target = resultTargets(layout.pages[0]).find(t => t.text === '正文可以直接修改');
+  for (const position of [{ x: 0, y: 0 }, { x: 400, y: 500 }]) {
+    const updated = applyResultEdits(layout, { [target.key]: { type: 'layout', position } });
+    const page = updated.pages[0], line = page.blocks.find(b => b.layer === 1).lines[0];
+    const runs = positionedTextRuns(line, measurementContext);
+    const { dx, dy } = floatingLineOffset(runs, page);
+    for (const run of runs.filter(r => r.kind === 'text')) {
+      assert(run.x + dx - run.metrics.left >= -.001);
+      assert(run.baseline + dy - run.metrics.ascent >= -.001);
+      assert(run.x + dx + run.metrics.inkRight + run.spacing / 20 * ([...run.item.text].length - 1) <= page.width + .001);
+      assert(run.baseline + dy + run.metrics.inkDescent <= page.height + .001);
+    }
+    const result = await createWordBytes(updated, assets, { preserveGeometry: true, measurementContext });
+    const xml = await (await JSZip.loadAsync(result.bytes)).file('word/document.xml').async('string');
+    const anchor = [...xml.matchAll(/<wp:posOffset>(-?\d+)<\/wp:posOffset>/g)].map(m => Number(m[1]) / 12700);
+    assert.equal(anchor.length, 2);
+    assert(Math.abs(anchor[1] + line.items[0].size * 1.35 * .8 - line.baseline - dy) < .001, 'leading must not push a top-aligned label down');
+    assert(xml.includes('正文可以直接修改'));
+  }
+  const measure = (s, style) => [...s].length * style.size;
+  let edited;
+  for (const value of ['第一行\n第二行', '第一行\n第二行修改\n第三行']) {
+    edited = layoutEditedText(target, value, measure, { page: layout.pages[0], edits: { [target.key]: edited } });
+    const changed = applyResultEdits(layout, { [target.key]: edited });
+    const result = await createWordBytes(changed, assets, { preserveGeometry: true, measurementContext });
+    const xml = await (await JSZip.loadAsync(result.bytes)).file('word/document.xml').async('string');
+    assert.equal(result.quality.pagination[0].strategy, 'page-text', 'line breaks keep the rest of the page editable as normal paragraphs');
+    assert(!xml.includes('<w:framePr') && xml.includes('白色标题') && !xml.includes('正文可以直接修改'));
+    for (const line of value.split('\n')) assert(xml.includes(line));
+  }
+  const imageKey = resultTargets(layout.pages[0]).find(target => target.type === 'image').key;
+  for (const change of [{ type: 'layout', layer: -2 }, { type: 'delete' }, { type: 'image', assetId: 'word-edit-fixture' }]) {
+    const updated = applyResultEdits(layout, { [imageKey]: change });
+    const result = await createWordBytes(updated, [...assets, { ...assets[0], id: 'word-edit-fixture' }],
+      { preserveGeometry: true, measurementContext });
+    assert.equal(result.quality.pagination[0].strategy, 'page-text', 'background changes keep native body paragraphs');
+    const archive = await JSZip.loadAsync(result.bytes);
+    const xml = await archive.file('word/document.xml').async('string');
+    assert(!xml.includes('<w:framePr') && xml.includes('正文可以直接修改'));
+    if (change.layer < 0) {
+      assert(!xml.includes('<w:drawing>'), 'a restored backdrop does not cover editable body text');
+      assert.match(await archive.file('word/header1.xml').async('string'), /behindDoc="1"/);
+    }
+  }
+} finally { await paperTask.destroy(); }
 console.log('PDF Word graphic text layer tests passed.');

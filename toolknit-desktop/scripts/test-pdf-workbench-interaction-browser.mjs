@@ -1,15 +1,16 @@
 import assert from 'node:assert/strict';
 import { createRequire } from 'node:module';
-import { mkdir, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { preview } from 'vite';
 import { PDFDocument, StandardFonts } from 'pdf-lib';
+import { createThemePalette } from '../src/app/theme-palette.js';
 
 const baseline = process.argv.includes('--baseline');
 const require = createRequire(process.env.TOOLKNIT_TEST_MODULES ? path.join(process.env.TOOLKNIT_TEST_MODULES, 'package.json') : import.meta.url);
 const { chromium } = require('playwright');
-const output = path.resolve('tmp/pdf-workbench-interaction');
-await mkdir(output, { recursive: true });
+await mkdir('tmp/test-runs', { recursive: true });
+const output = await mkdtemp(path.resolve('tmp/test-runs/pdf-workbench-interaction-'));
 const pdf = await PDFDocument.create();
 const font = await pdf.embedFont(StandardFonts.Helvetica);
 for (let i = 0; i < 24; i++) {
@@ -17,7 +18,8 @@ for (let i = 0; i < 24; i++) {
   for (let line = 0; line < 36; line++) page.drawText(`PAGE ${i + 1} - Preview zoom regression line ${line}`, { x: 50, y: 1120 - line * 28, size: 16, font });
 }
 const fixture = { name: 'workbench-24.pdf', mimeType: 'application/pdf', buffer: Buffer.from(await pdf.save()) };
-const server = await preview({ configFile: false, preview: { host: '127.0.0.1', port: 0, open: false } });
+const server = await preview({ configFile: false, build: { outDir: process.env.TOOLKNIT_TEST_DIST || 'dist' },
+  preview: { host: '127.0.0.1', port: 0, open: false } });
 const browser = await chromium.launch({ headless: true, ...(process.env.TOOLKNIT_TEST_BROWSER ? { executablePath: process.env.TOOLKNIT_TEST_BROWSER } : {}) });
 const report = { baseline, chrome: [], zoom: [], errors: [] };
 let page;
@@ -45,7 +47,12 @@ try {
     });
   }
   for (const theme of ['light', 'dark']) {
-    await page.evaluate(theme => { document.documentElement.dataset.theme = theme; }, theme);
+    // data-theme alone leaves the inline palette from the initial page load.
+    const tokens = createThemePalette({ mode: theme });
+    await page.evaluate(({ theme, tokens }) => {
+      document.documentElement.dataset.theme = theme;
+      for (const [name, value] of Object.entries(tokens)) document.documentElement.style.setProperty(name, value);
+    }, { theme, tokens });
     const original = {};
     for (const [key, selector] of Object.entries(parts)) {
       await page.mouse.move(600, 670); await page.waitForTimeout(170);
@@ -66,6 +73,15 @@ try {
         alignItems: value.own.alignItems, justifyContent: value.own.justifyContent, height: value.own.height });
       if (relevant(original[key].idle) !== relevant(workbench.idle)
         || relevant(original[key].hover) !== relevant(workbench.hover)) report.chrome.push({ theme, key, original: original[key], workbench });
+    }
+    if (!baseline) {
+      const support = await page.locator('#pdfSplitWorkspace .home-v2-support-top').evaluate(node => {
+        const style = getComputedStyle(node);
+        return { color: style.color, background: style.backgroundColor,
+          visible: Boolean(node.querySelector('span')?.getBoundingClientRect().width && node.querySelector('svg')?.getBoundingClientRect().width) };
+      });
+      assert.deepEqual(support, { color: 'rgb(' + tokens['--tk-rgb-page'] + ')',
+        background: 'rgb(' + tokens['--tk-rgb-ink'] + ')', visible: true });
     }
     await page.locator('#pdfSplitWorkspaceClose').click();
   }
@@ -115,16 +131,6 @@ try {
     assert.equal(await page.locator('#pdfSplitWorkspace .pdf-merge-v2-topbar').evaluate(node => node.classList.contains('tool-page-v2-topbar')), true);
     assert.equal(await page.locator('#pdfSplitWorkspace .pdf-workbench-shell').evaluate(node => node.classList.contains('tool-page-v2-shell')), true);
     assert.equal(await page.locator('#pdfSplitWorkspace .pdf-merge-v2-back').evaluate(node => node.classList.contains('tool-page-v2-back')), true);
-    assert.equal(await page.locator('#pdfSplitWorkspace .home-v2-support-top').evaluate(node => {
-      const style = getComputedStyle(node);
-      const label = node.querySelector('span');
-      const icon = node.querySelector('svg');
-      const theme = document.documentElement.dataset.theme;
-      return Boolean(label?.getBoundingClientRect().width && icon?.getBoundingClientRect().width)
-        && (theme === 'light'
-          ? style.color === 'rgb(255, 255, 255)' && style.backgroundColor === 'rgb(17, 17, 17)'
-          : style.color === 'rgb(17, 17, 17)' && style.backgroundColor === 'rgb(243, 243, 244)');
-    }), true);
     assert.match(await page.locator('#pdfSplitWorkspace .pdf-merge-v2-back').innerText(), /返回首页|Back to home/);
     assert.equal(report.chrome.length, 0, 'workbench navigation must exactly match the reference tool page');
     assert.ok(report.zoom.every(sample => sample.mutations === 0 && sample.resizes.length === 0), 'idle main preview must not redraw or resize');

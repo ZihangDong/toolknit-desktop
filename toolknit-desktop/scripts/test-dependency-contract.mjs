@@ -2,7 +2,7 @@ import { readAppMarkup } from './lib/app-markup.mjs';
 import { readGlobalStyles } from './lib/global-styles.mjs';
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
-import { createDependencyHelpers, updateDependencyProgress, overallDependencyProgress } from '../src/app/dependency-helpers.js';
+import { createDependencyHelpers, updateDependencyProgress, overallDependencyProgress, dependencyProgressPercent, downloadAmount } from '../src/app/dependency-helpers.js';
 
 const [html, main, styles, rust, zh, en] = await Promise.all([
   readAppMarkup(import.meta.url),
@@ -38,11 +38,12 @@ assert.match(textSection, /data-tool="transcription"[\s\S]*?home\.toolNames\.tex
 
 assert.match(html, /id="dependencyGateOverlay"[\s\S]*?audio-convert-success-dialog dependency-gate-dialog/, 'dependency gate must reuse the white result-dialog layout');
 assert.match(html, /id="dependencyGateCancel"[\s\S]*?id="dependencyGateInstall"/, 'dependency gate must provide cancel and install-all actions');
-assert.match(styles, /\.dependency-gate-overlay\s*\{[\s\S]*?z-index:\s*1400/, 'dependency gate must stay above tool overlays');
+assert.match(styles, /\.transcription-model-overlay\.visible,\s*\.dependency-gate-overlay\.visible\s*\{\s*z-index:\s*60000/, 'first-use and manager dialogs must stay above Settings and tool overlays');
 
 assert.match(main, /showDependencyGate\(\{ openFn, needsFfmpeg: true, needsModel: false \}\)/, 'FFmpeg tools must open the dependency gate');
 assert.match(main, /download_transcription_model'[\s\S]*?modelId:\s*'small'/, 'transcription dependency install must default to Whisper Small');
-assert.match(main, /invoke\('cancel_dependency_downloads'\)/, 'dependency downloads must be cancellable');
+assert.match(main, /invoke\('cancel_dependency_downloads', \{ component \}\)/, 'cancellation is scoped to the current component');
+assert.match(main, /invoke\('cancel_matting_model_download'\)/, 'matting has its own native cancellation flag');
 assert.match(main, /function resolvedModelDownloadSource\(\)[\s\S]*?'auto-official' : 'auto-china'/, 'legacy automatic source preferences remain accepted');
 
 assert.match(rust, /https:\/\/toolknit-downloads-u1ll6equ\.cdn\.7caiyun\.com\/runtime\/ffmpeg\/ffmpeg-6\.1\.6-toolknit-r3-win32-x64\.gz/, 'FFmpeg downloads must use the versioned traceable build at the pinned 7Caiyun origin');
@@ -60,7 +61,7 @@ assert.match(rust, /fn libreoffice_candidates\(\)/, 'LibreOffice detection must 
 assert.match(rust, /ProgramFiles\(x86\)/, 'LibreOffice detection must include standard Windows install directories');
 assert.match(main, /isManagedRuntime\(ffmpegRuntimeStatus\)/, 'system FFmpeg installations must not expose ToolKnit delete actions');
 assert.match(main, /isManagedRuntime\(libreOfficeRuntimeStatus\)/, 'system LibreOffice installations must not expose ToolKnit delete actions');
-assert.match(rust, /fn cancel_dependency_downloads\(\)/, 'the native layer must expose dependency cancellation');
+assert.match(rust, /fn cancel_dependency_downloads\(component: Option<String>\)/, 'native cancellation remains compatible with clients that omit the component');
 
 for (const locale of [zh, en]) {
   assert.ok(locale.home?.dependencies?.installAll);
@@ -118,13 +119,19 @@ for (const locale of [zh, en]) {
 }
 
 assert.match(main, /updateDependencyProgress\(dependencyGateState, type, progress\)/);
-assert.match(main, /overallDependencyProgress\(state\)/);
+assert.equal(downloadAmount(0, 1048576), '0 B / 1.0 MB');
+assert.equal(downloadAmount(0, 0), '');
+assert.equal(dependencyProgressPercent({ downloaded_bytes: 20, total_bytes: 0 }), 0);
+assert.equal(dependencyProgressPercent({ downloaded_bytes: 998, total_bytes: 1000 }), 99);
+for (const [name, component] of [['FFMPEG', 'FFmpeg'], ['LIBREOFFICE', 'LibreOffice']]) {
+  const bytes = rust.match(new RegExp(name + '_ARCHIVE_BYTES: u64 = ([0-9_]+)'))[1].replaceAll('_', '');
+  assert(main.includes(`'${component}', '${Math.round(Number(bytes) / 1048576)} MB'`), 'first-use dialog reports the pinned download size');
+}
 assert.match(rust, /if resume_from < LIBREOFFICE_ARCHIVE_BYTES/);
 assert.match(rust, /toolknit-lo-26\.2\.5\.2-cjk\.7-win-x64\.zip/);
 assert.match(rust, /enclosed_name\(\)/, 'Office ZIP extraction must reject unsafe paths');
 assert.match(rust, /validate_office_kernel\(&executable\)/, 'Office ZIP must be verified before startup');
-assert.match(main, /dependencyInstallingDetail\('LibreOffice', libreOfficeRuntimeProgress\)/);
-assert.match(main, /dependencyStatusText\('libreoffice', libreOfficeRuntimeProgress, false\)/);
+assert.match(main, /downloadRows\.update\('libreoffice', event.payload\)/);
 assert.doesNotMatch(rust, /PPT runtime validation failed; the downloaded runtime was removed/);
 
 console.log('Dependency gate and runtime contract checks passed');

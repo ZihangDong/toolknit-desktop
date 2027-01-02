@@ -2,13 +2,17 @@
 
 <img src="assets/readme/v3.1/01-hero.webp" alt="ToolKnit Desktop: a boy and his head-perched spider make everyday desktop work simpler" width="100%" />
 
-# ToolKnit Desktop 3.5
+# ToolKnit Desktop 3.6
+
+> V3.6 is in development and has not been released. The source and local acceptance installers use version 3.6.0. [Changelog](changelog.md#v36未发布) · [Installer and hardware acceptance](docs/DESKTOP_TOOL_INSTALLER_ACCEPTANCE.zh-CN.md#v360-覆盖安装目录复验)
 
 > [Download V3.5.0](https://github.com/ZihangDong/toolknit-desktop/releases/tag/v3.5.0) for Windows x64. The official desktop app is permanently free. Author-owned code uses the MIT License. CLI and MCP are distributed separately through npm. [Release notes](docs/desktop-update.en.md)
 
+> **Windows 11 users** — Smart App Control may block the unsigned V3.5.0 installer. Keep your security settings enabled and use the [web app](https://toolknit.com/) or [standalone CLI](https://www.npmjs.com/package/@toolknit/cli) if installation is blocked. [Signing status](CODE_SIGNING_POLICY.md)
+
 **One toolbox for the little tasks scattered across your desktop.**
 
-95 desktop tools · 12 categories · 78 CLI / MCP capabilities · Local first
+124 desktop tools · 12 categories · 78 CLI / MCP capabilities · Local first
 
 [MIT source license and attribution](#source-license)
 
@@ -29,12 +33,12 @@ The boy is me; the spider on his head is the toolbox's little companion.
 ### Try the web app first
 
 Open **[ToolKnit.com](https://toolknit.com)** in a modern desktop or mobile browser. No installation needed.
-**95 web tools** cover PDF, images, audio, video, text, calculators, time, creative tasks, AI and self-tests.
+The web toolbox covers PDF, images, audio, video, text, calculators, time, creative tasks, AI and self-tests.
 Most need no account. Supported file tasks run locally in your browser. Network requirements are listed in each tool.
 
 ### Then bring it to your desktop
 
-Version 3.5.0 includes **95 desktop tools across 12 categories**. The previous 3.4.0 release has **92 desktop tools across 12 categories**. The catalog below links to the V3.3 archive.
+The V3.6 source includes **124 desktop tools across 12 categories**. The 3.5.0 public release includes **95 desktop tools across 12 categories**. The catalog below links to the V3.3 archive.
 
 V3.4 adds **PDF to PPT** for exporting selected pages as image-based PPTX at 144, 200 or 300 DPI. Each slide contains a movable, replaceable full-page picture. The tool supports cancellation and local saving.
 
@@ -50,8 +54,13 @@ Optionally **encrypt PDFs during conversion** with AES-256, an opening password 
 Available installers are listed on the [Windows download page](https://toolknit.com/exe.html).
 Set an output folder and favorite your tools. Install models only when needed.
 Enable **one-click recording mode** for startup, clipboard monitoring and floating history. Press `Alt + Q` to capture.
-The 3.5.0 home page groups **What's New** by **V3.5, V3.4, V3.3 and V3.2**, newest first.
+The V3.6 home page groups **What's New** by **V3.6, V3.5, V3.4, V3.3, and V3.2**, newest first.
 See [Get started](#08--get-started) for installation requirements and instructions.
+
+### V3.6 development changes
+
+- Adds document scanning and 28 P0/P1 tools, including offline PDF translation, invoice and ID layouts, file archiving, batch watermarking, video compression, QR codes, charts, a planner, and peripheral testing.
+- Extends image format conversion, circular cropping, image Base64, subtitle synchronization, OCR text export, multi-size ICO, PX/REM conversion, and ASCII art. [Tool expansion plan](docs/DESKTOP_TOOL_EXPANSION.zh-CN.md)
 
 ### V3.5 release changes
 
@@ -279,7 +288,7 @@ WPS / Microsoft Office is not LibreOffice and cannot replace workflows that need
 
 **Desktop for visual interaction. CLI for batches. Agents for orchestration.**
 
-The 3.5.0 source offers **78 CLI / MCP capabilities**. Use the parameter reference for the version you run.
+The 3.6.0 source offers **78 CLI / MCP capabilities**. Use the parameter reference for the version you run.
 
 > The published npm package, version 3.3.0, offers 78 CLI / MCP capabilities and runs independently of the desktop app. [npm CLI / MCP 3.3.0](https://www.npmjs.com/package/@toolknit/cli/v/3.3.0)
 
@@ -348,7 +357,7 @@ The comics share the approved Chinese-language artwork in both READMEs. Their ac
 
 | Entry | Best for |
 | --- | --- |
-| [Download for Windows](https://toolknit.com/exe.html) | Local file workflows, recording mode and screenshots |
+| [Download for Windows](https://toolknit.com/exe.html) | Local files, recording mode and screenshots. Smart App Control may block the unsigned V3.5.0 installer. |
 | [Open ToolKnit.com](https://toolknit.com) | Quick access and cross-platform use without installation |
 | [Install the CLI](https://www.npmjs.com/package/@toolknit/cli) | Scripts, batch processing and MCP Agents |
 
@@ -378,24 +387,24 @@ File-size, page, pixel and batch limits vary by tool; support is not unlimited f
 
 ## Complete tool catalog
 
-The catalog follows the V3.5 desktop categories. See the [V3.3 archive](https://github.com/ZihangDong/toolknit-desktop/blob/v3.3.0/README_EN.md) for the previous list.
+The current source adds Document Scanner for Windows WIA devices, images and PDFs. See the [download page](https://toolknit.com/exe.html) for installer availability. The catalog below follows the current source. See the [V3.3 archive](https://github.com/ZihangDong/toolknit-desktop/blob/v3.3.0/README_EN.md) for the previous list.
 
 <details>
-<summary><strong>Expand the V3.5 catalog of 95 desktop tools / 12 categories</strong></summary>
+<summary><strong>Expand the source catalog of 124 desktop tools / 12 categories</strong></summary>
 
 | Category | Count | Tools |
 | --- | ---: | --- |
-| PDF | 21 | Merge, split, page numbers, crop, export images, export Word, scanned-style PDF, images to PDF, text / Markdown extraction, editor with blank PDF creation, rotate, encrypt, decrypt, compress, text enhancement, Excel to PDF, Word to PDF, PDF to PPT, PDF to Excel, object removal, redaction |
+| PDF | 28 | Document scanner, merge, split, page numbers, crop, export images, export Word, scanned-style PDF, images to PDF, text / Markdown extraction, editor with blank PDF creation, rotate, encrypt, decrypt, compress, text enhancement, Excel to PDF, Word to PDF, PDF to PPT, PDF to Excel, object removal, redaction, invoice print layout, ID card copy, PDF translation, PDF text outlines, DjVu to PDF, signature maker |
 | PPT | 7 | Export PDF, export images, extract images, AI text extraction, compress, AI outline, AI draft / PPTX |
-| Image | 10 | Crop, smart color replacement, background removal, format conversion, compress, stitch, icon generator, OCR editor, table scanner, logo designer |
+| Image | 17 | Crop, smart color replacement, background removal, format conversion, compress, stitch, icon generator, OCR editor, table scanner, logo designer, image editor, batch watermark, image upscaling, ID photo maker, image inpainting, image split, image metadata |
 | Audio | 4 | Format conversion, BPM measurement, trim, extract audio |
-| Video | 4 | Format conversion, full-resolution frame, GIF clipping, screen recording |
-| Text | 7 | Markdown editor, media transcription, teleprompter, text statistics, text formatting, subtitle workbench, meeting notes |
-| Calculator | 5 | Body fat, timestamp, mortgage, interest, password generator |
-| Creative | 4 | Palette extraction, color-space comparison, quick screenshot, typing test |
-| Cleanup | 12 | Quick file search, AI large-file cleanup, C drive cleanup, duplicate files, quick launcher, content search, document comparison, folder automation, batch rename, task center, workflows, disk usage |
+| Video | 6 | Format conversion, full-resolution frame, GIF clipping, screen recording, video compressor, video watermark |
+| Text | 8 | Markdown editor, media transcription, teleprompter, text statistics, text formatting, subtitle workbench, meeting notes, text to speech |
+| Calculator | 8 | Body fat, timestamp, mortgage, interest, password generator, unit converter, number to words, percentage calculator |
+| Creative | 9 | Palette extraction, color-space comparison, quick screenshot, typing test, QR code tools, CSV chart maker, whiteboard, gradient generator, screen measure |
+| Cleanup | 15 | Quick file search, AI large-file cleanup, C drive cleanup, duplicate files, quick launcher, content search, document comparison, folder automation, batch rename, task center, workflows, disk usage, archive files, focus timer, daily planner |
 | AI | 5 | PDF to Markdown, text polishing, translation, document generation, spreadsheet generation |
-| Hardware | 9 | System overview, CPU / memory, GPU / displays, motherboard / firmware, storage / health, network / devices, power / sensors, clipboard history, taskbar appearance |
+| Hardware | 10 | System overview, CPU / memory, GPU / displays, motherboard / firmware, storage / health, network / devices, power / sensors, clipboard history, taskbar appearance, peripheral tester |
 | Developer | 7 | JSON formatting, Base64, URL encoding / decoding, UUID, JWT viewer, Hash & Crypto, XML tools |
 
 </details>

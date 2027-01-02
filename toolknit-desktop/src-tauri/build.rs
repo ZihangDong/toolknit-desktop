@@ -56,6 +56,19 @@ fn main() {
         println!("cargo:rerun-if-changed={root}/Ntfs.h");
         build.compile("toolknit_ntfs_metadata");
     }
+    if std::env::var("CARGO_CFG_TARGET_OS").as_deref() == Ok("windows") {
+        let source = "src/native_runtime/document_scan/wia.cpp";
+        println!("cargo:rerun-if-changed={source}");
+        cc::Build::new()
+            .cpp(true)
+            .std("c++20")
+            .static_crt(true)
+            .flag_if_supported("/EHsc")
+            .flag_if_supported("/utf-8")
+            .file(source)
+            .compile("toolknit_wia");
+        println!("cargo:rustc-link-lib=wiaguid");
+    }
     tauri_build::build();
 
     // Unit tests link the Tauri resource library explicitly from lib.rs.

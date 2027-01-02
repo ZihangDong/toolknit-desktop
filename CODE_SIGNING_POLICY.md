@@ -2,9 +2,9 @@
 
 ## Current status
 
-ToolKnit has been provisioned with a SignPath project and a valid test-signing policy under the SignPath Foundation open-source program. As of September 22, 2026, the production certificate is still pending; production signing is not yet operational.
+ToolKnit has a SignPath Foundation project and a working test-signing policy. In the [December 29, 2026 update on issue #156](https://github.com/ZihangDong/toolknit-desktop/issues/156), the maintainer reported that approval for production signing was still pending. There is no confirmed release date for a signed installer.
 
-ToolKnit Desktop 2.1.1 is **not** signed through SignPath. Its release integrity is verified with the SHA-256 checksum published alongside the installer.
+The [ToolKnit Desktop 3.5.0 Windows installers](https://github.com/ZihangDong/toolknit-desktop/releases/tag/v3.5.0) are **unsigned**. The published SHA-256 checksums let users verify file integrity. Windows 11 Smart App Control may still block installation. If this happens, leave the protection enabled and use the [web app](https://toolknit.com/) or the [standalone CLI](https://www.npmjs.com/package/@toolknit/cli) for supported tasks.
 
 ## Signing service and scope
 

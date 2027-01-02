@@ -80,6 +80,26 @@ html:root[data-theme] body:is(.shot-capture-body,.shot-viewer-body) .app-toast-c
 @keyframes shot-spin { to { transform: rotate(360deg); } }
 .shot-dialog { position: fixed; inset: 0; z-index: 2000; background: #0007; display: none; align-items: center; justify-content: center; }
 .shot-dialog.visible { display: flex; }
+/* Keep the entire desktop modal while centring its controls on one display. */
+.shot-capture-body {
+  --shot-monitor-x: 0px;
+  --shot-monitor-y: 0px;
+  --shot-monitor-width: 100vw;
+  --shot-monitor-height: 100vh;
+  --shot-monitor-insets: var(--shot-monitor-y) calc(100vw - var(--shot-monitor-x) - var(--shot-monitor-width))
+    calc(100vh - var(--shot-monitor-y) - var(--shot-monitor-height)) var(--shot-monitor-x);
+}
+.shot-capture-body :is(.shot-dialog, .shot-busy) { box-sizing: border-box; padding: var(--shot-monitor-insets); }
+.shot-capture-body .toast-container {
+  left: calc(var(--shot-monitor-x) + var(--shot-monitor-width) / 2);
+  top: calc(var(--shot-monitor-y) + 76px);
+  max-width: calc(var(--shot-monitor-width) - 32px);
+}
+.shot-capture-body .capture-report {
+  inset: var(--shot-monitor-insets);
+  max-width: calc(var(--shot-monitor-width) - 32px);
+  max-height: min(76vh, 760px, calc(var(--shot-monitor-height) - 32px));
+}
 .shot-dialog-panel { background: var(--shot-bg); border: 1px solid var(--shot-line); border-radius: 8px; padding: 24px; width: min(580px,calc(100% - 32px)); max-height: calc(100% - 40px); overflow: auto; }
 .shot-dialog-panel h2 { font-size: 20px; margin-bottom: 18px; }
 .shot-dialog-panel p { user-select: text; overflow-wrap: anywhere; font-size: 14px; line-height: 1.7; }

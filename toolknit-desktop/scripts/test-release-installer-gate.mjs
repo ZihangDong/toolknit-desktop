@@ -45,7 +45,9 @@ assert.throws(() => verifyNsisPayload(buildFixture, buildFixture), /differs from
 assert.throws(() => verifyNsisPayload(Buffer.from('MZ no marker'), nsisFixture), /exactly one/);
 assert.throws(() => verifyNsisPayload(Buffer.concat([buildFixture, buildFixture]), nsisFixture), /exactly one/);
 assert.ok(prepare.indexOf('qa-release-installer.ps1') < prepare.indexOf('Set-Content -LiteralPath "$($installer.FullName).sha256"'));
-for (const word of ['CandidateSha256', 'CandidateBinarySha256', 'CandidateVersion', 'BaselineSha256', 'BaselineVersion', 'ControlType.Document', 'MainWindowHandle', 'ParentProcessId', '/CurrentUser /UPDATE', 'output-location.json', 'Get-FileHash', 'Uninstall-Current']) assert.ok(acceptance.includes(word), word);
+for (const word of ['CandidateSha256', 'CandidateBinarySha256', 'CandidateVersion', 'BaselineSha256', 'BaselineVersion', 'ControlType.Document', 'MainWindowHandle', 'ParentProcessId', 'output-location.json', 'Get-FileHash', 'Uninstall-Current']) assert.ok(acceptance.includes(word), word);
+assert.match(acceptance, /Run-Installer \$CandidateInstaller '\/S \/NS \/UPDATE'/, 'verify automatic scope and install directory detection');
+assert.match(acceptance, /Run-Installer \$CandidateInstaller "\/S \/NS \/UPDATE \/D=\$installRoot"/, 'verify the application update installer arguments');
 for (const word of ['-Differencing', 'ParentPath', 'New-PSSession -VMId', '-LogonType Interactive', 'parentSha256After', 'parentUnchanged', 'Remove-VM -VM $current']) assert.ok(vm.includes(word), word);
 for (const suffix of ['dist/**', 'fixtures/**', '**/vite-cache/**']) assert.ok(browser.includes(`!toolknit-desktop/tmp/test-runs/ci-browser-smoke/${suffix}`));
 const report = { checks: ['release validates baseline before builds', 'exact fresh candidate version and hashes required', 'native gate precedes checksum/publication', 'upgrade and real interactive startup/data/uninstall required', 'differential VM parent stays hashed and shut down', 'browser artifacts exclude dist/fixtures/cache'], nativeInstallExecuted: false };

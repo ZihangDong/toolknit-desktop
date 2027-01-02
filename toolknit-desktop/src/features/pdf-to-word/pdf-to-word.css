@@ -43,11 +43,28 @@ html:root[data-theme] .pdf-word-status.is-error { color:var(--tk-danger); }
 .pdf-word-select-buttons .pdf-word-button { flex:1; padding:8px; }
 .pdf-word-range-row { display:flex; gap:8px; margin-top:7px; }
 .pdf-word-range-row input { width:0; flex:1; min-width:0; color:var(--word-text); background:var(--word-panel); border:1px solid var(--word-border); padding:9px; border-radius:8px; }
-.pdf-word-selection { display:grid; gap:8px; padding:14px; border:1px solid var(--word-border); border-radius:12px; }
+.pdf-word-document .pdf-workbench-actions { gap:10px; color:var(--word-text); }
+.pdf-word-document .pdf-workbench-actions > h2 { margin:0; font-size:20px; }
+.pdf-word-document .pdf-word-select-buttons .pdf-word-button { gap:4px; padding:6px 4px; font-size:12px; }
+.pdf-word-document .pdf-workbench-export { position:sticky; bottom:0; background:var(--word-surface); padding-top:10px; }
+.pdf-word-selection { display:grid; grid-template-columns:minmax(0,1fr); gap:8px; padding:10px; border:1px solid var(--word-border); border-radius:12px; }
 .pdf-word-selection[hidden] { display:none; }
+.pdf-word-edit-first:not([hidden]) { display:inline-flex; align-items:center; gap:8px; margin-top:18px; color:var(--word-text); font-size:14px; cursor:pointer; }
+.pdf-word-edit-first input { width:16px; height:16px; accent-color:var(--word-text); }
+.pdf-word-selection, .pdf-word-position, .pdf-word-position label { min-width:0; }
+.pdf-word-objects, .pdf-word-position input { box-sizing:border-box; width:100%; min-width:0; background:var(--word-panel); color:var(--word-text); font:inherit; font-size:13px; border:1px solid var(--word-border); border-radius:8px; padding:8px; }
+.pdf-word-objects { flex:none; }
+.pdf-word-position:not([hidden]) { display:grid; gap:7px; color:var(--word-muted); font-size:12px; }
+.pdf-word-position > div { display:grid; grid-template-columns:1fr 1fr; gap:8px; }
+.pdf-word-position label { display:flex; gap:5px; align-items:center; }
+.pdf-word-position input { padding:7px 4px; }
+.pdf-word-selection .pdf-word-button { min-height:34px; padding:6px; }
 .pdf-word-regions { position:absolute; inset:0; z-index:3; pointer-events:none; }
 .pdf-word-region { position:absolute; pointer-events:auto; background:transparent; border:1px solid #5294a966; border-radius:1px; cursor:pointer; padding:0; }
 .pdf-word-region[data-type="image"] { border-color:#bc854666; }
+.pdf-word-region[data-type="text"] { cursor:grab; touch-action:none; user-select:none; }
+.pdf-word-region.is-moving { cursor:grabbing; outline:2px solid #308bad; background:#308bad30; z-index:1; }
+.pdf-word-region.is-moving canvas { position:absolute; inset:0; width:100%; height:100%; opacity:.8; pointer-events:none; }
 .pdf-word-region:hover, .pdf-word-region[aria-pressed="true"] { border:2px solid #308bad; background:#308bad0c; }
 .pdf-word-success .audio-clip-success-dialog { width:min(700px,calc(100vw - 40px)); max-width:700px; }
 .pdf-word-success .audio-clip-success-actions { display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); }

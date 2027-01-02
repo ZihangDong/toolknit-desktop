@@ -469,3 +469,39 @@ html:root[data-theme] .developer-toolbox-shell .developer-toolbox-status.is-erro
     justify-self: start;
   }
 }
+
+.developer-toolbox-image-preview img {
+  display: block;
+  max-width: 100%;
+  max-height: 260px;
+  object-fit: contain;
+  margin: 0 auto;
+}
+.developer-toolbox-image-preview img[hidden] { display: none; }
+
+.developer-toolbox-shell[data-developer-tool="image-base64"] .developer-toolbox-editor {
+  grid-template-columns: minmax(0, 3fr) minmax(180px, 2fr);
+  grid-template-rows: auto minmax(0, 1fr) auto;
+}
+.developer-toolbox-shell[data-developer-tool="image-base64"] :is(.developer-toolbox-control-row, .developer-toolbox-actions) {
+  grid-column: 1 / -1;
+}
+.developer-toolbox-image-preview {
+  display: grid;
+  place-items: center;
+  align-self: stretch;
+  min-height: 180px;
+  border: 1px solid var(--tk-border);
+  border-radius: 10px;
+  padding: 12px;
+  overflow: auto;
+}
+.developer-toolbox-image-preview img { max-height: 100%; }
+.developer-toolbox-image-preview span[hidden] { display: none; }
+@media (max-width: 760px) {
+  .developer-toolbox-shell[data-developer-tool="image-base64"] .developer-toolbox-editor {
+    grid-template-columns: 1fr;
+    grid-template-rows: auto auto auto auto;
+  }
+  .developer-toolbox-image-preview img { max-height: 260px; }
+}

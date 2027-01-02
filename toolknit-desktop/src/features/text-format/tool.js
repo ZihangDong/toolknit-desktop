@@ -9,6 +9,7 @@ import {
 } from '../../shared/text-document-reader.js';
 import { TEXT_FORMAT_LIMITS, TextFormatError, executeTextFormat } from '../../text-format-core.js';
 import { TEXT_STATS_LIMITS } from '../../text-stats-core.js';
+import { imageAsciiArt, textAsciiBanner } from './ascii-art.js';
 import './text-format.css';
 
 const EMPTY_SOURCE = Object.freeze({ type: 'manual', name: '', bytes: 0, kind: '' });
@@ -40,6 +41,8 @@ export function initTextFormatTool({
   const copyButton = byId('textFormatCopyBtn');
   const clearButton = byId('textFormatClearBtn');
   const useAsInputButton = byId('textFormatUseAsInputBtn');
+  const asciiFile = byId('textFormatAsciiFile');
+  let asciiRunId = 0;
 
   let source = { ...EMPTY_SOURCE };
   let plasma = null;
@@ -137,9 +140,12 @@ export function initTextFormatTool({
     const value = input?.value || '';
     if (!value) return;
     try {
-      if (output) output.value = executeTextFormat(button.dataset.action, value);
+      ++asciiRunId;
+      if (output) output.value = button.dataset.action === 'asciiBanner' ? textAsciiBanner(value) : executeTextFormat(button.dataset.action, value);
     } catch (error) {
-      if (error instanceof TextFormatError && error.code === 'result_too_long') {
+      if (error.message === 'ascii:banner') {
+        notify(copy('asciiBannerLimit'));
+      } else if (error instanceof TextFormatError && error.code === 'result_too_long') {
         notify(copy('resultTooLong', { max: TEXT_FORMAT_LIMITS.maxInputChars }));
       } else if (error instanceof TextFormatError && error.code === 'too_many_lines') {
         notify(copy('tooManyLines', { max: TEXT_FORMAT_LIMITS.maxLines }));
@@ -178,6 +184,22 @@ export function initTextFormatTool({
     if (file) void loadDocument(file);
   });
   lifecycle.event(actions, 'click', runAction);
+  lifecycle.event(byId('textFormatAsciiImage'), 'click', () => asciiFile.click());
+  lifecycle.event(asciiFile, 'change', async () => {
+    const file = asciiFile.files?.[0]; asciiFile.value = '';
+    if (!file) return;
+    const runId = ++asciiRunId, token = lifecycle.token();
+    let url;
+    try {
+      if (file.size > 20 * 1024 * 1024) throw new Error('ascii:image');
+      url = URL.createObjectURL(file);
+      const image = new Image(); image.src = url; await image.decode();
+      if (runId !== asciiRunId || !lifecycle.isCurrent(token)) return;
+      if (image.naturalWidth * image.naturalHeight > 16000000) throw new Error('ascii:image');
+      output.value = imageAsciiArt(image);
+    } catch { if (runId === asciiRunId && lifecycle.isCurrent(token)) notify(copy('asciiImageError')); }
+    finally { if (url) URL.revokeObjectURL(url); }
+  });
   lifecycle.event(input, 'input', () => {
     if (input.value.length > TEXT_FORMAT_LIMITS.maxInputChars) {
       input.value = input.value.slice(0, TEXT_FORMAT_LIMITS.maxInputChars);
@@ -187,6 +209,7 @@ export function initTextFormatTool({
   });
   lifecycle.event(copyButton, 'click', copyOutput);
   lifecycle.event(clearButton, 'click', () => {
+    ++asciiRunId;
     if (input) input.value = '';
     if (output) output.value = '';
     updateSource();

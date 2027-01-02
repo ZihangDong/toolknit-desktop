@@ -15,6 +15,8 @@
 
 ## Setup and usage
 
+> **Windows 11 Smart App Control** may block the unsigned 3.5.0 installer. If Windows reports that an application control policy blocked the file, keep your security settings enabled and use the [web app](https://toolknit.com/) or [standalone CLI](https://www.npmjs.com/package/@toolknit/cli) for supported tasks. Desktop features such as screenshot OCR and clipboard history require a [signed desktop release](../CODE_SIGNING_POLICY.md) on affected PCs.
+
 Compatible idle instances close during an upgrade. If an older version remains open, save your work and exit from the tray. Launch after installation is checked by default and can be cleared. It does not enable startup at login.
 
 - [Windows x64 installer](https://github.com/ZihangDong/toolknit-desktop/releases/download/v3.5.0/toolknit-desktop_3.5.0_x64-setup.exe) · [SHA-256 checksum](https://github.com/ZihangDong/toolknit-desktop/releases/download/v3.5.0/toolknit-desktop_3.5.0_x64-setup.exe.sha256) · [Official download page](https://toolknit.com/exe.html). The installer is not Authenticode-signed. The `current-user` asset is for in-app updates of per-user installations.

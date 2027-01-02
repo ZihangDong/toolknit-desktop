@@ -61,7 +61,9 @@ where
             status: "converting".to_string(),
         });
 
-        let (input, _) = match validate_image_batch_input(input_path) {
+        let extended = input_hint.extension().and_then(|value| value.to_str()).is_some_and(is_extended_image);
+        let validated = if extended { validate_image_conversion_file(input_path, true) } else { validate_image_batch_input(input_path) };
+        let (input, input_extension) = match validated {
             Ok(validated) => validated,
             Err(error) => {
                 fail_count += 1;
@@ -88,6 +90,22 @@ where
                 progress: 1.0,
                 status: "error".to_string(),
             });
+            continue;
+        }
+
+        if extended {
+            let result = convert_extended_image(&input, &input_extension, &output_dir_path, &stem, ext, target_fmt);
+            if CANCEL_FLAG.load(Ordering::SeqCst) { break; }
+            let status = match result {
+                Ok(()) => { success_count += 1; "done" }
+                Err(error) => {
+                    fail_count += 1;
+                    diagnostic_codes.push(error.code);
+                    errors.push(format!("{file_name}: {}", error.message));
+                    "error"
+                }
+            };
+            emit_progress(ConvertProgress { file_name, current: i + 1, total, progress: 1.0, status: status.to_string() });
             continue;
         }
 

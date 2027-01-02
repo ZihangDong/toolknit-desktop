@@ -14,6 +14,7 @@ import {
   flipCropRect,
   moveCropRect,
   normalizeRotation,
+  resolveCropOutput,
   resizeCropRect,
   rotateCropRect,
   snapCropToCenter,
@@ -29,6 +30,7 @@ function errorMessage(error) {
   const code = String(error?.message || error || '');
   if (code.includes('invalid-output-name')) return '文件名包含 Windows 不允许的字符，请修改后重试。';
   if (code.includes('crop-out-of-bounds')) return '裁剪区域超出图片边界，请重置裁剪框后重试。';
+  if (code.includes('invalid-output-size')) return '输出尺寸无效或超出限制。圆形裁剪的宽高必须相同。';
   if (code.includes('invalid-input') || code.includes('decode-failed')) return '无法读取这张图片，文件可能已损坏或格式不受支持。';
   if (code.includes('output-dir') || code.includes('publish-failed')) return '无法写入输出目录，请检查存储设置和磁盘权限。';
   return `导出失败：${code.replace('image-crop:', '')}`;
@@ -81,7 +83,9 @@ async function renderBrowserCrop({
   flipVertical,
   format,
   quality,
-  background
+  background,
+  outputSize,
+  circle
 }) {
   const imageSize = transformedImageSize(source.width, source.height, rotation);
   const orientedCanvas = document.createElement('canvas');
@@ -91,8 +95,8 @@ async function renderBrowserCrop({
   if (!orientedContext) throw new Error('image-crop:canvas-unavailable');
 
   const outputCanvas = document.createElement('canvas');
-  outputCanvas.width = Math.max(1, Math.round(crop.width));
-  outputCanvas.height = Math.max(1, Math.round(crop.height));
+  outputCanvas.width = outputSize.width;
+  outputCanvas.height = outputSize.height;
   const outputContext = outputCanvas.getContext('2d');
   if (!outputContext) throw new Error('image-crop:canvas-unavailable');
 
@@ -110,6 +114,11 @@ async function renderBrowserCrop({
     }
     outputContext.imageSmoothingEnabled = true;
     outputContext.imageSmoothingQuality = 'high';
+    if (circle) {
+      outputContext.beginPath();
+      outputContext.arc(outputCanvas.width / 2, outputCanvas.height / 2, outputCanvas.width / 2, 0, Math.PI * 2);
+      outputContext.clip();
+    }
     outputContext.drawImage(
       orientedCanvas,
       crop.x,
@@ -184,6 +193,8 @@ export function createImageCropController({
   const selectionSize = query('#imageCropSelectionSize');
   const fileMeta = query('#imageCropFileMeta');
   const outputName = query('#imageCropOutputName');
+  const outputWidth = query('#imageCropOutputWidth');
+  const outputHeight = query('#imageCropOutputHeight');
   const quality = query('#imageCropQuality');
   const qualityValue = query('#imageCropQualityValue');
   const qualityWrap = query('#imageCropQualityWrap');
@@ -243,7 +254,8 @@ export function createImageCropController({
   }
 
   function ratioValue() {
-    if (ratioMode === 'free') return null;
+    if (ratioMode === 'free' || ratioMode === 'full') return null;
+    if (ratioMode === 'circle') return 1;
     const size = currentSize();
     if (ratioMode === 'original') return size.width / size.height;
     if (ratioMode === 'custom') {
@@ -260,7 +272,10 @@ export function createImageCropController({
       rect: cropRect ? { ...cropRect } : null,
       rotation,
       flipHorizontal,
-      flipVertical
+      flipVertical,
+      ratioMode,
+      ratioWidth: ratioWidth?.value,
+      ratioHeight: ratioHeight?.value
     };
   }
 
@@ -287,6 +302,11 @@ export function createImageCropController({
     rotation = normalizeRotation(next.rotation);
     flipHorizontal = Boolean(next.flipHorizontal);
     flipVertical = Boolean(next.flipVertical);
+    ratioMode = next.ratioMode || 'free';
+    if (ratioWidth && next.ratioWidth) ratioWidth.value = next.ratioWidth;
+    if (ratioHeight && next.ratioHeight) ratioHeight.value = next.ratioHeight;
+    ratioGrid?.querySelectorAll('[data-ratio]').forEach(button => button.classList.toggle('active', button.dataset.ratio === ratioMode));
+    if (customRatio) customRatio.hidden = ratioMode !== 'custom';
     snapState = { x: false, y: false };
     scheduleRender();
     updateHistoryButtons();
@@ -298,7 +318,8 @@ export function createImageCropController({
     const { x, y, width, height } = crop;
     context.save();
     context.beginPath();
-    context.rect(x, y, width, height);
+    if (ratioMode === 'circle') context.ellipse(x + width / 2, y + height / 2, width / 2, height / 2, 0, 0, Math.PI * 2);
+    else context.rect(x, y, width, height);
     context.clip();
     context.strokeStyle = 'rgba(255,255,255,.58)';
     context.lineWidth = 1;
@@ -397,7 +418,10 @@ export function createImageCropController({
     context.fillStyle = 'rgba(0,0,0,.62)';
     context.beginPath();
     context.rect(displayRect.x, displayRect.y, displayRect.width, displayRect.height);
-    context.rect(crop.x, crop.y, crop.width, crop.height);
+    if (ratioMode === 'circle') {
+      context.moveTo(crop.x + crop.width, crop.y + crop.height / 2);
+      context.ellipse(crop.x + crop.width / 2, crop.y + crop.height / 2, crop.width / 2, crop.height / 2, 0, 0, Math.PI * 2);
+    } else context.rect(crop.x, crop.y, crop.width, crop.height);
     context.fill('evenodd');
     context.restore();
 
@@ -437,7 +461,12 @@ export function createImageCropController({
     });
     context.restore();
     const exported = exportCropRect(cropRect, imageSize);
-    if (selectionSize) selectionSize.textContent = `${exported.width} × ${exported.height} px · ${format.toUpperCase()}`;
+    if (selectionSize) {
+      try {
+        const size = resolveCropOutput(exported, outputWidth?.value || '', outputHeight?.value || '', ratioMode === 'circle');
+        selectionSize.textContent = `${exported.width} × ${exported.height} → ${size.width} × ${size.height} px · ${format.toUpperCase()}`;
+      } catch { selectionSize.textContent = '请检查输出尺寸'; }
+    }
   }
 
   function scheduleRender() {
@@ -574,6 +603,8 @@ export function createImageCropController({
       if (exportButton) exportButton.disabled = !hasExportSource();
       if (fileMeta) fileMeta.textContent = `${name} · ${source.width} × ${source.height} px`;
       if (outputName) outputName.value = `${name.replace(/\.[^.]+$/, '')}_crop`;
+      if (outputWidth) outputWidth.value = '';
+      if (outputHeight) outputHeight.value = '';
       if (pickLabel) pickLabel.textContent = '替换图片';
       updateHistoryButtons();
       scheduleRender();
@@ -643,6 +674,14 @@ export function createImageCropController({
     updateHistoryButtons();
     try {
       const crop = exportCropRect(cropRect, currentSize());
+      const circle = ratioMode === 'circle';
+      if (circle) {
+        const edge = Math.min(crop.width, crop.height);
+        crop.x += Math.floor((crop.width - edge) / 2);
+        crop.y += Math.floor((crop.height - edge) / 2);
+        crop.width = crop.height = edge;
+      }
+      const outputSize = resolveCropOutput(crop, outputWidth?.value || '', outputHeight?.value || '', circle);
       if (!isTauri) {
         const rendered = await renderBrowserCrop({
           image,
@@ -653,7 +692,9 @@ export function createImageCropController({
           flipVertical,
           format,
           quality: quality?.value,
-          background: background?.value || '#ffffff'
+          background: background?.value || '#ffffff',
+          outputSize,
+          circle
         });
         if (!isCurrentOperation(operation)) return;
         const outputFormat = rendered.format;
@@ -685,7 +726,10 @@ export function createImageCropController({
         flipVertical,
         format,
         jpegQuality: Number(quality?.value) || 92,
-        backgroundRgba: `${background?.value || '#ffffff'}FF`
+        backgroundRgba: `${background?.value || '#ffffff'}FF`,
+        outputWidth: outputSize.width,
+        outputHeight: outputSize.height,
+        circle
       });
       if (!isCurrentOperation(operation)) return;
       lastOutputPath = result.output_path || result.outputPath || '';
@@ -804,7 +848,7 @@ export function createImageCropController({
     ratioGrid.querySelectorAll('[data-ratio]').forEach(item => item.classList.toggle('active', item === button));
     if (customRatio) customRatio.hidden = ratioMode !== 'custom';
     if (cropRect) {
-      cropRect = fitCropToRatio(currentSize(), ratioValue(), 0.88);
+      cropRect = ratioMode === 'full' ? { x: 0, y: 0, ...currentSize() } : fitCropToRatio(currentSize(), ratioValue(), 0.88);
       pushHistory();
       scheduleRender();
     }
@@ -873,6 +917,8 @@ export function createImageCropController({
   listen(quality, 'input', () => {
     if (qualityValue) qualityValue.textContent = quality.value;
   });
+  listen(outputWidth, 'input', scheduleRender);
+  listen(outputHeight, 'input', scheduleRender);
   listen(formatOptions, 'click', event => {
     const button = event.target.closest('[data-format]');
     if (!button || busy) return;

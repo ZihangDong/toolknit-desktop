@@ -18,7 +18,7 @@ export const tauriCorePromise = Promise.resolve({ ...tauriCore, invoke: createTr
 export const tauriEventPromise = Promise.resolve(tauriEvent);
 // Window APIs are exposed only through this platform boundary. Feature and
 // application modules must not import @tauri-apps/api/window directly.
-export const { LogicalSize, currentMonitor, getCurrentWindow } = tauriWindow;
+export const { LogicalSize, PhysicalPosition, currentMonitor, cursorPosition, getCurrentWindow } = tauriWindow;
 
 export function loadTauriDialog() {
   return import('@tauri-apps/plugin-dialog');

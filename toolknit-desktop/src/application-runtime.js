@@ -1,3 +1,4 @@
+import { startExpandedReminders } from './features/expanded-tools/scheduler.js';
       import { createElement as createLucideElement, createIcons, icons } from './shared/icons.js';
       import pdfWorkerUrl from 'pdfjs-dist/legacy/build/pdf.worker.mjs?url';
       import { initPlasma } from './plasma.js';
@@ -27,18 +28,20 @@
       import { createReleaseAnnouncementRuntime } from './app/release-announcement-runtime.js';
       import { createWindowRuntime } from './app/window-runtime.js';
       import { createNativeUpdateClient, createUpdateRuntime, scheduleAutomaticUpdateCheck } from './app/update-runtime.js';
-      import { createModalRuntime } from './app/modal-runtime.js';
+      import { createModalRuntime, createModalSession } from './app/modal-runtime.js';
       import { createPageTransitionRuntime } from './app/page-transition-runtime.js';
       import { createThemeRuntime } from './app/theme-runtime.js';
       import { createOutputRuntime, OUTPUT_ROOT_KEY, displayFilesystemPath } from './app/output-runtime.js';
       import {
         createDependencyHelpers,
-        overallDependencyProgress,
+        dependencyProgressPercent,
+        downloadAmount,
         updateDependencyProgress,
         formatDependencyBytes,
         isManagedRuntime,
         normalizeLibreOfficeAvailability
       } from './app/dependency-helpers.js';
+      import { createDownloadRows } from './app/dependency-rows.js';
       import {
         createBackgroundRuntime,
         CUSTOM_BACKGROUND_CHANGE_EVENT,
@@ -186,7 +189,7 @@
         syncAfterLayout: syncWindowFrameAfterLayoutChange,
         syncFrame: syncWindowFrameState,
         syncRadiusAfterLayout: syncWindowRadiusAfterLayoutChange,
-        toggleMaximize: toggleWindowFrameMaximize
+        initDragRegions: initNativeWindowDragRegions
       } = windowRuntime;
 
       applyWindowRadiusSetting();
@@ -305,40 +308,6 @@
         const initialResizePreference = readWindowResizeSetting();
         void applyWindowResizeSetting(initialResizePreference).catch(error => {
           reportFeatureFailure('application', 'window-resize-preference', error);
-        });
-      }
-
-      function canStartNativeWindowDrag(event) {
-        if (event.button !== 0 || event.defaultPrevented) return false;
-        const target = event.target;
-        if (!(target instanceof Element)) return false;
-        return !target.closest('button, a, input, select, textarea, summary, [contenteditable="true"], [role="button"], [data-no-window-drag]');
-      }
-
-      // A data-tauri-drag-region on a complete header also includes its nested
-      // controls. On Windows that lets the native drag handler win over a
-      // settings/minimize/maximize click intermittently. Dedicated empty drag
-      // strips retain the native attribute; interactive headers start dragging
-      // only from genuinely empty space.
-      function initNativeWindowDragRegions() {
-        if (!isTauri || !appWindow || isScreenPickerWindow) return;
-        document.querySelectorAll('.main-header-drag-region').forEach(region => {
-          region.setAttribute('data-tauri-drag-region', '');
-        });
-
-        const headerSelector = '.settings-header, .settings-v2-topbar, .home-v2-topbar, .api-key-header, .feedback-header, .audio-convert-header, .audio-clip-header, .help-v2-topbar, .pdf-merge-v2-topbar, .help-sidebar-header, .help-content-header, .transcription-model-header, .pdf-merge-page-picker-header, .pdf-page-workspace-header, .pdf-preview-drawer-header';
-        document.querySelectorAll(headerSelector).forEach(header => {
-          if (header.dataset.tkWindowDragBound === '1') return;
-          header.dataset.tkWindowDragBound = '1';
-          header.removeAttribute('data-tauri-drag-region');
-          header.style.setProperty('-webkit-app-region', 'no-drag');
-          header.addEventListener('pointerdown', event => {
-            if (!canStartNativeWindowDrag(event)) return;
-            event.preventDefault();
-            appWindow.startDragging().catch(error => {
-              reportFeatureFailure('application', 'window-drag', error);
-            });
-          });
         });
       }
 
@@ -763,6 +732,7 @@
         onLanguageChange: onLangChange
       });
       let shortcutReturnFocus = null;
+      let settingsReturnFocus = null;
       if (isTauri) {
         document.addEventListener('keydown', event => {
           if (event.repeat || event.target?.closest?.('input,textarea,select,[contenteditable="true"]')) return;
@@ -798,6 +768,63 @@
       let transcriptionModelProgress = new Map();
       let transcriptionDownloadSource = safeStorage.getItem(MODEL_SOURCE_KEY) || 'auto';
       let dependencyGateState = null;
+      const gateModal = createModalSession({ root: dependencyGateOverlay, initialFocus: dependencyGateInstall,
+        onClose: () => dependencyGateCancel?.click() });
+      const transcriptionModal = createModalSession({ root: transcriptionModelOverlay, background: settingsOverlay,
+        initialFocus: transcriptionModelClose, onClose: closeTranscriptionModelManager });
+      // A settings download may still be running when a tool asks for it.
+      // Reuse its native request and keep progress scoped to its owner.
+      const downloads = new Map();
+      const downloadRows = createDownloadRows({ translate: t, ...dependencyHelpers });
+      const stopping = new Map();
+      function downloadComponent(key, command, args) {
+        if (downloads.has(key)) return downloads.get(key);
+        const pending = tauriCorePromise.then(({ invoke }) => invoke(command, args)).then(value => {
+          downloadRows.finish(key);
+          return value;
+        }, error => {
+          downloadRows.finish(key, error);
+          throw error;
+        }).finally(() => {
+          downloads.delete(key);
+          if (key === 'ffmpeg') { ffmpegRuntimeProgress = null; renderFfmpegRuntime(); }
+          else if (key === 'libreoffice') { libreOfficeRuntimeProgress = null; renderLibreOfficeRuntime(); }
+          else { transcriptionModelProgress.delete(key); renderTranscriptionModels(); }
+        });
+        downloads.set(key, pending);
+        return pending;
+      }
+      async function cancelComponent(component, key = component === 'model' ? 'small' : component) {
+        // Native cancellation acknowledges the request before the download
+        // releases its file and guard. An immediate retry must wait for that
+        // release, without treating the old rejection as its own result.
+        const active = component === 'matting' ? mattingDownloadPromise : downloads.get(key);
+        if (!active || stopping.has(component)) return;
+        const finished = active.catch(() => {});
+        stopping.set(component, finished);
+        void finished.then(() => { if (stopping.get(component) === finished) stopping.delete(component); });
+        const { invoke } = await tauriCorePromise;
+        try {
+          if (component === 'matting') await invoke('cancel_matting_model_download');
+          else await invoke('cancel_dependency_downloads', { component });
+        } catch (error) {
+          if (stopping.get(component) === finished) stopping.delete(component);
+          throw error;
+        }
+      }
+      function cancelDownloadButton(component, key) {
+        const button = document.createElement('button');
+        button.type = 'button'; button.className = 'settings-btn'; button.textContent = t('common.cancel');
+        button.disabled = stopping.has(component);
+        button.addEventListener('click', async () => {
+          button.closest('.transcription-model-overlay')?.querySelector('.pdf-page-workspace-close')?.focus({ preventScroll: true });
+          button.disabled = true;
+          button.textContent = t('home.dependencies.cancelling');
+          try { await cancelComponent(component, key); }
+          catch (error) { button.disabled = false; button.textContent = t('common.cancel'); window.showToast?.(dependencyErrorMessage(error)); }
+        });
+        return button;
+      }
 
       const formatTranscriptionBytes = formatDependencyBytes;
 
@@ -815,6 +842,7 @@
 
       function renderTranscriptionModels() {
         if (!transcriptionModelList) return;
+        if (transcriptionModelList.contains(document.activeElement)) transcriptionModelClose?.focus({ preventScroll: true });
         transcriptionModelList.replaceChildren();
         transcriptionModels.forEach(model => {
           const row = document.createElement('div');
@@ -830,13 +858,9 @@
           const actions = document.createElement('div');
           actions.className = 'transcription-model-actions';
           const progress = transcriptionModelProgress.get(model.id);
-          if (progress && progress.phase !== 'complete') {
-            const status = document.createElement('span');
-            status.className = 'transcription-model-current';
-            status.textContent = progress.phase === 'verifying'
-              ? t('home.transcription.verifying')
-              : `${Math.min(100, Math.round((progress.downloaded_bytes / Math.max(1, progress.total_bytes)) * 100))}%`;
-            actions.append(status);
+          row.append(info, actions);
+          if (progress) {
+            downloadRows.attach(model.id, 'model', row, actions, progress, cancelDownloadButton('model', model.id));
           } else if (model.installed) {
             if (model.current) {
               const current = document.createElement('span');
@@ -864,13 +888,13 @@
           } else {
             const install = document.createElement('button');
             install.type = 'button'; install.className = 'settings-btn'; install.textContent = t('home.transcription.downloadModel');
+            install.disabled = transcriptionModelProgress.size > 0;
+            downloadRows.showIssue(model.id, row, install);
             install.addEventListener('click', async () => {
               try {
                 transcriptionModelProgress.set(model.id, { phase: 'downloading', downloaded_bytes: 0, total_bytes: model.bytes });
                 renderTranscriptionModels();
-                const { invoke } = await tauriCorePromise;
-                await invoke('download_transcription_model', { modelId: model.id, source: resolvedModelDownloadSource() });
-                transcriptionModelProgress.delete(model.id);
+                await downloadComponent(model.id, 'download_transcription_model', { modelId: model.id, source: resolvedModelDownloadSource() });
                 await refreshTranscriptionModels();
               } catch (error) {
                 transcriptionModelProgress.delete(model.id);
@@ -879,14 +903,6 @@
               }
             });
             actions.append(install);
-          }
-          row.append(info, actions);
-          if (progress && progress.phase !== 'complete') {
-            const bar = document.createElement('div');
-            bar.className = 'transcription-model-progress';
-            const fill = document.createElement('span');
-            fill.style.width = `${Math.min(100, (progress.downloaded_bytes / Math.max(1, progress.total_bytes)) * 100)}%`;
-            bar.append(fill); row.append(bar);
           }
           transcriptionModelList.append(row);
         });
@@ -907,14 +923,12 @@
 
       function openTranscriptionModelManager() {
         if (!transcriptionModelOverlay) return;
-        transcriptionModelOverlay.classList.add('visible');
-        transcriptionModelOverlay.setAttribute('aria-hidden', 'false');
+        transcriptionModal.open();
         void refreshTranscriptionModels();
       }
 
       function closeTranscriptionModelManager() {
-        transcriptionModelOverlay?.classList.remove('visible');
-        transcriptionModelOverlay?.setAttribute('aria-hidden', 'true');
+        transcriptionModal.close();
       }
 
       manageOfflineModels?.addEventListener('click', openTranscriptionModelManager);
@@ -934,10 +948,10 @@
           const { listen } = await tauriEventPromise;
           await listen('transcription-model-download-progress', event => {
             const progress = event.payload;
-            if (!progress?.model_id) return;
+            if (!progress?.model_id || !downloads.has(progress.model_id)) return;
             transcriptionModelProgress.set(progress.model_id, progress);
-            renderTranscriptionModels();
-            updateDependencyGateProgress('model', progress);
+            downloadRows.update(progress.model_id, progress);
+            if (progress.model_id === 'small' && dependencyGateState?.modelKind === 'transcription') updateDependencyGateProgress('model', progress);
           });
         })().catch(error => reportFeatureFailure('application', 'transcription-progress-listener', error));
       }
@@ -948,13 +962,14 @@
       const manageFfmpegRuntime = document.getElementById('manageFfmpegRuntime');
       const ffmpegRuntimeOverlay = document.getElementById('ffmpegRuntimeOverlay');
       const ffmpegRuntimeClose = document.getElementById('ffmpegRuntimeClose');
+      const ffmpegModal = createModalSession({ root: ffmpegRuntimeOverlay, background: settingsOverlay,
+        initialFocus: ffmpegRuntimeClose, onClose: closeFfmpegRuntimeManager });
       const ffmpegRuntimeList = document.getElementById('ffmpegRuntimeList');
       const ffmpegRuntimeSourceOptions = document.getElementById('ffmpegRuntimeSourceOptions');
       let ffmpegRuntimeStatus = null;
       let ffmpegRuntimeProgress = null;
       let ffmpegRuntimeSource = safeStorage.getItem(FFMPEG_SOURCE_KEY) || 'auto';
 
-      const formatRuntimeBytes = formatDependencyBytes;
 
       function updateFfmpegRuntimeSummary() {
         if (!ffmpegRuntimeSummary) return;
@@ -965,6 +980,7 @@
 
       function renderFfmpegRuntime() {
         if (!ffmpegRuntimeList) return;
+        if (ffmpegRuntimeList.contains(document.activeElement)) ffmpegRuntimeClose?.focus({ preventScroll: true });
         ffmpegRuntimeList.replaceChildren();
         const row = document.createElement('div'); row.className = 'transcription-model-row';
         const info = document.createElement('div');
@@ -975,13 +991,9 @@
           : (getLang() === 'en' ? 'Required for audio and video tools' : '音频、视频工具所需的本地运行时');
         info.append(name, meta);
         const actions = document.createElement('div'); actions.className = 'transcription-model-actions';
-        if (ffmpegRuntimeProgress && ffmpegRuntimeProgress.phase !== 'complete') {
-          const progress = document.createElement('span'); progress.className = 'transcription-model-current';
-          const total = Math.max(1, ffmpegRuntimeProgress.total_bytes || 0);
-          progress.textContent = ffmpegRuntimeProgress.phase === 'installing'
-            ? (getLang() === 'en' ? 'Installing' : '正在安装')
-            : `${Math.min(100, Math.round((ffmpegRuntimeProgress.downloaded_bytes || 0) / total * 100))}%`;
-          actions.append(progress);
+        row.append(info, actions);
+        if (ffmpegRuntimeProgress) {
+          downloadRows.attach('ffmpeg', 'ffmpeg', row, actions, ffmpegRuntimeProgress, cancelDownloadButton('ffmpeg'));
         } else if (ffmpegRuntimeStatus?.installed && isManagedRuntime(ffmpegRuntimeStatus)) {
           const remove = document.createElement('button'); remove.type = 'button'; remove.className = 'settings-btn'; remove.textContent = getLang() === 'en' ? 'Delete' : '删除';
           remove.addEventListener('click', async () => {
@@ -992,24 +1004,17 @@
         } else if (ffmpegRuntimeStatus?.installed) {
           const detected = document.createElement('span'); detected.className = 'transcription-model-current'; detected.textContent = detectedRuntimeLabel(ffmpegRuntimeStatus);
           actions.append(detected);
-        }
-        if ((!libreOfficeRuntimeProgress || libreOfficeRuntimeProgress.phase === 'complete')
-          && libreOfficeRuntimeStatus?.source !== 'managed' && libreOfficeRuntimeStatus?.source !== 'bundled') {
+        } else {
           const install = document.createElement('button'); install.type = 'button'; install.className = 'settings-btn'; install.textContent = getLang() === 'en' ? 'Download' : '下载';
+          downloadRows.showIssue('ffmpeg', row, install);
           install.addEventListener('click', async () => {
             try {
               ffmpegRuntimeProgress = { phase: 'downloading', downloaded_bytes: 0, total_bytes: 0 }; renderFfmpegRuntime();
-              const { invoke } = await tauriCorePromise; await invoke('download_ffmpeg_runtime', { source: resolvedFfmpegDownloadSource() });
-              ffmpegRuntimeProgress = null; await refreshFfmpegRuntime();
+              await downloadComponent('ffmpeg', 'download_ffmpeg_runtime', { source: resolvedFfmpegDownloadSource() });
+              await refreshFfmpegRuntime();
             } catch (error) { ffmpegRuntimeProgress = null; renderFfmpegRuntime(); window.showToast?.(dependencyErrorMessage(error)); }
           });
           actions.append(install);
-        }
-        row.append(info, actions);
-        if (ffmpegRuntimeProgress && ffmpegRuntimeProgress.phase !== 'complete') {
-          const bar = document.createElement('div'); bar.className = 'transcription-model-progress';
-          const fill = document.createElement('span'); const total = Math.max(1, ffmpegRuntimeProgress.total_bytes || 0);
-          fill.style.width = `${Math.min(100, (ffmpegRuntimeProgress.downloaded_bytes || 0) / total * 100)}%`; bar.append(fill); row.append(bar);
         }
         ffmpegRuntimeList.append(row);
       }
@@ -1019,8 +1024,8 @@
         try { const { invoke } = await tauriCorePromise; ffmpegRuntimeStatus = await invoke('get_ffmpeg_runtime_status'); updateFfmpegRuntimeSummary(); renderFfmpegRuntime(); }
         catch (error) { reportFeatureFailure('application', 'ffmpeg-runtime-status', error); }
       }
-      function openFfmpegRuntimeManager() { if (!ffmpegRuntimeOverlay) return; ffmpegRuntimeOverlay.classList.add('visible'); ffmpegRuntimeOverlay.setAttribute('aria-hidden', 'false'); void refreshFfmpegRuntime(); }
-      function closeFfmpegRuntimeManager() { ffmpegRuntimeOverlay?.classList.remove('visible'); ffmpegRuntimeOverlay?.setAttribute('aria-hidden', 'true'); }
+      function openFfmpegRuntimeManager() { ffmpegModal.open(); void refreshFfmpegRuntime(); }
+      function closeFfmpegRuntimeManager() { ffmpegModal.close(); }
       manageFfmpegRuntime?.addEventListener('click', openFfmpegRuntimeManager);
       ffmpegRuntimeClose?.addEventListener('click', closeFfmpegRuntimeManager);
       ffmpegRuntimeOverlay?.addEventListener('click', event => { if (event.target === ffmpegRuntimeOverlay) closeFfmpegRuntimeManager(); });
@@ -1030,7 +1035,10 @@
       });
       if (isTauri) {
         void refreshFfmpegRuntime();
-        (async () => { const { listen } = await tauriEventPromise; await listen('ffmpeg-runtime-download-progress', event => { ffmpegRuntimeProgress = event.payload; renderFfmpegRuntime(); updateDependencyGateProgress('ffmpeg', event.payload); }); })().catch(error => reportFeatureFailure('application', 'ffmpeg-progress-listener', error));
+        (async () => { const { listen } = await tauriEventPromise; await listen('ffmpeg-runtime-download-progress', event => {
+          if (!downloads.has('ffmpeg')) return;
+          ffmpegRuntimeProgress = event.payload; downloadRows.update('ffmpeg', event.payload); updateDependencyGateProgress('ffmpeg', event.payload);
+        }); })().catch(error => reportFeatureFailure('application', 'ffmpeg-progress-listener', error));
       }
 
       // LibreOffice is an optional, separately managed PPT rendering runtime.
@@ -1039,6 +1047,8 @@
       const manageLibreOfficeRuntime = document.getElementById('manageLibreOfficeRuntime');
       const libreOfficeRuntimeOverlay = document.getElementById('libreOfficeRuntimeOverlay');
       const libreOfficeRuntimeClose = document.getElementById('libreOfficeRuntimeClose');
+      const officeModal = createModalSession({ root: libreOfficeRuntimeOverlay, background: settingsOverlay,
+        initialFocus: libreOfficeRuntimeClose, onClose: closeLibreOfficeRuntimeManager });
       const libreOfficeRuntimeList = document.getElementById('libreOfficeRuntimeList');
       const libreOfficeRuntimeSourceOptions = document.getElementById('libreOfficeRuntimeSourceOptions');
       let libreOfficeRuntimeStatus = null;
@@ -1103,6 +1113,7 @@
 
       function renderLibreOfficeRuntime() {
         if (!libreOfficeRuntimeList) return;
+        if (libreOfficeRuntimeList.contains(document.activeElement)) libreOfficeRuntimeClose?.focus({ preventScroll: true });
         libreOfficeRuntimeList.replaceChildren();
         const row = document.createElement('div'); row.className = 'transcription-model-row';
         const info = document.createElement('div');
@@ -1111,15 +1122,11 @@
         meta.textContent = libreOfficeRuntimeStatus?.installed
           ? runtimeMetadata(libreOfficeRuntimeStatus)
           : (t('settings.libreOfficeRuntimeEmpty'));
-        if (libreOfficeRuntimeProgress?.phase === 'installing') {
-          meta.textContent = dependencyInstallingDetail('LibreOffice', libreOfficeRuntimeProgress);
-        }
         info.append(name, meta);
         const actions = document.createElement('div'); actions.className = 'transcription-model-actions';
-        if (libreOfficeRuntimeProgress && libreOfficeRuntimeProgress.phase !== 'complete') {
-          const status = document.createElement('span'); status.className = 'transcription-model-current';
-          status.textContent = dependencyStatusText('libreoffice', libreOfficeRuntimeProgress, false);
-          actions.append(status);
+        row.append(info, actions);
+        if (libreOfficeRuntimeProgress) {
+          downloadRows.attach('libreoffice', 'libreoffice', row, actions, libreOfficeRuntimeProgress, cancelDownloadButton('libreoffice'));
         } else if (libreOfficeRuntimeStatus?.installed && isManagedRuntime(libreOfficeRuntimeStatus)) {
           const remove = document.createElement('button'); remove.type = 'button'; remove.className = 'settings-btn'; remove.textContent = getLang() === 'en' ? 'Delete' : '删除';
           remove.addEventListener('click', async () => {
@@ -1142,11 +1149,11 @@
           const install = document.createElement('button'); install.type = 'button'; install.className = 'settings-btn';
           install.textContent = t(libreOfficeRuntimeStatus?.installed
             ? 'settings.downloadToolKnitOfficeRuntime' : 'settings.downloadOfficeRuntime');
+          downloadRows.showIssue('libreoffice', row, install);
           install.addEventListener('click', async () => {
             try {
               libreOfficeRuntimeProgress = { phase: 'downloading', downloaded_bytes: 0, total_bytes: 0 }; renderLibreOfficeRuntime();
-              const { invoke } = await tauriCorePromise;
-              const status = await invoke('download_libreoffice_runtime', { source: resolvedLibreOfficeDownloadSource() });
+              const status = await downloadComponent('libreoffice', 'download_libreoffice_runtime', { source: resolvedLibreOfficeDownloadSource() });
               libreOfficeRuntimeProgress = null;
               if (status && typeof status === 'object') {
                 libreOfficeRuntimeStatus = status;
@@ -1160,12 +1167,6 @@
             } catch (error) { libreOfficeRuntimeProgress = null; renderLibreOfficeRuntime(); window.showToast?.(dependencyErrorMessage(error)); }
           });
           actions.append(install);
-        }
-        row.append(info, actions);
-        if (libreOfficeRuntimeProgress && libreOfficeRuntimeProgress.phase !== 'complete') {
-          const bar = document.createElement('div'); bar.className = 'transcription-model-progress';
-          const fill = document.createElement('span'); const total = Math.max(1, libreOfficeRuntimeProgress.total_bytes || 0);
-          fill.style.width = `${Math.min(100, (libreOfficeRuntimeProgress.downloaded_bytes || 0) / total * 100)}%`; bar.append(fill); row.append(bar);
         }
         libreOfficeRuntimeList.append(row);
       }
@@ -1196,8 +1197,8 @@
         })().finally(() => { libreOfficeRuntimeStatusPromise = null; });
         return libreOfficeRuntimeStatusPromise;
       }
-      function openLibreOfficeRuntimeManager() { if (!libreOfficeRuntimeOverlay) return; libreOfficeRuntimeOverlay.classList.add('visible'); libreOfficeRuntimeOverlay.setAttribute('aria-hidden', 'false'); void refreshLibreOfficeRuntime({ force: true }); }
-      function closeLibreOfficeRuntimeManager() { libreOfficeRuntimeOverlay?.classList.remove('visible'); libreOfficeRuntimeOverlay?.setAttribute('aria-hidden', 'true'); }
+      function openLibreOfficeRuntimeManager() { officeModal.open(); void refreshLibreOfficeRuntime({ force: true }); }
+      function closeLibreOfficeRuntimeManager() { officeModal.close(); }
       manageLibreOfficeRuntime?.addEventListener('click', openLibreOfficeRuntimeManager);
       libreOfficeRuntimeClose?.addEventListener('click', closeLibreOfficeRuntimeManager);
       libreOfficeRuntimeOverlay?.addEventListener('click', event => { if (event.target === libreOfficeRuntimeOverlay) closeLibreOfficeRuntimeManager(); });
@@ -1208,7 +1209,10 @@
       if (isTauri) {
         // The settings panel performs the detailed refresh on demand. Do not
         // start a recursive runtime-directory scan during app bootstrap.
-        (async () => { const { listen } = await tauriEventPromise; await listen('libreoffice-runtime-download-progress', event => { libreOfficeRuntimeProgress = event.payload; renderLibreOfficeRuntime(); updateDependencyGateProgress('libreoffice', event.payload); }); })().catch(error => reportFeatureFailure('application', 'office-progress-listener', error));
+        (async () => { const { listen } = await tauriEventPromise; await listen('libreoffice-runtime-download-progress', event => {
+          if (!downloads.has('libreoffice')) return;
+          libreOfficeRuntimeProgress = event.payload; downloadRows.update('libreoffice', event.payload); updateDependencyGateProgress('libreoffice', event.payload);
+        }); })().catch(error => reportFeatureFailure('application', 'office-progress-listener', error));
       }
 
       function resolvedLibreOfficeDownloadSource() {
@@ -1221,8 +1225,11 @@
         // Export is the last user-visible gate, so refresh the cheap boolean
         // check in case the runtime was removed outside ToolKnit meanwhile.
         if (await checkLibreOfficeRuntimeAvailable({ force: true })) return true;
-        showDependencyGate({ openFn: () => {}, needsFfmpeg: false, needsModel: false, needsLibreOffice: true });
-        throw new Error('ppt-render:runtime-missing');
+        const ready = await new Promise(resolve => showDependencyGate({
+          needsLibreOffice: true, openFn: () => resolve(true), onDismiss: () => resolve(false)
+        }));
+        if (!ready) throw new Error('ppt-render:runtime-missing');
+        return true;
       }
 
       function resolvedFfmpegDownloadSource() {
@@ -1249,56 +1256,74 @@
         const isPpt = state.needsLibreOffice;
         if (dependencyGateTitle) dependencyGateTitle.textContent = t(isMatting ? 'home.dependencies.mattingTitle' : (isTranscription ? 'home.dependencies.transcriptionTitle' : (isPpt ? 'home.dependencies.pptTitle' : 'home.dependencies.title')));
         if (dependencyGateDesc) dependencyGateDesc.textContent = t(isMatting ? 'home.dependencies.mattingDesc' : (isTranscription ? 'home.dependencies.transcriptionDesc' : (isPpt ? 'home.dependencies.pptDesc' : 'home.dependencies.desc')));
-        dependencyGateList.replaceChildren();
-        const appendItem = (type, label, size, progress, complete) => {
-          const row = document.createElement('div');
-          row.className = 'audio-convert-success-row dependency-gate-row';
-          const key = document.createElement('span'); key.className = 'audio-convert-success-key'; key.textContent = `${label} · ${size}`;
-          const value = document.createElement('span'); value.className = 'audio-convert-success-value'; value.textContent = dependencyStatusText(type, progress, complete, Boolean(state.error && state.current === type));
-          value.dataset.state = complete || progress?.phase === 'complete' ? 'ready' : (progress ? 'active' : 'waiting');
-          row.append(key, value); dependencyGateList.append(row);
-        };
-        if (state.needsFfmpeg) appendItem('ffmpeg', 'FFmpeg', '29 MB', state.ffmpegProgress, state.ffmpegComplete);
-        if (state.needsModel) appendItem('model', state.modelLabel || 'Whisper Small', state.modelSizeText || '465 MB', state.modelProgress, state.modelComplete);
-        if (state.needsLibreOffice) appendItem('libreoffice', 'LibreOffice', '207 MB', state.libreOfficeProgress, state.libreOfficeComplete);
+        const items = [];
+        if (state.needsFfmpeg) items.push(['ffmpeg', 'FFmpeg', '14 MB', state.ffmpegProgress, state.ffmpegComplete]);
+        if (state.needsModel) items.push(['model', state.modelLabel, state.modelSizeText, state.modelProgress, state.modelComplete]);
+        if (state.needsLibreOffice) items.push(['libreoffice', 'LibreOffice', '207 MB', state.libreOfficeProgress, state.libreOfficeComplete]);
+        const index = items.findIndex(([type]) => type === state.current);
+        const [, name, , progress] = items[index];
+        const phase = progress?.phase;
+        const amount = downloadAmount(progress?.downloaded_bytes, progress?.total_bytes);
+        const transferring = ['downloading', 'resuming'].includes(phase) && Boolean(amount) && progress.downloaded_bytes > 0;
+        const percent = dependencyProgressPercent(progress);
+        const step = items.length > 1 ? t('home.dependencies.step', { index: index + 1, count: items.length }) : '';
+        let detail = t(state.transfer ? 'home.dependencies.connecting' : 'home.dependencies.checking');
+        if (state.cancelling) detail = t('home.dependencies.cancelling');
+        else if (phase === 'installing') detail = dependencyInstallingDetail(name, progress);
+        else if (phase === 'verifying') detail = t('home.dependencies.verifyingDetail', { name });
+        else if (phase === 'complete') detail = t('home.dependencies.finishing');
+        else if (transferring) detail = amount;
 
-        const overall = overallDependencyProgress(state);
-        const currentProgress = state.current === 'model'
-          ? state.modelProgress
-          : (state.current === 'libreoffice' ? state.libreOfficeProgress : state.ffmpegProgress);
-        const currentPhase = currentProgress?.phase || '';
-        const isPostDownload = currentPhase === 'installing' || currentPhase === 'verifying';
-        if (dependencyGateProgress) dependencyGateProgress.hidden = !state.downloading;
-        if (dependencyGateProgress) dependencyGateProgress.dataset.indeterminate = isPostDownload ? 'true' : 'false';
-        if (dependencyGateProgressFill) dependencyGateProgressFill.style.width = isPostDownload ? '34%' : `${overall}%`;
-        if (dependencyGateProgressText) {
-          const currentName = state.current === 'model' ? (state.modelLabel || 'Whisper Small') : (state.current === 'libreoffice' ? 'LibreOffice' : 'FFmpeg');
-          dependencyGateProgressText.textContent = state.cancelling
-            ? t('home.dependencies.cancelling')
-            : (currentPhase === 'installing'
-              ? dependencyInstallingDetail(currentName, currentProgress)
-              : (currentPhase === 'verifying'
-                ? t('home.dependencies.verifyingDetail', { name: currentName })
-                : `${t('home.dependencies.current')}${currentName} · ${overall}%`));
-        }
+        items.forEach(([type, label, size, itemProgress, complete], i) => {
+          let row = dependencyGateList.children[i];
+          if (!row) {
+            row = document.createElement('div');
+            row.className = 'audio-convert-success-row dependency-gate-row';
+            row.append(document.createElement('span'), document.createElement('span'));
+            row.firstChild.className = 'audio-convert-success-key';
+            row.lastChild.className = 'audio-convert-success-value';
+            dependencyGateList.append(row);
+          }
+          const failed = state.error && i === index;
+          const active = state.downloading && i === index && !complete;
+          row.firstChild.textContent = `${label} · ${size}`;
+          row.lastChild.textContent = active && !itemProgress
+            ? t(state.transfer ? 'home.dependencies.connecting' : 'home.dependencies.checking')
+            : dependencyStatusText(type, itemProgress, complete, failed);
+          row.lastChild.dataset.state = failed ? 'failed' : complete ? 'ready' : active ? 'active' : 'waiting';
+        });
+        while (dependencyGateList.children.length > items.length) dependencyGateList.lastChild.remove();
+        dependencyGateProgress.hidden = !state.downloading;
+        dependencyGateProgress.dataset.indeterminate = String(!transferring);
+        const track = dependencyGateProgressFill.parentElement;
+        track.setAttribute('aria-label', name);
+        if (transferring) track.setAttribute('aria-valuenow', String(percent));
+        else track.removeAttribute('aria-valuenow');
+        track.setAttribute('aria-valuetext', detail);
+        dependencyGateProgressFill.style.width = transferring ? `${percent}%` : '34%';
+        dependencyGateProgressText.textContent = [step, detail].filter(Boolean).join(' · ');
         if (dependencyGateError) {
           dependencyGateError.hidden = !state.error;
           dependencyGateError.textContent = state.error || '';
         }
         if (dependencyGateCancel) dependencyGateCancel.textContent = state.cancelling ? t('home.dependencies.cancelling') : t('home.dependencies.cancel');
         if (dependencyGateInstall) {
-          dependencyGateInstall.textContent = state.downloading ? t('home.dependencies.downloadingAll') : t('home.dependencies.installAll');
+          const busyLabel = phase === 'verifying' || phase === 'installing' ? phase : transferring ? 'downloading' : 'downloadingAll';
+          const action = state.downloading ? busyLabel : state.error ? 'retry' : items.length > 1 ? 'installAll' : 'single';
+          dependencyGateInstall.textContent = t('home.dependencies.' + action);
           dependencyGateInstall.disabled = state.downloading;
         }
       }
 
       function updateDependencyGateProgress(type, progress) {
+        if (dependencyGateState?.current !== type || !dependencyGateState.transfer || dependencyGateState.cancelling) return;
         if (updateDependencyProgress(dependencyGateState, type, progress)) renderDependencyGate();
       }
 
-      function showDependencyGate({ openFn, needsFfmpeg, needsModel, needsLibreOffice, modelKind, modelLabel, modelSizeText }) {
+      function showDependencyGate({ openFn, onDismiss, needsFfmpeg, needsModel, needsLibreOffice, modelKind, modelLabel, modelSizeText }) {
+        if (dependencyGateState || !dependencyGateOverlay) { onDismiss?.(); return false; }
         dependencyGateState = {
-          openFn,
+          openFn, onDismiss,
           needsFfmpeg: Boolean(needsFfmpeg),
           needsModel: Boolean(needsModel),
           needsLibreOffice: Boolean(needsLibreOffice),
@@ -1320,23 +1345,40 @@
           taskSnapshot: null
         };
         renderDependencyGate();
-        dependencyGateOverlay?.classList.add('visible');
-        dependencyGateOverlay?.setAttribute('aria-hidden', 'false');
+        gateModal.open();
         if (window.lucide) window.lucide.createIcons();
+        // A single existing transfer already has user consent. Show its
+        // progress immediately. Additional downloads still need confirmation.
+        const component = needsFfmpeg ? 'ffmpeg' : needsModel ? (modelKind === 'matting' ? 'matting' : 'model') : 'libreoffice';
+        const pending = component === 'matting' ? mattingDownloadPromise : downloads.get(component === 'model' ? 'small' : component);
+        if (pending && !stopping.has(component) && [needsFfmpeg, needsModel, needsLibreOffice].filter(Boolean).length === 1) {
+          void installDependencyGateRequirements(pending);
+        }
+        return true;
       }
 
-      function closeDependencyGate(force = false) {
-        if (dependencyGateState?.downloading && !force) return;
-        dependencyGateOverlay?.classList.remove('visible');
-        dependencyGateOverlay?.setAttribute('aria-hidden', 'true');
+      function closeDependencyGate(state, installed = false) {
+        if (dependencyGateState !== state) return;
         dependencyGateState = null;
+        gateModal.close();
+        delete dependencyGateOverlay.dataset.taskState;
+        delete dependencyGateOverlay.dataset.taskId;
+        if (!installed) state.onDismiss?.();
       }
 
-      async function installDependencyGateRequirements() {
+      async function installDependencyGateRequirements(existing = null) {
         const state = dependencyGateState;
         if (!state || state.downloading || !isTauri) return;
         state.downloading = true;
         state.error = '';
+        const startTransfer = (component, progress) => {
+          state.transfer = component;
+          updateDependencyGateProgress(state.current, progress || { phase: 'downloading', downloaded_bytes: 0 });
+        };
+        if (!state.ffmpegComplete) state.ffmpegProgress = null;
+        if (!state.modelComplete) state.modelProgress = null;
+        if (!state.libreOfficeComplete) state.libreOfficeProgress = null;
+        dependencyGateCancel?.focus({ preventScroll: true });
         renderDependencyGate();
         const runner = new TaskRunner({
           tool: 'dependencies.install',
@@ -1347,8 +1389,7 @@
           },
           onCancel: async () => {
             try {
-              const { invoke } = await tauriCorePromise;
-              await invoke('cancel_dependency_downloads');
+              if (state.transfer) await cancelComponent(state.transfer);
             } catch (error) {
               reportFeatureFailure('application', 'dependency-download-cancel', error);
             }
@@ -1359,65 +1400,85 @@
           const { invoke } = await tauriCorePromise;
           await runner.run(async ({ report, throwIfCancelled }) => {
             report(0, t('home.dependencies.downloadingAll'), { phase: 'prepare' });
-            if (state.needsFfmpeg) {
+            if (!state.ffmpegComplete) {
               state.current = 'ffmpeg'; renderDependencyGate();
               report(8, 'FFmpeg', { phase: 'ffmpeg' });
-              if (!await ensureFfmpegAvailable()) await invoke('download_ffmpeg_runtime', { source: resolvedFfmpegDownloadSource() });
+              if (stopping.has('ffmpeg')) await stopping.get('ffmpeg');
+              throwIfCancelled();
+              const available = !existing && await ensureFfmpegAvailable();
+              throwIfCancelled();
+              if (!available) {
+                startTransfer('ffmpeg', ffmpegRuntimeProgress);
+                await (existing || downloadComponent('ffmpeg', 'download_ffmpeg_runtime', { source: resolvedFfmpegDownloadSource() }));
+                state.transfer = null;
+              }
+              throwIfCancelled();
+              await refreshFfmpegRuntime();
+              throwIfCancelled();
+              if (!available && !ffmpegRuntimeStatus?.installed && !await ensureFfmpegAvailable()) throw new Error(t('home.dependencies.failedStatus'));
               throwIfCancelled();
               state.ffmpegComplete = true; state.ffmpegProgress = { phase: 'complete', downloaded_bytes: 1, total_bytes: 1 };
-              ffmpegRuntimeProgress = null;
-              await refreshFfmpegRuntime();
               report(state.needsModel ? 50 : 96, 'FFmpeg', { phase: 'ffmpeg-complete' });
             }
-            if (state.needsModel) {
+            if (!state.modelComplete) {
               state.current = 'model'; renderDependencyGate();
+              const component = state.modelKind === 'matting' ? 'matting' : 'model';
+              if (stopping.has(component)) await stopping.get(component);
+              throwIfCancelled();
               if (state.modelKind === 'matting') {
                 report(8, state.modelLabel, { phase: 'model' });
-                const unlistenMatting = await tauriEventPromise.then(({ listen }) => listen('matting-model-progress', event => {
-                  state.modelProgress = event?.payload || null;
-                  renderDependencyGate();
-                }));
-                try {
-                  throwIfCancelled();
-                  await installMattingModel(mattingDownloadSource);
-                  throwIfCancelled();
-                } finally {
-                  try { unlistenMatting(); } catch {}
-                }
+                throwIfCancelled();
+                startTransfer('matting', mattingManagerDownloads.get('modnet'));
+                await (existing || installMattingModel(mattingDownloadSource));
+                state.transfer = null;
+                throwIfCancelled();
                 state.modelComplete = true;
                 state.modelProgress = { phase: 'complete', downloaded_bytes: 1, total_bytes: 1 };
                 renderDependencyGate();
                 report(96, state.modelLabel, { phase: 'model-complete' });
               } else {
-              report(state.needsFfmpeg ? 52 : 8, 'Whisper Small', { phase: 'model' });
-              await refreshTranscriptionModels();
-              if (!activeTranscriptionModel()) {
-                const small = transcriptionModels.find(model => model.id === 'small');
-                state.modelProgress = { phase: 'downloading', downloaded_bytes: 0, total_bytes: small?.bytes || 487_601_967 };
-                renderDependencyGate();
-                await invoke('download_transcription_model', { modelId: 'small', source: resolvedModelDownloadSource() });
-                await invoke('set_current_transcription_model', { modelId: 'small' });
-              }
-              throwIfCancelled();
-              state.modelComplete = true; state.modelProgress = { phase: 'complete', downloaded_bytes: 1, total_bytes: 1 };
-              transcriptionModelProgress.delete('small');
-              await refreshTranscriptionModels();
-              report(96, 'Whisper Small', { phase: 'model-complete' });
+                report(state.needsFfmpeg ? 52 : 8, 'Whisper Small', { phase: 'model' });
+                if (!existing) await refreshTranscriptionModels();
+                throwIfCancelled();
+                if (existing || !activeTranscriptionModel()) {
+                  const small = transcriptionModels.find(model => model.id === 'small');
+                  if (existing || !small?.installed) {
+                    startTransfer('model', transcriptionModelProgress.get('small'));
+                    await (existing || downloadComponent('small', 'download_transcription_model', { modelId: 'small', source: resolvedModelDownloadSource() }));
+                    state.transfer = null;
+                    throwIfCancelled();
+                  }
+                  await invoke('set_current_transcription_model', { modelId: 'small' });
+                  throwIfCancelled();
+                  await refreshTranscriptionModels();
+                  throwIfCancelled();
+                  if (!activeTranscriptionModel()) throw new Error(t('home.dependencies.failedStatus'));
+                }
+                throwIfCancelled();
+                state.modelComplete = true; state.modelProgress = { phase: 'complete', downloaded_bytes: 1, total_bytes: 1 };
+                report(96, 'Whisper Small', { phase: 'model-complete' });
               }
             }
-            if (state.needsLibreOffice) {
+            if (!state.libreOfficeComplete) {
               state.current = 'libreoffice'; renderDependencyGate();
               report(state.needsFfmpeg || state.needsModel ? 97 : 8, 'LibreOffice', { phase: 'libreoffice' });
-              const available = await checkLibreOfficeRuntimeAvailable({ force: true });
+              if (stopping.has('libreoffice')) await stopping.get('libreoffice');
+              throwIfCancelled();
+              const available = !existing && await checkLibreOfficeRuntimeAvailable({ force: true });
+              throwIfCancelled();
               if (!available) {
-                const pptRuntime = await invoke('download_libreoffice_runtime', { source: resolvedLibreOfficeDownloadSource() });
+                startTransfer('libreoffice', libreOfficeRuntimeProgress);
+                const pptRuntime = await (existing || downloadComponent('libreoffice', 'download_libreoffice_runtime', { source: resolvedLibreOfficeDownloadSource() }));
+                state.transfer = null;
+                throwIfCancelled();
                 if (pptRuntime && typeof pptRuntime === 'object') {
                   libreOfficeRuntimeStatus = pptRuntime;
                   libreOfficeRuntimeStatusAt = Date.now();
                   cacheLibreOfficeAvailability(Boolean(pptRuntime.installed), libreOfficeRuntimeStatusAt);
                 } else {
-                  cacheLibreOfficeAvailability(true);
+                  await checkLibreOfficeRuntimeAvailable({ force: true });
                 }
+                if (!libreOfficeRuntimeAvailable) throw new Error(t('home.dependencies.failedStatus'));
               }
               throwIfCancelled();
               state.libreOfficeComplete = true;
@@ -1429,40 +1490,42 @@
             }
             return true;
           });
-          const openFn = state.openFn;
-          state.downloading = false;
-          renderDependencyGate();
-          closeDependencyGate(true);
-          await openFn?.();
         } catch (error) {
+          if (dependencyGateState !== state) return;
           const message = String(error?.message || error || '');
-          ffmpegRuntimeProgress = null;
-          transcriptionModelProgress.delete('small');
+          state.transfer = null;
+          state.downloading = false;
           if (state.cancelled || error?.code === 'CANCELLED' || message.includes('dependency-download:cancelled')) {
-            state.downloading = false;
-            closeDependencyGate(true);
+            closeDependencyGate(state);
             return;
           }
-          state.downloading = false;
           state.cancelling = false;
-          libreOfficeRuntimeProgress = null;
+          if (state.current === 'ffmpeg') { state.ffmpegComplete = false; state.ffmpegProgress = null; }
+          if (state.current === 'model') { state.modelComplete = false; state.modelProgress = null; }
+          if (state.current === 'libreoffice') { state.libreOfficeComplete = false; state.libreOfficeProgress = null; }
           state.error = `${t('home.dependencies.failed')} ${dependencyErrorMessage(error)}`.trim();
-          renderFfmpegRuntime();
-          renderTranscriptionModels();
-          renderLibreOfficeRuntime();
           renderDependencyGate();
+          dependencyGateInstall.focus({ preventScroll: true });
+          return;
         }
+        if (dependencyGateState !== state || state.cancelled) return;
+        closeDependencyGate(state, true);
+        try { await state.openFn?.(); }
+        catch (error) { reportFeatureFailure('application', 'dependency-reopen', error); }
       }
 
       dependencyGateInstall?.addEventListener('click', () => { void installDependencyGateRequirements(); });
       dependencyGateCancel?.addEventListener('click', async () => {
         const state = dependencyGateState;
-        if (!state) return;
-        if (!state.downloading) { closeDependencyGate(); return; }
+        if (!state || state.cancelling) return;
+        if (!state.downloading) { closeDependencyGate(state); return; }
         state.cancelled = true;
         state.cancelling = true;
         renderDependencyGate();
         await state.runner?.cancel(t('home.dependencies.cancelling'));
+        // A delayed probe may still be in flight. Its result cannot launch
+        // a download after cancellation or dismiss a newer dialog.
+        closeDependencyGate(state);
       });
 
       // The model/runtime managers stay in the settings surface and therefore
@@ -1477,6 +1540,10 @@
       });
 
       function resetSettingsChildOverlays() {
+        transcriptionModal.close({ restore: false });
+        ffmpegModal.close({ restore: false });
+        officeModal.close({ restore: false });
+        mattingModal.close({ restore: false });
         // Settings owns nested dependency dialogs; clear stale visibility before opening the parent.
         settingsOverlay?.querySelectorAll?.('[id$="Overlay"]').forEach(region => {
           if (!region.classList.contains('visible') && region.getAttribute('aria-hidden') !== 'false') return;
@@ -1512,7 +1579,11 @@
       }
 
       function openSettingsOverlay() {
-        return pageTransition.run(showSettingsOverlay);
+        const origin = document.activeElement;
+        return pageTransition.run(() => {
+          if (!settingsOverlay?.classList.contains('visible')) settingsReturnFocus = origin;
+          showSettingsOverlay();
+        });
       }
 
       function openShortcutSettings(feature, origin) {
@@ -1526,6 +1597,7 @@
       function closeSettingsOverlay() {
         helpCenterRuntime?.endSettingsSession();
         return pageTransition.run(() => {
+          settingsReturnFocus = null;
           resetSettingsChildOverlays();
           moveFocusOutOfHiddenRegion(settingsOverlay);
           settingsOverlay?.classList.remove('visible');
@@ -1539,7 +1611,7 @@
           shortcutSettings.close({ restoreFocus: true });
           return;
         }
-        const origin = shortcutReturnFocus;
+        const origin = shortcutReturnFocus || settingsReturnFocus;
         shortcutReturnFocus = null;
         await closeSettingsOverlay();
         if (origin?.isConnected && !origin.closest('[inert]')) origin.focus({ preventScroll: true });
@@ -1557,6 +1629,8 @@
         settingsBack.addEventListener('click', () => { void goBackFromSettings(); });
       }
 
+      const currentNavigationPage = () => Array.from(document.querySelectorAll('[id$="Overlay"].visible, [id$="Workspace"].visible, [id$="Dialog"].visible'))
+        .filter(page => !page.inert).sort((a, b) => (Number.parseInt(getComputedStyle(b).zIndex, 10) || 0) - (Number.parseInt(getComputedStyle(a).zIndex, 10) || 0))[0];
       let helpContentModule;
       function prepareDeferredPage(overlay) {
         applyTranslations(overlay);
@@ -1578,6 +1652,7 @@
         escapeHtml,
         settingsOverlay,
         settingsContent,
+        isSettingsActive: () => currentNavigationPage() === settingsOverlay && !document.querySelector('dialog:modal'),
         pageTransition,
         syncCustomBackgroundPreviewPlayback,
         onShowSettings: showSettingsOverlay
@@ -1630,8 +1705,6 @@
       });
       const openExternalUrl = externalLinksRuntime.openExternalUrl;
       onLangChange(() => { void externalLinksRuntime.loadGithubActivity(); });
-      const currentNavigationPage = () => Array.from(document.querySelectorAll('[id$="Overlay"].visible, [id$="Workspace"].visible, [id$="Dialog"].visible'))
-        .filter(page => !page.inert).sort((a, b) => (Number.parseInt(getComputedStyle(b).zIndex, 10) || 0) - (Number.parseInt(getComputedStyle(a).zIndex, 10) || 0))[0];
       let donationPage;
       let donationRequest = 0;
       const donationController = {
@@ -1747,9 +1820,10 @@
         void tauriEventPromise
           .then(({ listen }) => listen('matting-model-progress', event => {
             const payload = event?.payload || {};
-            if (payload.model_id) {
-              mattingManagerDownloads.set(payload.model_id, payload.total_bytes ? Math.round(payload.downloaded_bytes / payload.total_bytes * 100) : 0);
-              queueMattingManagerRender();
+            if (payload.model_id && mattingDownloadPromise) {
+              if (dependencyGateState?.modelKind === 'matting') updateDependencyGateProgress('model', payload);
+              mattingManagerDownloads.set(payload.model_id, payload);
+              downloadRows.update(payload.model_id, payload);
             }
           }))
           .catch(error => reportFeatureFailure('application', 'matting-progress-listener', error));
@@ -1772,10 +1846,14 @@
           await invoke('set_current_matting_model', { modelId: 'modnet' });
         })();
         mattingDownloadPromise = operation;
-        mattingManagerDownloads.set('modnet', 0);
+        mattingManagerDownloads.set('modnet', { phase: 'downloading', downloaded_bytes: 0 });
         queueMattingManagerRender();
         try {
           await operation;
+          downloadRows.finish('modnet');
+        } catch (error) {
+          downloadRows.finish('modnet', error);
+          throw error;
         } finally {
           if (mattingDownloadPromise === operation) mattingDownloadPromise = null;
           mattingManagerDownloads.delete('modnet');
@@ -1785,12 +1863,12 @@
       }
 
       let mattingManagerOpenRequest = 0;
+      const mattingModal = createModalSession({ root: document.getElementById('mattingModelOverlay'),
+        initialFocus: document.getElementById('mattingModelClose'), onClose: closeMattingModelManager });
 
       function showMattingModelManager(request) {
         if (request !== mattingManagerOpenRequest || !settingsOverlay?.classList.contains('visible')) return;
-        const overlayEl = document.getElementById('mattingModelOverlay');
-        overlayEl?.classList.add('visible');
-        overlayEl?.setAttribute('aria-hidden', 'false');
+        mattingModal.open();
         queueMattingManagerRender();
         if (window.lucide) window.lucide.createIcons();
       }
@@ -1808,9 +1886,7 @@
 
       function closeMattingModelManager() {
         mattingManagerOpenRequest += 1;
-        const overlayEl = document.getElementById('mattingModelOverlay');
-        overlayEl?.classList.remove('visible');
-        overlayEl?.setAttribute('aria-hidden', 'true');
+        mattingModal.close();
       }
 
       function wireMattingModelManager() {
@@ -1820,9 +1896,6 @@
         const overlayEl = document.getElementById('mattingModelOverlay');
         overlayEl?.addEventListener('click', event => {
           if (event.target === overlayEl) closeMattingModelManager();
-        });
-        document.getElementById('mattingModelOverlay')?.addEventListener('keydown', event => {
-          if (event.key === 'Escape') closeMattingModelManager();
         });
         document.querySelectorAll('#mattingSourceOptions .audio-convert-format-option').forEach(option => {
           option.addEventListener('click', () => {
@@ -1856,6 +1929,7 @@
         try {
           const { invoke } = await tauriCorePromise;
           const models = await invoke('list_matting_models');
+          if (list.contains(document.activeElement)) document.getElementById('mattingModelClose')?.focus({ preventScroll: true });
           list.replaceChildren();
           models.forEach(model => {
             const row = document.createElement('div');
@@ -1867,9 +1941,7 @@
             const meta = document.createElement('div');
             meta.className = 'transcription-model-meta';
             const progress = mattingManagerDownloads.get(model.id);
-            meta.textContent = progress !== undefined
-              ? progress + '%'
-              : Math.round(model.bytes / 1024 / 1024) + ' MB';
+            meta.textContent = formatDependencyBytes(model.bytes);
             info.append(name, meta);
             const actions = document.createElement('div');
             actions.className = 'transcription-model-actions';
@@ -1897,11 +1969,9 @@
               document.dispatchEvent(new CustomEvent('toolknit:matting-models-changed'));
               void renderMattingModelManager();
             };
-            if (progress !== undefined) {
-              const status = document.createElement('span');
-              status.className = 'transcription-model-current';
-              status.textContent = progress + '%';
-              actions.append(status);
+            row.append(info, actions);
+            if (progress) {
+              downloadRows.attach(model.id, 'matting', row, actions, progress, cancelDownloadButton('matting'));
             } else if (model.installed) {
               if (!model.current) {
                 actions.append(makeButton(t('home.transcription.useModel'), async () => {
@@ -1919,7 +1989,7 @@
                 done();
               }));
             }
-            row.append(info, actions);
+            if (!progress && !model.installed) downloadRows.showIssue(model.id, row, actions.firstElementChild);
             list.append(row);
           });
           await renderMattingModelStatus();
@@ -1954,10 +2024,9 @@
           needsFfmpeg: false,
           needsModel: true,
           modelKind: 'matting',
-          modelLabel: 'MODNet 人像精修',
+          modelLabel: 'MODNet',
           modelSizeText: '24.7 MB'
         });
-        if (mattingDownloadPromise) void installDependencyGateRequirements();
         return false;
       }
 
@@ -2038,7 +2107,8 @@
             return ready;
           }
           if ((toolId === 'audio-extract' || toolId === 'convert' || toolId === 'audio-clip'
-            || toolId === 'video-convert' || toolId === 'video-frame' || toolId === 'video-gif') && isTauri) {
+            || toolId === 'video-convert' || toolId === 'video-frame' || toolId === 'video-gif'
+            || toolId === 'video-compress' || toolId === 'video-watermark') && isTauri) {
             const ready = await ensureFfmpegAvailable();
             if (!ready) {
               showDependencyGate({
@@ -2058,6 +2128,7 @@
           // native dragging never swallows topbar button clicks.
           initNativeWindowDragRegions();
           return {
+          refreshWindowDrag: initNativeWindowDragRegions,
           notify: (message, options) => window.showToast?.(message, options),
           isTauri,
           t,
@@ -2108,10 +2179,6 @@
         }
       });
       lazyFeatureRegistry.bind();
-      if (isTauri) bindCaptureRecovery({
-        openRecording: () => lazyFeatureRegistry.open('screen-recording'),
-        showToast
-      });
       if (!isScreenPickerWindow && !document.documentElement.hasAttribute('data-tk-auxiliary')) {
         createQuickLauncher({ isTauri, openTool: openAuxiliaryTool, getActivePage: currentNavigationPage, notify: message => window.showToast?.(message) });
         createWorkbenchBackgroundRuntime({ isTauri });
@@ -2150,6 +2217,11 @@
         appVersion: APP_VERSION,
         enabled: !isScreenPickerWindow && (isTauri || new URLSearchParams(location.search).get('preview') === 'release-notice')
       });
+      if (isTauri && !isScreenPickerWindow) bindCaptureRecovery({
+        openRecording: () => lazyFeatureRegistry.open('screen-recording'),
+        showToast,
+        homeReady: releaseAnnouncement.acknowledged
+      });
       void startupRuntime.ready.then(async () => {
         releaseAnnouncement.openIfNeeded();
         await releaseAnnouncement.acknowledged;
@@ -2157,3 +2229,5 @@
         automaticUpdateChecksReady = true;
         refreshAutomaticUpdateChecks();
       });
+
+      if (!isScreenPickerWindow) startExpandedReminders();

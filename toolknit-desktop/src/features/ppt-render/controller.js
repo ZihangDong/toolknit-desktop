@@ -219,7 +219,9 @@ export function createPptRenderController({
       });
       if (disposed || revision !== openRevision) return;
       if (!available) {
-        requestLibreOfficeRuntime(() => { void open(); });
+        requestLibreOfficeRuntime(() => {
+          if (!disposed && revision === openRevision) return open();
+        });
         return;
       }
     }

@@ -42,6 +42,9 @@ pub(super) mod compression {
     include!("image/compression.rs");
 }
 pub(super) use compression::*;
+#[path = "image/extended.rs"]
+pub(super) mod extended;
+pub(super) use extended::*;
 #[path = "image/image_pdf.rs"]
 pub(super) mod image_pdf;
 pub(super) use image_pdf::*;

@@ -1,12 +1,12 @@
 # ToolKnit Desktop V3 维护规范
 
-## 3.5.0 发布候选版维护入口
+## 3.6.0 发布候选版维护入口
 
 - [源码构建与双安装包打包](../../BUILD.md#生产构建)
 - [应用内更新、首次公告及许可维护](UPDATE_AND_LICENSE_MAINTENANCE.zh-CN.md)
 - [安装包验收与分发校验](RELEASE_INSTALLER_GATE.zh-CN.md)
-- [离线安装与 WebView2 启动验证](WINDOWS_INSTALLER_VALIDATION.zh-CN.md#v35-验收步骤)
-- [3.5.0 发布说明](../../docs/desktop-update.md) · [English](../../docs/desktop-update.en.md)
+- [离线安装与 WebView2 启动验证](WINDOWS_INSTALLER_VALIDATION.zh-CN.md#v36-验收步骤)
+- [3.6.0 候选版更新日志](../../changelog.md#v36未发布) · [3.5.0 已发布说明](../../docs/desktop-update.md) · [English](../../docs/desktop-update.en.md)
 
 ### 屏幕录制工作台
 

@@ -16,6 +16,7 @@ use crate::{
 // existing names while the implementation gains explicit ownership.
 #[path = "native_runtime/core.rs"]
 pub(super) mod core_runtime;
+pub(crate) use core_runtime::security::toolknit_app_data_dir;
 use core_runtime::*;
 #[path = "native_runtime/dependencies.rs"]
 pub(super) mod dependencies_runtime;
@@ -45,6 +46,8 @@ mod appearance;
 mod batch_rename;
 mod conversion_history;
 mod disk_space;
+mod document_scan;
+mod expanded_tools;
 mod file_search;
 mod quick_screenshot;
 mod screen_recording;

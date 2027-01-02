@@ -26,7 +26,16 @@ export function prepareWordScene(snapshot, { measurementContext = null, check = 
   createCanvas ||= typeof OffscreenCanvas === 'function' ? (width,height) => new OffscreenCanvas(width,height) : null;
   if (!encodingDecoder && createCanvas) encodingDecoder = createGlyphEncodingDecoder(createCanvas);
   const resolveGlyph = encodingDecoder?.(snapshot, check);
-  const scene = buildPageScene(snapshot, { traceTypography: Boolean(pixels), resolveGlyph, preserveGeometry });
+  const rendered = preserveGeometry && pixels ? { pixels, width, height } : null;
+  const scene = buildPageScene(snapshot, { traceTypography: Boolean(pixels), resolveGlyph, preserveGeometry, rendered });
+  for (const item of scene.items) {
+    // The Medium weight of Heiti can report the bold flag on every subset.
+    // Use a complete CJK face for both measured and newly typed characters.
+    if (item.nativePageText && /^STHeiti(?:TC|SC)?-Medium(?:-\d+)?$/i.test(item.font)) {
+      item.font = 'Microsoft YaHei';
+      item.bold = false;
+    }
+  }
   if (preserveGeometry) sourceFonts?.apply(scene, check);
   measurementContext ||= typeof OffscreenCanvas === 'function' ? new OffscreenCanvas(1, 1).getContext('2d') : null;
   if (preserveGeometry) prepareNativeFallback(scene, snapshot.fonts, measurementContext, check);
@@ -39,7 +48,7 @@ export function prepareWordScene(snapshot, { measurementContext = null, check = 
   const tableFallbackIds = tablesRequiringFallback(scene, measurementContext);
   check();
   if (!tableFallbackIds.length) return scene;
-  const fallback = recoverMathLetters(buildPageScene(snapshot, { tableFallbackIds, traceTypography: Boolean(pixels), resolveGlyph, preserveGeometry }), measurementContext);
+  const fallback = recoverMathLetters(buildPageScene(snapshot, { tableFallbackIds, traceTypography: Boolean(pixels), resolveGlyph, preserveGeometry, rendered }), measurementContext);
   if (preserveGeometry) recoverNativeMappingTables(fallback, measurementContext, tableFallbackIds);
   if (preserveGeometry) sourceFonts?.apply(fallback, check);
   if (preserveGeometry) prepareNativeFallback(fallback, snapshot.fonts, measurementContext, check);

@@ -4,11 +4,11 @@ const developerLinks = leadName => `
   <a data-legal-external href="https://github.com/ZihangDong" target="_blank" rel="noopener noreferrer">${leadName}</a> ·
   <a data-legal-external href="https://github.com/hqyx2025" target="_blank" rel="noopener noreferrer">hqyx2025</a>`;
 
-const LEGAL_FOOTER_ZH = `<div class="help-note"><p>适用版本：ToolKnit Desktop 3.5.0<br/>
-  最后更新：<time datetime="2026-11-27">2026 年 11 月 27 日</time><br/>
+const LEGAL_FOOTER_ZH = `<div class="help-note"><p>适用版本：ToolKnit Desktop 3.6.0<br/>
+  最后更新：<time datetime="2027-01-02">2027 年 1 月 2 日</time><br/>
   开发者：${developerLinks('董子航（Zihang Dong）')}</p></div>`;
-const LEGAL_FOOTER_EN = `<div class="help-note"><p>Applies to: ToolKnit Desktop 3.5.0<br/>
-  Last updated: <time datetime="2026-11-27">November 27, 2026</time><br/>
+const LEGAL_FOOTER_EN = `<div class="help-note"><p>Applies to: ToolKnit Desktop 3.6.0<br/>
+  Last updated: <time datetime="2027-01-02">January 2, 2027</time><br/>
   Developers: ${developerLinks('Zihang Dong')}</p></div>`;
 
 const LEGAL_CONTENT_ZH = {
@@ -16,7 +16,7 @@ const LEGAL_CONTENT_ZH = {
     title: '程序声明',
     html: `<div class="help-doc">
       <h2>程序声明</h2>
-      <p>本声明适用于 ToolKnit Desktop 3.5.0 及本仓库发布的 CLI / MCP 组件，用于说明软件性质、数据边界、第三方依赖与责任范围。使用前请结合实际任务阅读；继续使用即表示你理解本声明所述边界。</p>
+      <p>本声明适用于 ToolKnit Desktop 3.6.0 及本仓库发布的 CLI / MCP 组件，用于说明软件性质、数据边界、第三方依赖与责任范围。使用前请结合实际任务阅读；继续使用即表示你理解本声明所述边界。</p>
 
       <h3>一、软件性质与源码许可</h3>
       <p>ToolKnit Desktop 是 Windows 10 / 11（64 位）的免费、本地优先文件工作台。本版本作者自有源码采用 <strong>MIT 许可</strong>，允许商业及非商业使用、修改、编译、集成与分发，须保留版权和许可声明。第三方材料和既有 Apache-2.0 贡献继续遵循原许可，具体见随附 LICENSE、NOTICE 和 LICENSES。</p>
@@ -150,7 +150,7 @@ const LEGAL_CONTENT_EN = {
     title: 'Program Declaration',
     html: `<div class="help-doc">
       <h2>Program Declaration</h2>
-      <p>This declaration applies to ToolKnit Desktop 3.5.0 and the CLI / MCP components published in this repository. It explains the software's nature, data boundaries, third-party dependencies, and limits of responsibility. Please read it in the context of your intended task before use.</p>
+      <p>This declaration applies to ToolKnit Desktop 3.6.0 and the CLI / MCP components published in this repository. It explains the software's nature, data boundaries, third-party dependencies, and limits of responsibility. Please read it in the context of your intended task before use.</p>
 
       <h3>1. Software and Source License</h3>
       <p>ToolKnit Desktop is a free, local-first workspace for 64-bit Windows 10 / 11. Author-owned source in this release uses the <strong>MIT License</strong>, allowing commercial and noncommercial use, modification, compilation, integration and distribution with copyright and permission notices retained. Third-party material and existing Apache-2.0 contributions keep their licenses. See LICENSE, NOTICE and LICENSES.</p>

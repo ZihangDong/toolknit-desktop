@@ -11,7 +11,7 @@ async function decodeRaster(bytes) {
     const dimensions = readRasterDimensions(bytes, format);
     if (!dimensions) continue;
     validateEditDimensions(dimensions.width, dimensions.height);
-    return createImageBitmap(new Blob([bytes], { type: mime }), { imageOrientation: 'from-image' })
+    return createImageBitmap(new Blob([bytes], { type: mime }))
       .catch(() => { throw editError('decode'); });
   }
   throw editError('decode');

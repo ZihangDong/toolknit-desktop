@@ -17,7 +17,7 @@ const releaseWindow = releaseConfig.app.windows.find(window => window.label === 
 const testWindow = testConfig.app.windows.find(window => window.label === 'main');
 
 assert.equal(releaseWindow.devtools, false, 'production must start with DevTools disabled');
-assert.deepEqual(releaseConfig.app.security.capabilities, ['default', 'screenshot-windows', 'desktop-feedback', 'file-search-windows', 'recording-toolbar'],
+assert.deepEqual(releaseConfig.app.security.capabilities, ['default', 'main-window-drag', 'screenshot-windows', 'desktop-feedback', 'file-search-windows', 'recording-toolbar'],
   'production must retain only the explicitly scoped capabilities');
 assert.match(cargo, /^default\s*=\s*\["custom-protocol"\]/m, 'production default features must not enable QA');
 const pkg = JSON.parse(await readFile(new URL('../package.json', import.meta.url), 'utf8'));
@@ -36,6 +36,10 @@ const capabilityIds = testConfig.app.security.capabilities.map(capability => (
   typeof capability === 'string' ? capability : capability.identifier
 ));
 assert.ok(capabilityIds.includes('default'), 'QA config must retain default capabilities');
+assert.ok(capabilityIds.includes('main-window-drag'));
+const drag = JSON.parse(await readFile(new URL('../src-tauri/capabilities/main-window-drag.json', import.meta.url), 'utf8'));
+assert.deepEqual(drag.windows, ['main']);
+assert.deepEqual(drag.permissions, ['core:window:allow-cursor-position', 'core:window:allow-outer-size']);
 assert.ok(capabilityIds.includes('screenshot-windows'), 'QA config must retain screenshot auxiliary window capabilities');
 assert.ok(capabilityIds.includes('desktop-feedback'), 'QA config must retain desktop feedback listeners');
 const feedbackCapability=JSON.parse(await readFile(new URL('../src-tauri/capabilities/desktop-feedback.json',import.meta.url),'utf8'));

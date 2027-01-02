@@ -7,8 +7,9 @@ import {
   assertIconSource,
   assertIconSourceDimensions
 } from './core.js';
-import { generateIconArchive } from './generator.js';
+import { generateIconArchive, generateIconFile } from './generator.js';
 import { discardIconArchiveOperation, publishIconArchive } from './publisher.js';
+import { writeUniqueBinaryFile } from '../../platform/binary-output.js';
 
 const WEBSITE_URL = 'https://toolknit.com';
 const IMAGE_EXTENSIONS = Object.freeze(['png', 'jpg', 'jpeg', 'webp']);
@@ -499,7 +500,8 @@ export function createIconGeneratorController({
       }
     };
     try {
-      const result = await generateArchive({
+      const icoOnly = byId('iconGenIcoOnly')?.checked;
+      const result = await (icoOnly ? generateIconFile : generateArchive)({
         image: selectedImage,
         assertActive,
         onProgress: ({ percent, phase }) => {
@@ -508,7 +510,22 @@ export function createIconGeneratorController({
         }
       });
       assertActive();
-      const published = await publishArchive({
+      let published;
+      if (icoOnly && isTauri) {
+        const bytes = new Uint8Array(await result.blob.arrayBuffer());
+        const { invoke } = await tauriCore;
+        const directory = await getOutputDir('Icons');
+        assertActive();
+        const savedPath = await writeUniqueBinaryFile(invoke, { directory, fileName: 'icon.ico', bytes });
+        published = { savedPath };
+      } else if (icoOnly) {
+        const url = urlApi.createObjectURL(result.blob);
+        try {
+          assertActive();
+          const anchor = documentRef.createElement('a'); anchor.href = url; anchor.download = 'icon.ico'; documentRef.body.append(anchor);
+          anchor.click(); anchor.remove(); published = { savedPath: '' };
+        } finally { setTimeout(() => urlApi.revokeObjectURL(url), 1500); }
+      } else published = await publishArchive({
         blob: result.blob,
         operation,
         assertActive,

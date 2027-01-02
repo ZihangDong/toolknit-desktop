@@ -1250,6 +1250,7 @@ export function initScreenRecordingTool({ overlay, isTauri, t, getLang, onLangCh
     overlay.classList.add('visible');
     overlay.inert = false;
     overlay.setAttribute('aria-hidden', 'false');
+    overlay.ownerDocument.dispatchEvent(new CustomEvent('toolknit:recording-opened'));
     applyTranslations();
     refreshIcons();
     if (isTauri) openToolbar(openScope);

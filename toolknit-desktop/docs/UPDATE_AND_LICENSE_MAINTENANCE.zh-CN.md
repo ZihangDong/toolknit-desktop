@@ -1,11 +1,11 @@
 # 版本检查与代码许可维护
 
-## V3.5 候选版更新流程
+## V3.6 候选版更新流程
 
 - `src/update-service.js` 并发读取上游 GitHub 与 AtomGit 的标签，用于发现较新的正式版本。自动检查仍在主窗口首次公告确认后进行。
 - `src-tauri/src/native_runtime/app_update/metadata.rs` 从上游 GitHub 已发布的正式 Release 读取对应安装包的文件名、大小和 SHA-256。Windows 原生更新器按现有安装范围从七彩云 `release/vVERSION/` 下载。当前用户安装使用 `toolknit-desktop_VERSION_x64-current-user-setup.exe`，所有用户安装使用 `toolknit-desktop_VERSION_x64-setup.exe`。
 - 点击应用内更新会显示下载进度。安装包通过大小和 SHA-256 校验后，在更新弹窗保持打开且工作区允许退出时自动安装。安装保留原路径和安装范围。当前用户安装沿用原账户权限，所有用户安装由 Windows 提示确认管理员权限。安装完成后可立即重启或稍后打开。
-- 更新弹窗保留官网入口。使用 3.4.0 或更早版本的用户首次升级到 3.5.0 时，通过原有官网入口下载安装包。
+- 更新弹窗保留官网入口。3.5.0 起支持应用内安装更新。3.4.0 或更早版本通过原有官网入口下载新版安装包。
 - 两个安装包分别通过发布门禁后，将两份已验收的安装包分别上传至 GitHub Release 草稿和七彩云。先验证七彩云文件，再公开 Release 并核对已发布元数据。 [安装包验收](RELEASE_INSTALLER_GATE.zh-CN.md) · [发布维护步骤](../../docs/desktop-update.md#发布维护)
 
 ## 许可与首次公告（V3.3 起）

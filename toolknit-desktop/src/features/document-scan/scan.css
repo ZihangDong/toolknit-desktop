@@ -1,0 +1,93 @@
+#documentScanOverlay {
+  --ds-bg:var(--tk-page-bg,#191919);
+  --ds-ink:var(--tk-ink,#eee);
+  --ds-muted:var(--tk-muted,#bbb);
+  --ds-panel:var(--tk-inset,#252525);
+  --ds-line:var(--tk-border,#444);
+  display:none; position:fixed; inset:0; z-index:1000; background:var(--ds-bg); color:var(--ds-ink);
+  grid-template-rows:auto minmax(0,1fr);
+}
+#documentScanOverlay.visible { display:grid }
+#documentScanOverlay [hidden] { display:none!important }
+.ds-work {
+  display:grid; grid-template-columns:clamp(162px,21vw,270px) minmax(0,1fr) clamp(242px,25vw,324px);
+  grid-template-rows:auto minmax(0,1fr); font-size:13px; line-height:1.45; letter-spacing:0;
+}
+.ds-work :is(button,select,input:not([type=checkbox])) {
+  display:inline-flex; justify-content:center; align-items:center; gap:6px;
+  color:inherit; font:inherit; background:var(--ds-panel); border:1px solid var(--ds-line);
+  min-width:0; min-height:34px; border-radius:7px; padding:6px 10px; cursor:pointer;
+}
+.ds-work :is(select,input:not([type=checkbox])) { width:100%; box-sizing:border-box; color:var(--ds-ink) }
+.ds-work input:not([type=checkbox]) { cursor:text }
+.ds-work button:not(:disabled):hover { border-color:var(--ds-muted) }
+.ds-work :is(button,select,input):disabled { opacity:.45; cursor:default }
+.ds-work button.ds-primary,.ds-tabs button[aria-pressed=true] { color:var(--tk-on-accent); background:var(--tk-accent); border-color:var(--tk-accent) }
+.ds-work button.ds-primary:hover:not(:disabled) { background:var(--tk-accent-hover); border-color:var(--tk-accent) }
+.ds-work svg { width:16px; height:16px; flex-shrink:0; pointer-events:none }
+.ds-work :focus-visible { outline:2px solid var(--ds-muted); outline-offset:1px }
+.ds-bar,.ds-line,.ds-tools,.ds-tabs,#ds-review { display:flex; align-items:center; gap:8px; flex-wrap:wrap }
+.ds-bar { grid-column:1/-1; padding:11px 18px; border-bottom:1px solid var(--ds-line) }
+.ds-bar h1 { font-size:18px; margin:0 }
+#ds-count { flex:1; color:var(--ds-muted); margin-left:6px }
+.ds-left { display:grid; grid-template-rows:auto minmax(0,1fr); gap:12px; border-right:1px solid var(--ds-line); padding:14px 10px 0; min-width:0 }
+#ds-list { overflow:auto; padding:2px; scrollbar-width:thin }
+.ds-row { display:flex; align-items:center; gap:6px; padding:7px; margin-bottom:6px; border-radius:7px; border:1px solid transparent }
+.ds-row.active { background:var(--ds-panel); border-color:var(--ds-muted) }
+.ds-row.dragging { opacity:.48 }
+.ds-row.drag-target-before { border-top-color:var(--ds-ink) }
+.ds-row.drag-target-after { border-bottom-color:var(--ds-ink) }
+.ds-row button.ds-select { background:transparent; border:0; padding:0; flex:1; text-align:left; justify-content:start; touch-action:none; cursor:grab }
+.ds-select img { width:42px; height:52px; object-fit:contain; filter:drop-shadow(0 0 1px #0003); pointer-events:none }
+.ds-select span { display:block; text-overflow:ellipsis; white-space:nowrap; overflow:hidden; font-size:12px }
+.ds-select b { display:block; font-size:13px; font-weight:600 }
+.ds-center {
+  display:grid; grid-template-rows:auto minmax(0,1fr) auto auto auto; min-width:0;
+  --tk-vertical-stripe-surface-color:var(--ds-panel);
+  --tk-vertical-stripe-surface-image:linear-gradient(90deg,rgba(var(--tk-rgb-ink),.05) 1px,transparent 1px);
+}
+.ds-tools,#ds-review { justify-content:center; padding:10px 0 }
+#ds-stage { display:flex; overflow:auto; padding:10px 20px; min-height:0; min-width:0 }
+#ds-empty { display:grid; justify-items:center; gap:9px; margin:auto; color:var(--ds-muted); text-align:center }
+#ds-empty strong { color:var(--ds-ink); font-size:15px; font-weight:550 }
+#ds-empty svg { width:54px; height:54px; stroke-width:1.15; margin-bottom:8px }
+#ds-paperBox { margin:auto; flex:none; position:relative; width:var(--ds-width); height:var(--ds-height); overflow:clip; box-shadow:0 3px 16px #0002 }
+#ds-preview { position:absolute; top:50%; left:50%; background:white; max-width:none; max-height:none }
+#ds-caption,#ds-status { padding:4px 16px 10px; text-align:center; overflow-wrap:anywhere; max-height:90px; overflow:auto; white-space:pre-line }
+#ds-status:empty,#ds-caption:empty,#ds-deviceStatus:empty,#ds-path:empty,#ds-results:empty { display:none }
+.ds-right { overflow:auto; padding:14px 16px; border-left:1px solid var(--ds-line); scrollbar-width:thin; overflow-wrap:anywhere }
+.ds-right section,.ds-right label,#ds-known,#ds-found,#ds-results,#ds-changed { display:grid; gap:12px; grid-template-columns:minmax(0,1fr) }
+.ds-right label { gap:5px; color:var(--ds-muted); font-size:12px }
+.ds-right label :is(select,input) { font-size:13px }
+.ds-tabs { margin-bottom:16px; gap:4px }
+.ds-tabs button,.ds-line>* { flex:1 }
+.ds-line { justify-content:space-between }
+.ds-line #ds-manage { flex:none }
+.ds-pair { display:grid; grid-template-columns:1fr 1fr; gap:10px }
+#ds-duplexField { display:flex; align-items:center }
+#ds-manager,#ds-conflicts { padding:10px; border:1px solid var(--ds-line); border-radius:8px }
+#ds-path,#ds-deviceStatus,#ds-found,#ds-results,#ds-status { color:var(--ds-muted); font-size:12px }
+#ds-found button,#ds-results button { min-height:28px; padding:4px 8px; margin:4px 4px 0 0 }
+#ds-files { white-space:pre-line; max-height:130px; overflow:auto }
+.ds-work .ds-error,#ds-status.ds-error,#ds-deviceStatus.ds-error { color:color-mix(in srgb,#ef5246 72%,var(--ds-ink)) }
+#ds-demoToggle { display:flex; align-items:center; gap:6px; padding:6px; cursor:pointer }
+#ds-demoToggle input { margin:0 }
+#ds-progress { width:calc(100% - 32px); display:block; margin:5px auto; height:5px; accent-color:var(--ds-ink) }
+.ds-actions { position:sticky; bottom:-14px; padding:8px 0 14px; background:var(--ds-bg); display:grid; z-index:1 }
+#ds-scanPanel,#ds-settings { gap:9px }
+.ds-right { scroll-padding-bottom:64px }
+.ds-right select { text-overflow:ellipsis }
+#ds-demoControls input { min-height:34px }
+#ds-duplexField { color:var(--ds-ink) }
+#ds-review button { padding:6px 8px; font-size:12px }
+#ds-review { padding:6px; gap:5px }
+@media(max-width:860px) {
+  .ds-actions { bottom:-10px; padding-bottom:10px }
+  .ds-bar { gap:4px }
+  #ds-demoToggle { font-size:12px }
+  #documentScanOverlay .tool-page-v2-tag { display:none }
+  .ds-right { padding:10px }
+  .ds-row { padding:4px; gap:3px }
+  .ds-select img { width:30px; height:40px }
+  .ds-bar { padding:6px 12px }
+}

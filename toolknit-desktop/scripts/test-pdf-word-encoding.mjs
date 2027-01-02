@@ -8,7 +8,40 @@ import { getDocument, OPS } from 'pdfjs-dist/legacy/build/pdf.mjs';
 import { snapshotPage, snapshotFonts, renderPage } from '../src/features/pdf-to-word/adapters/pdfjs.js';
 import { createGlyphEncodingDecoder } from '../src/features/pdf-to-word/adapters/glyph-encoding.js';
 import { buildPageScene } from '../src/features/pdf-to-word/core/scene.js';
+import { needsPageOcr } from '../src/features/pdf-to-word/core/ocr-scene.js';
 import { sceneLayoutBytes } from '../src/features/pdf-to-word/core/scene-budget.js';
+
+// A full-page decorative fill groups the text into one image. A single
+// unrecognized control code in that group would request OCR for the page.
+const placeholder = { unicode: '\0', isInFont: false, width: 0 };
+function pageWithPlaceholder(glyph = placeholder, font = {}, spacing = 0) {
+  return buildPageScene({
+    number: 1, width: 200, height: 100, transform: [1, 0, 0, -1, 0, 100], textCharacters: 3,
+    fonts: { f: { name: 'Test', ascent: .8, descent: -.2, missingFile: false, ...font } },
+    operations: [
+      { name: 'setFillRGBColor', args: ['#fcfbf9'] },
+      { name: 'constructPath', args: ['fill', [[0,0,0,1,200,0,1,200,100,1,0,100,4]], [0,0,200,100]] },
+      { name: 'beginText' }, { name: 'setFont', args: ['f', 10] },
+      { name: 'setCharSpacing', args: [spacing] }, { name: 'moveText', args: [20, 50] },
+      { name: 'showText', args: [[{ unicode: '甲', width: 1000 }, glyph, { unicode: '乙', width: 1000 }]] },
+      { name: 'endText' }
+    ]
+  });
+}
+const clean = pageWithPlaceholder();
+assert.equal(clean.rasterPage, false);
+assert.equal(clean.items[0].type, 'image');
+assert.equal(clean.sources[0].text, '甲乙');
+assert.equal(needsPageOcr(clean), false);
+for (const scene of [
+  pageWithPlaceholder({ ...placeholder, isInFont: true }),
+  pageWithPlaceholder({ ...placeholder, width: 500 }),
+  pageWithPlaceholder({ ...placeholder, unicode: '\ufffd' }),
+  pageWithPlaceholder(placeholder, { missingFile: true }),
+  pageWithPlaceholder(placeholder, { type3: true }),
+  pageWithPlaceholder(placeholder, { vertical: true }),
+  pageWithPlaceholder(placeholder, {}, 1)
+]) assert.equal(needsPageOcr(scene), true, 'unproven or advancing glyphs still require OCR');
 
 const systemFont=path.join(process.env.WINDIR||'C:/Windows','Fonts','arial.ttf');
 if(process.platform!=='win32'||!await access(systemFont).then(()=>true,()=>false)){

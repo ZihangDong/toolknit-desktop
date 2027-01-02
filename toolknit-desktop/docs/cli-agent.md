@@ -1,6 +1,6 @@
 # ToolKnit CLI and IDE Agent
 
-The source version is 3.5.0 (unreleased). Installing `@toolknit/cli` from npm gives you the published 3.3.0 package. Both expose 78 CLI/MCP capabilities, with version-specific parameters described below.
+The source version is 3.6.0 (unreleased). Installing `@toolknit/cli` from npm gives you the published 3.3.0 package. Both expose 78 CLI/MCP capabilities, with version-specific parameters described below.
 
 ToolKnit Desktop and `@toolknit/cli` are distributed separately. The CLI runs file operations directly from the terminal or an IDE Agent.
 
@@ -23,7 +23,7 @@ To build and install a local archive from the current source, run these commands
 
 ```powershell
 npm pack .\cli
-npm install --global --no-audit --no-fund --prefer-offline .\toolknit-cli-3.5.0.tgz
+npm install --global --no-audit --no-fund --prefer-offline .\toolknit-cli-3.6.0.tgz
 ```
 
 ## Command help
@@ -245,6 +245,6 @@ On Windows, transcription stages model/audio paths for whisper.cpp in an ASCII-p
 
 `toolknit word to-pdf --input source.docx --output result.pdf --json` uses local LibreOffice Writer with UNO/Python. The equivalent MCP operation is `toolknit_word_to_pdf`. The published npm 3.3.0 package accepts DOC/DOCX through `input_path`/`output_path` with optional `overwrite`, or `input_paths`/`output_dir` for batches. Each batch accepts up to 20 documents. Each input is limited to 50 MiB and each PDF to 150 MiB. Batches create unique directories and return `success`, `partial`, or `failed` with per-file rows. Cancellation retains published PDFs.
 
-The current 3.5.0 source also supports the V3.4 additions. Batch inputs can include ZIP archives with DOC/DOCX files. Internal field refresh (`refresh_fields`), watermarking (`watermark`), and AES-256 output encryption (`encryption`) are opt-in. Send CLI requests containing encryption passwords through `--arguments-stdin`. See the [English Agent guide](agent-guide.en.md#word-to-pdf-added-in-v33) for argument and output details.
+The current 3.6.0 source also supports the V3.4 additions. Batch inputs can include ZIP archives with DOC/DOCX files. Internal field refresh (`refresh_fields`), watermarking (`watermark`), and AES-256 output encryption (`encryption`) are opt-in. Send CLI requests containing encryption passwords through `--arguments-stdin`. See the [English Agent guide](agent-guide.en.md#word-to-pdf-added-in-v33) for argument and output details.
 
 The converter disables macro execution and external updates, and rejects DOCX embedded objects and external resources other than hyperlinks. Source documents must be unencrypted. Conversion requires LibreOffice with its Python UNO bridge.

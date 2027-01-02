@@ -155,22 +155,26 @@ pub(crate) async fn local_ocr(
     match request.action.as_str() {
         "status" => status(&state),
         "install" if main => {
-            let _mutation = acquire(&state.installing)?;
+            let mutation = acquire(&state.installing)?;
             if state.busy.load(Ordering::SeqCst) {
                 return Err("ocr:busy".into());
             }
             state.install_cancel.store(false, Ordering::SeqCst);
             let result = install::install(&app, &state).await;
-            let _ = app.emit("local-ocr-changed", status(&state)?);
+            // Report the final state only after releasing the installation
+            // guard. The notification may arrive after the command reply.
+            drop(mutation);
+            let value = status(&state)?;
+            let _ = app.emit("local-ocr-changed", &value);
             result?;
-            status(&state)
+            Ok(value)
         }
         "cancel-install" if main => {
             state.install_cancel.store(true, Ordering::SeqCst);
             Ok(serde_json::Value::Null)
         }
         "remove" if main => {
-            let _mutation = acquire(&state.installing)?;
+            let mutation = acquire(&state.installing)?;
             if state.busy.load(Ordering::SeqCst) {
                 return Err("ocr:busy".into());
             }
@@ -180,6 +184,7 @@ pub(crate) async fn local_ocr(
                 install::safe_dir(&dir)?;
                 std::fs::remove_dir_all(dir).map_err(|_| "ocr:storage")?;
             }
+            drop(mutation);
             let value = status(&state)?;
             let _ = app.emit("local-ocr-changed", &value);
             Ok(value)

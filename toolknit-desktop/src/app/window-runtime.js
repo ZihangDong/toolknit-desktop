@@ -1,6 +1,7 @@
 import { getLocalStorage } from '../platform/safe-storage.js';
 import { reportFeatureFailure } from '../platform/feature-diagnostics.js';
 import { createLifecycleScope } from './tool-lifecycle.js';
+import { bindWindowDrag } from './window-drag.js';
 
 const WINDOW_RADIUS_KEY = 'toolknit.window-radius.v3';
 const WINDOW_RADIUS_PRESETS = Object.freeze({ none: 0, small: 10, large: 18 });
@@ -274,7 +275,11 @@ export function createWindowRuntime({
     radiusTimer = null;
   };
 
+  let initDragRegions = () => {};
   if (isTauri && appWindow && !isScreenPickerWindow) {
+    if (documentRef?.addEventListener && windowRef?.addEventListener) {
+      initDragRegions = bindWindowDrag({ scope, appWindow, documentRef, windowRef, toggleMaximize, syncFrame: syncAfterLayout });
+    }
     scope.use(onThemeChange(() => { void repairChrome(); }));
     if (windowRef?.addEventListener) scope.event(windowRef, 'pagehide', event => { if (!event.persisted) dispose(); });
     if (windowRef?.addEventListener) scope.event(windowRef, 'focus', scheduleFrameSync);
@@ -289,6 +294,7 @@ export function createWindowRuntime({
     clampRadius,
     dispose,
     handleControl,
+    initDragRegions,
     observeFrame,
     pixels,
     read,

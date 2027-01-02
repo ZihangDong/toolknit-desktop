@@ -10,6 +10,7 @@ import { groupPageRegions } from './regions.js';
 import { glyphRadicals } from './math-glyph-radicals.js';
 import { recoverTableTextLayers } from './table-text-layers.js';
 import { recoverGraphicTextLayers, protectClippedRuleLayers } from './graphic-text-layers.js';
+import { recoverPageTextLayer, isBackdropDecoration } from './page-text-layer.js';
 import { ruledTableGrids } from './tables.js';
 import { prepareHorizontalTables } from './horizontal-tables.js';
 import { boundedAnnotations } from './annotations.js';
@@ -110,13 +111,14 @@ function whiteClipPaints(operations, start, end, initial, state) {
 }
 
 /** Interpret the bounded PDF.js 6 operator snapshot; the PDF renderer remains authoritative for pixels. */
-export function buildPageScene({ number, width, height, transform, operations, fonts = {}, textCharacters = 0, textLayerMapping = false }, { tableFallbackIds = [], traceTypography = false, resolveGlyph = null, preserveGeometry = false } = {}) {
+export function buildPageScene({ number, width, height, transform, operations, fonts = {}, textCharacters = 0, textLayerMapping = false }, { tableFallbackIds = [], traceTypography = false, resolveGlyph = null, preserveGeometry = false, rendered = null } = {}) {
   if (!Number.isInteger(number) || number < 1 || !validRect({ x: 0, y: 0, width, height }) || width > 14400 || height > 14400) throw wordError('page-size');
   if (!Array.isArray(operations) || operations.length > LIMITS.operationsPerPage) throw wordError('complexity');
   const bounds = { x: 0, y: 0, width, height }, text = [], images = [], rules = [], paints = [], whiteClips = [], risks = new Set();
   const annotations = boundedAnnotations(operations, transform, bounds);
   const stack = [], groupStack = [], markedVisibility = [], sources = [];
   const glyphMetrics = createGlyphMetrics(fonts);
+  const pageInk = textLayerMapping && preserveGeometry && rendered ? new Map() : null;
   let state = { matrix: [...transform], textMatrix: [...IDENTITY], clip: bounds, font: null, size: 12,
     x: 0, y: 0, lineX: 0, lineY: 0, leading: 0, hScale: 1, rise: 0, charSpacing: 0,
     wordSpacing: 0, mode: 0, fill: '000000', stroke: '000000', fillAlpha: 1, strokeAlpha: 1,
@@ -189,6 +191,14 @@ export function buildPageScene({ number, width, height, transform, operations, f
         if (gap > state.size * 0.22 && value && !/\s$/.test(value)) value += ' ';
         advance += gap;
       } else if (glyph && typeof glyph.unicode === 'string' && Number.isFinite(glyph.width)) {
+        // PDF.js counts NUL in extracted text but skips painting an absent
+        // glyph. Only discard a placeholder that cannot move the pen either.
+        if (glyph.unicode === '\u0000' && glyph.isInFont === false && glyph.width === 0
+          && !font.missingFile && !font.type3 && !font.vertical && !state.charSpacing && !glyph.isSpace) {
+          encodingCountDelta++;
+          glyphIndex++;
+          continue;
+        }
         seenGlyph = true; trailingMotion = false;
         const correction = glyphMetrics.symbol(state.font, glyph) || resolveGlyph?.(state.font, glyph), unicode = correction?.text || glyph.unicode;
         const rootComponent = glyphMetrics.radicalPart(state.font, glyph);
@@ -334,6 +344,9 @@ export function buildPageScene({ number, width, height, transform, operations, f
         && Math.abs(words[0].advanceWidth - item.advanceWidth) < .001
         && words[0].nativePairSpacing) item.nativePairSpacing = words[0].nativePairSpacing;
     }
+    if (pageInk && images[0]?.fillRect && images[0].opaque && contains(images[0].rect, bounds)
+      && completeInk && (!item.raster || item.whitePaintOnly) && paintMode === 0 && inkRects.length)
+      pageInk.set(item.id, inkRects);
     text.push(item);
     if (deferredLinear && deferredTraceGlyphs + positionedGlyphs.length <= MAX_MATH_RUN_GLYPHS) {
       deferredLinearTraces.push({ item, positions: positionedGlyphs });
@@ -576,6 +589,12 @@ export function buildPageScene({ number, width, height, transform, operations, f
       if (paint.id && componentRules.get(item.id) === paint.id) continue;
       if (!textInkRects(item).some(rect => overlaps(paint.rect, rect)
         && (!paint.path || strokeMayTouchRect(paint.path, rect)))) continue;
+      // A thin diagonal's bounding box can span a whole title without
+      // covering it. Keep the draw for the per-glyph visibility check.
+      if (pageInk?.has(item.id) && isBackdropDecoration(paint, item, bounds)) {
+        item.raster = true; item.reason = 'overlapping-graphics'; continue;
+      }
+      pageInk?.delete(item.id);
       if (paint.opaque && contains(paint.rect, item.rect)) { item.hidden = true; sourceById.get(item.id).disposition = 'excluded-hidden'; break; }
       item.raster = true; item.reason = 'overlapping-graphics';
     }
@@ -607,8 +626,10 @@ export function buildPageScene({ number, width, height, transform, operations, f
   const grouped = groupPageRegions(regionText, images, rules, sources, { tableFallbackIds, tableGrids, horizontalTables: horizontal.tables, bounds });
   const layered = textLayerMapping ? recoverTableTextLayers({ number, items: grouped.items, text: regionText, rules, sources, operations, graphics: images, tableGrids, tableFallbackIds })
     : { items: grouped.items, count: 0 };
-  const graphicsLayered = textLayerMapping ? recoverGraphicTextLayers({ number, items: layered.items, text: regionText, sources,
-    operations, graphics: images, bounds, maxLayers: LIMITS.backgroundLayersPerPage - layered.count }) : { items: layered.items, count: 0 };
+  const pageLayer = pageInk && !layered.count && recoverPageTextLayer({ items: layered.items, text: regionText,
+    sources, operations, graphics: images, bounds, rendered, pageInk });
+  const graphicsLayered = pageLayer || (textLayerMapping ? recoverGraphicTextLayers({ number, items: layered.items, text: regionText, sources,
+    operations, graphics: images, bounds, maxLayers: LIMITS.backgroundLayersPerPage - layered.count }) : { items: layered.items, count: 0 });
   const items = preserveGeometry === true ? emptyFormTables({ number, items: graphicsLayered.items,
     text: regionText, rules, graphics: images, bounds, tableGrids, tableFallbackIds }).items : graphicsLayered.items;
   const protectedRules = textLayerMapping ? protectClippedRuleLayers({ number, items, sources, operations, whiteClips,

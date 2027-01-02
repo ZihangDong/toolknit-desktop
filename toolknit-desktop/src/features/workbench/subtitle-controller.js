@@ -1,6 +1,6 @@
 import { readLimitedBinaryFile } from '../../platform/binary-input.js';
 import { taskCenter } from '../../app/task-center.js';
-import { parseSubtitles, parseSubtitleTime, subtitleTime, subtitleIssues, exportSubtitles, shiftSubtitles, splitSubtitle } from './subtitle-core.js';
+import { parseSubtitles, parseSubtitleTime, subtitleTime, subtitleIssues, exportSubtitles, shiftSubtitles, splitSubtitle, syncSubtitleRange, repairSubtitleOverlaps } from './subtitle-core.js';
 import { element, action, saveText, basename } from './ui.js';
 import { createTranscriptEdit } from './transcript-edit.js';
 import { loadTauriDialog } from '../../platform/tauri-runtime.js';
@@ -11,6 +11,7 @@ export function createSubtitleWorkbench({ panel, isTauri, invoke, listen, choose
   const q = selector => panel.querySelector(selector), media = q('[data-subtitle-media]');
   let cues = [], selected = -1, page = 0, mediaFile, mediaUrl, transcribing = false, draftTimer, mediaRevision = 0;
   let cueSource = null;
+  let lastRepair = null;
   let burning = false;
   const container = q('[data-subtitle-container]');
   const codec = q('[data-subtitle-codec]');
@@ -52,7 +53,19 @@ export function createSubtitleWorkbench({ panel, isTauri, invoke, listen, choose
     q('[data-wb-action="choose-media"]').disabled = transcribing || transcriptEdit.busy || burning;
     q('[data-wb-action="import-subtitles"]').disabled = transcribing || transcriptEdit.busy || burning;
     q('[data-wb-action="add-cue"]').disabled = cues.length >= 5000 || transcribing;
+    const repairBusy = transcribing || burning || transcriptEdit.busy;
+    q('[data-wb-action="sync-cues"]').disabled = repairBusy || !!invalid || cues.length < 2;
+    q('[data-wb-action="repair-overlaps"]').disabled = repairBusy || !!invalid || cues.length < 2;
+    q('[data-wb-action="undo-repair"]').disabled = repairBusy || !lastRepair || lastRepair.result !== JSON.stringify(cues);
     transcriptEdit.render();
+  }
+  function applyRepair(next) {
+    const id = cues[selected]?.id;
+    lastRepair = { original: cues, result: JSON.stringify(next) };
+    cues = next;
+    selected = cues.findIndex(cue => cue.id === id);
+    if (selected >= 0) page = Math.floor(selected / 50);
+    render(); persist();
   }
   function editor() {
     const cue = cues[selected];
@@ -123,6 +136,7 @@ export function createSubtitleWorkbench({ panel, isTauri, invoke, listen, choose
     }
     const bytes = isTauri && file.path ? await readLimitedBinaryFile(invoke, { path: file.path, maxBytes: 5 * 1024 * 1024 }) : await file.arrayBuffer();
     cues = parseSubtitles(new TextDecoder().decode(bytes instanceof Uint8Array ? bytes : new Uint8Array(bytes)));
+    lastRepair = null;
     cueSource = mediaFile ?? 'unattached';
     transcriptEdit.reset();
     selected = 0; page = 0; render(); persist(); message(file.name);
@@ -162,9 +176,11 @@ export function createSubtitleWorkbench({ panel, isTauri, invoke, listen, choose
     const source = mediaFile;
     await refreshTranscriptionModels?.();
     const ffmpeg = await ensureFfmpegAvailable?.(), model = activeTranscriptionModel?.();
-    if (source !== mediaFile || transcribing || transcriptEdit.busy || burning) return;
+    if (signal.aborted || source !== mediaFile || transcribing || transcriptEdit.busy || burning) return;
     if (!ffmpeg || !model) {
-      if (showDependencyGate) showDependencyGate({ openFn: transcribe, needsFfmpeg: !ffmpeg, needsModel: !model });
+      if (showDependencyGate) showDependencyGate({ openFn: () => {
+        if (!signal.aborted && mediaFile === source) return transcribe();
+      }, needsFfmpeg: !ffmpeg, needsModel: !model });
       else message(local('请先安装 FFmpeg 和本地转写模型。', 'Install FFmpeg and a local transcription model first.'), true);
       return;
     }
@@ -178,6 +194,7 @@ export function createSubtitleWorkbench({ panel, isTauri, invoke, listen, choose
       const bytes = await readLimitedBinaryFile(invoke, {path:result.raw_srt_path,maxBytes:5*1024*1024});
       if(source !== mediaFile || JSON.stringify(cues)!==snapshot)throw new Error(local(`字幕或视频已在转写期间修改。转写结果保留在 ${result.raw_srt_path}，可手动导入。`,`The subtitles or video changed during transcription. Import the saved result manually: ${result.raw_srt_path}`));
       cues = parseSubtitles(new TextDecoder().decode(bytes instanceof Uint8Array ? bytes : new Uint8Array(bytes)));
+      lastRepair = null;
       cueSource = source;
       transcriptEdit.reset();
       selected = 0; page = 0; persist();
@@ -197,7 +214,10 @@ export function createSubtitleWorkbench({ panel, isTauri, invoke, listen, choose
     let task;
     try {
       if (ensureFfmpegAvailable && !await ensureFfmpegAvailable()) {
-        if (showDependencyGate) showDependencyGate({ openFn: burnSubtitles, needsFfmpeg: true });
+        if (signal.aborted || sourceForVideo() !== source) return;
+        if (showDependencyGate) showDependencyGate({ openFn: () => {
+          if (!signal.aborted && sourceForVideo() === source) return burnSubtitles();
+        }, needsFfmpeg: true });
         else message(tr('burnSubtitlesDependency'), true);
         return;
       }
@@ -272,6 +292,9 @@ export function createSubtitleWorkbench({ panel, isTauri, invoke, listen, choose
     'delete-cue':()=>{if(selected<0)return;cues.splice(selected,1);selected=Math.min(selected,cues.length-1);render();persist();},
     'split-cue':()=>{if(selected<0)return;const parts=splitSubtitle(cues[selected],Math.round(media.currentTime*1000));cues.splice(selected,1,...parts);render();persist();},
     'shift-cues':()=>{cues=shiftSubtitles(cues,Number(q('[data-cue-offset]').value));render();persist();},
+    'sync-cues':()=>applyRepair(syncSubtitleRange(cues,parseSubtitleTime(q('[data-cue-sync-first]').value),parseSubtitleTime(q('[data-cue-sync-last]').value))),
+    'repair-overlaps':()=>applyRepair(repairSubtitleOverlaps(cues)),
+    'undo-repair':()=>{if (!lastRepair || lastRepair.result !== JSON.stringify(cues)) return; const original = lastRepair.original; applyRepair(original); lastRepair = null; updateSummary();},
     'previous-cues':()=>{page--;render();},'next-cues':()=>{page++;render();}
   },language:render,close:()=>{transcriptEdit.stopPreview();media.pause();return true;}};
 }

@@ -973,6 +973,9 @@ mod image_crop_tests {
             format: format.to_string(),
             jpeg_quality: 96,
             background_rgba: "#FFFFFFFF".to_string(),
+            output_width: None,
+            output_height: None,
+            circle: false,
         }
     }
 

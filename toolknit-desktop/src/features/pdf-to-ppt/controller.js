@@ -26,7 +26,7 @@ export function createPdfPptController({ overlay, isTauri = false, getOutputDir,
     onClose: cancel, canClose: () => !operation?.committing });
   const successModal = createModalSession({ root: q('Success'), background: overlay, initialFocus: q('Done'), onClose: () => successModal.close() });
   scope.use(processModal.dispose); scope.use(successModal.dispose);
-  workbench = createPdfWorkbench({ root: overlay, pageStrip: q('Pages'), back, actions: q('Actions'), tag: 'PDF TO PPT · TOOL PAGE 3.5',
+  workbench = createPdfWorkbench({ root: overlay, pageStrip: q('Pages'), back, actions: q('Actions'), tag: 'PDF TO PPT · TOOL PAGE 3.6',
     labels: { back: 'settings.back', selectedCount: 'home.pdfPpt.selected', sourcePage: 'home.pdfPpt.sourcePage' },
     onChange: () => { if (workbench) updateControls(); }, refreshIcons });
   const body = overlay.querySelector('.pdf-workbench-body'), shell = overlay.querySelector('.pdf-workbench-shell');

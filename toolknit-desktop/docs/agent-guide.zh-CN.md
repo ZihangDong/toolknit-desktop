@@ -1,6 +1,6 @@
 # ToolKnit AI Agent 快速手册
 
-当前分支为 V3.5 开发版本（3.5.0，未发布），功能基线沿用已发布的 V3.3。下方 npm 安装说明对应正式版 3.3.0；源码构建的 CLI/MCP 报告开发版本 3.5.0。
+当前分支为 V3.6 开发版本（3.6.0，未发布），功能基线沿用已发布的 V3.3。下方 npm 安装说明对应正式版 3.3.0；源码构建的 CLI/MCP 报告开发版本 3.6.0。
 
 本手册帮助普通用户在 Trae、Cursor 或其他支持 MCP 的 IDE 中，让 AI Agent 安全调用 ToolKnit 处理本地 PDF（包括转图像和拼长图）、提取 PPTX 图片素材和文本、转换音频和视频，并生成专业的多页 AI 文档与可编辑 AI 表格。
 
@@ -27,7 +27,7 @@ C:\Users\<你的用户名>\AppData\Roaming\npm\node_modules\@toolknit\cli\toolkn
 
 基础 PDF、图片、音视频、文本和非 AI PPT 工具不需要 AI Key。使用 AI 文档、AI 表格、PPT 文本 AI 整理、AI 生成 PPT 大纲、AI 生成 PPT 草稿 / PPTX 或转写后的 `refine` 二次校对时，请在 IDE 的 MCP 环境变量/密钥设置中为 `toolknit` 添加真实的 `DEEPSEEK_API_KEY`（也支持 `TOOLKNIT_AI_API_KEY`），再重启 IDE。不要把密钥写进 Agent 对话、文档需求、输出路径或文件名；桌面端保存的密钥不会被 CLI/MCP 读取。
 
-V3.5 开发源码连接后，Agent 会显示 78 项 ToolKnit 工具（未发布；npm 3.3.0 为 78 项）。需要 Node.js >=22.13.0；CLI 与桌面端独立安装。新增能力与全部参数见 [完整能力清单](CLI_CAPABILITIES.md)，也可运行 `toolknit tools list --json`。以下保留已有工具的说明：
+V3.6 开发源码连接后，Agent 会显示 78 项 ToolKnit 工具（未发布；npm 3.3.0 为 78 项）。需要 Node.js >=22.13.0；CLI 与桌面端独立安装。新增能力与全部参数见 [完整能力清单](CLI_CAPABILITIES.md)，也可运行 `toolknit tools list --json`。以下保留已有工具的说明：
 
 - `toolknit_pdf_inspect`：查看页数、大小和每页概况。
 - `toolknit_pdf_merge`：把多个本地 PDF 按顺序合并成一个文件。
@@ -539,7 +539,7 @@ PDF 加密和解密需要密码。不要将密码粘贴到 Agent 对话、共享
 
 ## Word 转 PDF（V3.3 新增）
 
-npm 正式版 3.3.0 支持 DOC / DOCX 单文件和批量转换。当前 3.5.0 源码还支持 V3.4 加入的 ZIP 批量输入、内部域刷新、水印和输出加密。
+npm 正式版 3.3.0 支持 DOC / DOCX 单文件和批量转换。当前 3.6.0 源码还支持 V3.4 加入的 ZIP 批量输入、内部域刷新、水印和输出加密。
 
 V3.4 可选 `encryption`（默认不传），必需 `password`，可选 `permissions`。打开密码至少 8 个 Unicode 字符、最多 127 个 UTF-8 字节，不能含 NUL / CR / LF。使用本地 AES-256，每份最多 200 页 / 150 MiB；可与 ZIP、水印、内部域刷新组合。权限支持 `printing:false|"lowResolution"|"highResolution"`、`copying`、`modifying`、`annotating`、`fillingForms`、`documentAssembly`；默认允许，辅助技术访问保留。只发布通过密码核验的加密文件，成功项返回 `encrypted:true`；失败或取消不发布普通中间文件，已完成项保留。CLI 含密码的完整请求必须用受控管道传 `--arguments-stdin`，拒绝命令行嵌套 `--encryption` 和 JSON 参数文件；MCP 只经内存参数传入。不要记录口令。任务中心不保留带密码的自动重试，需回到 Word 工具重新输入；加密结果不能直接交给编辑器，先显式用 PDF 解密另存副本。
 

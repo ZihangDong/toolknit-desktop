@@ -60,6 +60,10 @@ export function readingRows(regions) {
   }
   return rows;
 }
+export function extractRegionText(regions) {
+  return readingRows(regions.filter(region => region.text.trim()))
+    .map(row => row.map(region => region.text.trim()).join(' ')).join('\n');
+}
 export function regionsFromOcr(result, width, height) {
   if (!result || !Array.isArray(result.lines) || result.lines.length > OCR_EDIT_LIMITS.regions || !(result.width > 0) || !(result.height > 0)) throw editError('result');
   const sx = width / result.width, sy = height / result.height;

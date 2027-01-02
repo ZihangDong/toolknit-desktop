@@ -139,7 +139,10 @@ export function createTranscriptEdit({ q, media, tr, format, invoke, signal, mes
     let task;
     try {
       if (ensureFfmpegAvailable && !await ensureFfmpegAvailable()) {
-        if (showDependencyGate) showDependencyGate({ openFn: exportVideo, needsFfmpeg: true });
+        if (signal.aborted || source !== getSource()) return;
+        if (showDependencyGate) showDependencyGate({ openFn: () => {
+          if (!signal.aborted && source === getSource()) return exportVideo();
+        }, needsFfmpeg: true });
         else message(tr('textCutDependency'), true);
         return;
       }

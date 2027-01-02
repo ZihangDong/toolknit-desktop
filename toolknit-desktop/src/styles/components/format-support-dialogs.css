@@ -600,10 +600,6 @@
         box-shadow: 0 4px 16px rgba(0, 0, 0, 0.4);
       }
 
-      .dependency-gate-overlay {
-        z-index: 1400;
-      }
-
       .dependency-gate-dialog {
         max-width: 420px;
       }

@@ -5,7 +5,7 @@ export function iconGeneratorPageTemplate() {
     <header class="pdf-merge-v2-topbar icon-gen-v2-topbar">
       <div class="pdf-merge-v2-topbar-left icon-gen-v2-topbar-left">
         <button class="settings-v2-back settings-back pdf-merge-v2-back" id="iconGenBack" type="button" data-i18n-title="settings.back" title="返回首页"><i data-lucide="arrow-left"></i><span data-i18n="settings.back">返回首页</span></button>
-        <span class="pdf-merge-v2-top-tag icon-gen-v2-top-tag">IMAGE TOOLS · TOOL PAGE 3.5</span>
+        <span class="pdf-merge-v2-top-tag icon-gen-v2-top-tag">IMAGE TOOLS · TOOL PAGE 3.6</span>
       </div>
       <div class="home-v2-top-actions pdf-merge-v2-top-actions">
         <button class="home-v2-nav-link" type="button" data-home-link="website"><i data-lucide="globe-2"></i><span>网页版本</span></button>
@@ -51,7 +51,7 @@ export function iconGeneratorPageTemplate() {
             <div class="pdf-merge-info-item"><i data-lucide="shield"></i><span>ZIP 打包一键下载</span></div>
           </div>
         </section>
-        <footer class="pdf-merge-v2-actions icon-gen-v2-actions"><span>只需要一张清晰源图，生成后会自动打包下载。</span><button class="audio-convert-process-btn pdf-merge-v2-process" id="iconGenProcessBtn" data-i18n="home.iconGen.processBtn" style="display:none;">开始生成</button></footer>
+        <footer class="pdf-merge-v2-actions icon-gen-v2-actions"><label><input id="iconGenIcoOnly" type="checkbox"><span data-i18n="home.iconGen.icoOnly">仅导出 ICO 文件</span></label><button class="audio-convert-process-btn pdf-merge-v2-process" id="iconGenProcessBtn" data-i18n="home.iconGen.processBtn" style="display:none;">开始生成</button></footer>
       </main>
     </div>`;
 }

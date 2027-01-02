@@ -38,6 +38,13 @@
 .cleanup-drive-root-tips span { display: inline-flex; align-items: center; min-height: 28px; padding: 0 11px; border-radius: 999px; border: 1px solid rgba(255, 255, 255, 0.12); background: rgba(255, 255, 255, 0.06); color: rgba(255, 255, 255, 0.68); font-size: 12px; font-weight: 650; }
 
 
+/* These dialogs can be requested from a tool, an active process mask or
+   Settings (50000). Do not depend on a PDF stylesheet or sibling order. */
+.transcription-model-overlay.visible,
+.dependency-gate-overlay.visible {
+  z-index: 60000;
+}
+
 /* Shared appearance: geometry is identical for every palette and mode. */
 html:root[data-theme] :is(#transcriptionModelOverlay, #mattingModelOverlay, #ffmpegRuntimeOverlay, #libreOfficeRuntimeOverlay, #localTranslationOverlay, #localOcrOverlay, #dependencyGateOverlay, #aiKeyRequiredOverlay) {
   --ink: var(--tk-page-ink);
@@ -189,12 +196,38 @@ html:root[data-theme] #aiKeyRequiredOverlay .ffmpeg-overlay-title { margin: 0; f
 html:root[data-theme] #aiKeyRequiredOverlay .ffmpeg-overlay-desc { margin: 0; font-size: 14px; color: var(--muted); }
 html:root[data-theme] #dependencyGateOverlay .audio-convert-success-title { color: var(--ink); font-size: 24px; }
 html:root[data-theme] #dependencyGateOverlay .audio-convert-success-meta { color: var(--muted); }
-html:root[data-theme] #dependencyGateOverlay .dependency-gate-list { padding: 16px 0; background: transparent; border-radius: 0; }
-html:root[data-theme] #dependencyGateOverlay .audio-convert-success-key { flex: 1 1 50%; color: var(--muted); white-space: normal; overflow: visible; }
+html:root[data-theme] #dependencyGateOverlay .audio-convert-success-key { flex: 1 1 50%; color: var(--ink); white-space: normal; overflow: visible; }
 html:root[data-theme] #dependencyGateOverlay .audio-convert-success-value { color: var(--ink); white-space: normal; overflow: visible; overflow-wrap: anywhere; }
 html:root[data-theme] #dependencyGateOverlay .audio-convert-success-value[data-state="ready"] { color: var(--tk-success); }
+html:root[data-theme] #dependencyGateOverlay .audio-convert-success-value[data-state="failed"] { color: var(--tk-danger); }
+html:root[data-theme] #dependencyGateOverlay .dependency-gate-dialog > * { flex-shrink: 0; }
+html:root[data-theme] #dependencyGateOverlay .dependency-gate-icon { background: var(--tk-accent); color: var(--tk-on-accent); }
+html:root[data-theme] #dependencyGateOverlay .dependency-gate-list { padding: 14px 16px; background: var(--tk-inset); border-radius: 16px; }
+html:root[data-theme] #dependencyGateOverlay .dependency-gate-row { align-items: center; }
+html:root[data-theme] #dependencyGateOverlay .audio-convert-success-value[data-state="waiting"] { color: var(--muted); }
+html:root[data-theme] #dependencyGateOverlay .dependency-gate-progress,
+.transcription-model-overlay .transcription-model-meta { font-variant-numeric: tabular-nums; }
+html:root[data-theme] :is(#transcriptionModelOverlay, #mattingModelOverlay, #ffmpegRuntimeOverlay, #libreOfficeRuntimeOverlay) .transcription-model-current {
+  color: var(--ink);
+  background: var(--tk-inset);
+}
+.transcription-model-overlay :is(.dependency-background-hint, .dependency-download-error) {
+  grid-column: 1 / -1;
+  font-size: 13px;
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+  color: var(--muted);
+}
+.transcription-model-overlay .dependency-download-error { color: var(--tk-danger); }
+@media (max-height: 540px) {
+  html:root[data-theme] #dependencyGateOverlay .dependency-gate-dialog { gap: 12px; padding: 22px 24px; }
+  html:root[data-theme] #dependencyGateOverlay .dependency-gate-icon { display: none; }
+}
+@media (prefers-reduced-motion: reduce) {
+  #dependencyGateOverlay .dependency-gate-progress-track > span { transition: none; animation: none; }
+}
 html:root[data-theme] #dependencyGateOverlay .dependency-gate-progress { color: var(--muted); }
-html:root[data-theme] #dependencyGateOverlay .dependency-gate-progress-track { background: var(--tk-home-card-bg); }
+html:root[data-theme] #dependencyGateOverlay .dependency-gate-progress-track { height: 7px; background: var(--tk-home-card-bg); }
 html:root[data-theme] #dependencyGateOverlay .dependency-gate-progress-track > span { background: var(--tk-accent); }
 html:root[data-theme] #dependencyGateOverlay .dependency-gate-error { padding: 12px 16px; border-radius: 20px; color: var(--tk-danger); background: var(--tk-inset); }
 html:root[data-theme] #aiKeyRequiredOverlay .ffmpeg-overlay-actions,
@@ -204,7 +237,7 @@ html:root[data-theme] #dependencyGateOverlay .audio-convert-success-btn { flex: 
 html:root[data-theme] #aiKeyRequiredOverlay .ffmpeg-overlay-confirm,
 html:root[data-theme] #dependencyGateOverlay .audio-convert-success-btn-primary { background: var(--tk-accent); color: var(--tk-on-accent); }
 html:root[data-theme] #aiKeyRequiredOverlay .ffmpeg-overlay-confirm:hover,
-html:root[data-theme] #dependencyGateOverlay .audio-convert-success-btn-primary:hover { background: var(--tk-accent); color: var(--tk-on-accent); }
+html:root[data-theme] #dependencyGateOverlay .audio-convert-success-btn-primary:hover:not(:disabled) { background: var(--tk-accent); color: var(--tk-on-accent); }
 html:root[data-theme] #aiKeyRequiredOverlay .ffmpeg-overlay-cancel,
 html:root[data-theme] #dependencyGateOverlay .audio-convert-success-btn-secondary { background: var(--tk-home-card-bg); color: var(--ink); }
 html:root[data-theme] #aiKeyRequiredOverlay .ffmpeg-overlay-cancel:hover,

@@ -21,9 +21,25 @@ export function normalizeLibreOfficeAvailability(value) {
 export function dependencyProgressPercent(progress) {
   if (!progress) return 0;
   if (['installing', 'verifying', 'complete'].includes(progress.phase)) return 100;
-  return Math.max(0, Math.min(100, Math.round(
-    (Number(progress.downloaded_bytes) || 0) / Math.max(1, Number(progress.total_bytes) || 0) * 100
-  )));
+  const total = Number(progress.total_bytes), received = Number(progress.downloaded_bytes);
+  if (!Number.isFinite(total) || total <= 0 || !Number.isFinite(received) || received <= 0) return 0;
+  return received >= total ? 100 : Math.min(99, Math.round(received / total * 100));
+}
+
+export function downloadAmount(received, total) {
+  if (!Number.isFinite(total) || total <= 0) return '';
+  const bytes = Number.isFinite(received) ? Math.max(0, Math.min(received, total)) : 0;
+  return `${bytes ? formatDependencyBytes(bytes) : '0 B'} / ${formatDependencyBytes(total)}`;
+}
+
+// A determinate progress element clamps its value to its current maximum.
+// Set max first, including when the initial event has no known total.
+export function renderModelProgress(bar, label, received, total) {
+  const amount = downloadAmount(received, total);
+  label.textContent = amount;
+  if (!amount) { bar.removeAttribute('value'); return; }
+  bar.max = total;
+  bar.value = Math.max(0, Math.min(Number(received) || 0, total));
 }
 
 const dependencyFields = Object.freeze({
@@ -92,7 +108,10 @@ export function createDependencyHelpers({ translate = key => key, getLanguage = 
     if (!progress) return translate('home.dependencies.waiting');
     if (progress.phase === 'installing') return translate('home.dependencies.installing');
     if (progress.phase === 'verifying') return translate('home.dependencies.verifying');
-    return `${translate('home.dependencies.downloading')} ${dependencyProgressPercent(progress)}%`;
+    if (!progress.downloaded_bytes) return translate('home.dependencies.connecting');
+    const percent = dependencyProgressPercent(progress);
+    const suffix = progress.total_bytes > 0 ? ' ' + (percent || '<1') + '%' : '';
+    return translate('home.dependencies.downloading') + suffix;
   };
   const dependencyInstallingDetail = (name, progress) => {
     const extraction = progress?.extraction;

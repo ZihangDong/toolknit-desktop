@@ -14,7 +14,8 @@ export function createPreviewViewport({
   let anchor = null, dragging = null, move = null, moveFrame = 0;
   let space = false, hovered = false, suppressClick = false;
   const paper = () => typeof content === 'function' ? content() : content;
-  const active = () => !scope.disposed && viewport?.isConnected && enabled() && !viewport.closest('[inert]');
+  const canRender = () => !scope.disposed && viewport?.isConnected && enabled();
+  const active = () => canRender() && !viewport.closest('[inert]');
   const capture = position => {
     const rect = paper()?.getBoundingClientRect();
     const view = viewport.getBoundingClientRect();
@@ -35,7 +36,9 @@ export function createPreviewViewport({
     if (!render) return;
     timer = setTimeout(async () => {
       timer = 0;
-      if (!active() || request !== revision) return;
+      // The CSS scale has already changed. A modal may suspend input in the
+      // meantime, but the pending paint still has to match that scale.
+      if (!canRender() || request !== revision) return;
       try {
         await render();
         if (active() && request === revision) restore(anchor);

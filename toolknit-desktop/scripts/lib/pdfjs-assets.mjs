@@ -13,15 +13,15 @@ function contentType(fileName) {
 }
 
 /** Ship version-matched PDF.js resources in both Vite dev and packaged builds. */
-export function pdfjsAssets() {
+export function pdfjsAssets({ root = packageRoot, includeLicense = false } = {}) {
   let resources;
   const load = () => resources ||= (async () => {
-    const entries = [];
+    const entries = includeLicense ? [['assets/pdfjs/LICENSE', await readFile(path.join(root, 'LICENSE'))]] : [];
     for (const directory of ['cmaps', 'standard_fonts', 'wasm']) {
-      for (const file of await readdir(path.join(packageRoot, directory), { withFileTypes: true })) {
+      for (const file of await readdir(path.join(root, directory), { withFileTypes: true })) {
         if (file.isFile()) entries.push([
           `assets/pdfjs/${directory}/${file.name}`,
-          await readFile(path.join(packageRoot, directory, file.name))
+          await readFile(path.join(root, directory, file.name))
         ]);
       }
     }

@@ -38,6 +38,7 @@
     "openRecovery": "Open recording recovery",
     "later": "Later",
     "dismiss": "Dismiss this notice",
+    "dismissAll": "Dismiss these notices",
     "preflightFailed": "Could not complete the preflight.",
     "moreRecoveries": "There are other recording recovery entries.",
     "retry": "Run preflight again",
@@ -441,6 +442,121 @@
     "settings": "Settings"
   },
   "home": {
+    "expandedTools": {
+      "title": "Expanded desktop tools",
+      "invoice-print": {
+        "title": "Invoice print layout",
+        "desc": "Arrange receipts and invoices on printable A4 pages"
+      },
+      "id-card-copy": {
+        "title": "ID card copy",
+        "desc": "Front and back at actual size with privacy watermark"
+      },
+      "pdf-translate": {
+        "title": "PDF translation",
+        "desc": "Local translation with bilingual PDF export"
+      },
+      "archive-files": {
+        "title": "Archive files",
+        "desc": "Create ZIP / 7z archives and extract common formats"
+      },
+      "image-editor": {
+        "title": "Image editor",
+        "desc": "Layers, text, drawing and basic adjustments"
+      },
+      "image-watermark": {
+        "title": "Batch image watermark",
+        "desc": "Batch text or logo watermarking"
+      },
+      "image-upscale": {
+        "title": "Image upscaling",
+        "desc": "Upscale and enhance images locally"
+      },
+      "id-photo": {
+        "title": "ID photo maker",
+        "desc": "Standard photo sizes, background and print sheet"
+      },
+      "video-compress": {
+        "title": "Video compressor",
+        "desc": "Quality, resolution and target size controls"
+      },
+      "video-watermark": {
+        "title": "Video watermark",
+        "desc": "Text or logo overlays and positioning"
+      },
+      "qr-tool": {
+        "title": "QR code tools",
+        "desc": "Generate and read QR codes from images or clipboard"
+      },
+      "text-to-speech": {
+        "title": "Text to speech",
+        "desc": "Local speech with rate control and WAV export"
+      },
+      "pdf-text-outlines": {
+        "title": "PDF text to outlines",
+        "desc": "Convert text to vector outlines for print"
+      },
+      "djvu-to-pdf": {
+        "title": "DjVu to PDF",
+        "desc": "Convert DjVu books and scanned documents"
+      },
+      "image-remove-watermark": {
+        "title": "Image inpainting",
+        "desc": "Local inpainting of a selected image region"
+      },
+      "image-grid-split": {
+        "title": "Image split",
+        "desc": "Split images into custom grids"
+      },
+      "image-metadata": {
+        "title": "Image metadata",
+        "desc": "Inspect, export and remove image metadata"
+      },
+      "csv-chart": {
+        "title": "CSV chart maker",
+        "desc": "Create column, line and pie charts from CSV"
+      },
+      "signature-maker": {
+        "title": "Signature maker",
+        "desc": "Handwritten signatures, PNG and PDF placement"
+      },
+      "whiteboard": {
+        "title": "Whiteboard",
+        "desc": "Draw, add shapes and text, and save your board"
+      },
+      "gradient-maker": {
+        "title": "Gradient generator",
+        "desc": "Linear and radial gradients, CSS and image export"
+      },
+      "screen-measure": {
+        "title": "Screen measure",
+        "desc": "Pixel distance, angle and proportions on screenshots"
+      },
+      "unit-converter": {
+        "title": "Unit converter",
+        "desc": "Convert length, area, weight, temperature and volume"
+      },
+      "number-to-words": {
+        "title": "Number to words",
+        "desc": "Chinese RMB amount and English number spelling"
+      },
+      "percentage-calculator": {
+        "title": "Percentage calculator",
+        "desc": "Percent share, change, discount and inverse calculations"
+      },
+      "focus-timer": {
+        "title": "Focus timer",
+        "desc": "Pomodoro, stopwatch and countdown"
+      },
+      "daily-planner": {
+        "title": "Daily planner",
+        "desc": "Local calendar, to-dos and reminders"
+      },
+      "device-test": {
+        "title": "Peripheral tester",
+        "desc": "Keyboard, mouse, gamepad, microphone, camera and display tests"
+      }
+    },
     "clipboardHistory": {
       "recordNote": "Note",
       "invalidNote": "Notes must be at most 4 KiB and cannot contain null characters.",
@@ -565,7 +681,7 @@
     "welcomeTitle": "Home",
     "welcomeDesc": "Welcome to the ToolKnit toolkit.",
     "homeCategoryDesc": "Welcome to the ToolKnit toolkit.",
-    "posterKicker": "TOOLKNIT / DESKTOP 3.5",
+    "posterKicker": "TOOLKNIT / DESKTOP 3.6",
     "posterDesc": "A workbench for local file processing",
     "heroAria": "ToolKnit home hero",
     "heroTitleSub": "Local file workbench / Quiet, reliable, always on your device",
@@ -725,7 +841,7 @@
     "featureRequestPrompt": "Can't find the right tool? Tell us what you'd like to see.",
     "featureRequestAction": "Suggest a feature",
     "releaseNotice": {
-      "eyebrow": "TOOLKNIT DESKTOP · V3.5",
+      "eyebrow": "TOOLKNIT DESKTOP · V3.6",
       "title": "Your tools, ready on web and desktop",
       "intro": "We keep improving local file workflows and keep the web toolbox one click away.",
       "webTitle": "Web · Open and use",
@@ -734,6 +850,8 @@
       "desktopBody": "Work with local files, Explorer location, quick screenshots, file search, offline OCR, and other desktop features.",
       "v32Title": "V3.2 · PDF workflows and reliability",
       "v32Body": "Improved PDF editing, range selection, image-to-PDF and scanned-PDF output; refined the history capsule, themes, upgrades, and CLI/MCP automation.",
+      "v36Title": "V3.6 · Offline PDF, image, and batch tools",
+      "v36Body": "The desktop toolbox now has 124 tools. Translate PDFs offline, lay out invoices and ID copies, archive files, and watermark images and videos. New tools include document scanning, QR codes, charts, a planner, and peripheral testing.",
       "v35Title": "V3.5 · Screen recording, PDF, and offline setup",
       "v35Body": "Record your screen, trim footage, and add smooth zooms on a separate track. Review PDF tables before exporting to Excel. Manage shortcuts and drag thumbnails to reorder Images to PDF. Windows setup runs offline. If WebView2 is missing at launch, open the local guide and install it manually.",
       "v34Title": "V3.4 · PPT drafts, documents, and Windows settings",
@@ -744,7 +862,7 @@
       "licenseBody": "The official desktop app is permanently free. Author-owned desktop code in this version, including PDF to Word, uses MIT. Commercial and noncommercial use, modification and distribution are permitted with copyright and license notices retained. Third-party components keep their licenses. ToolKnit branding and the hosted web service are excluded.",
       "credit": "If the project helps you, please consider crediting ToolKnit.com in your project description and adding a DoFollow link to help people discover the web toolbox.",
       "sourceLink": "View desktop source",
-      "updatesAria": "V3.5 and V3.4 updates",
+      "updatesAria": "V3.6 and V3.5 updates",
       "webLink": "Open and bookmark the web toolbox",
       "continue": "I understand",
       "wait": "I understand ({seconds}s)"
@@ -859,6 +977,7 @@
       "cancel": "Cancel"
     },
     "iconGen": {
+      "icoOnly": "Export ICO only",
       "heroLabel": "Icon Generator",
       "title": "Icon Generator",
       "subtitle": "Upload an image to generate a full icon set (multi-size PNG + ICO + SVG) and download as ZIP.",
@@ -1192,12 +1311,19 @@
       "refinedTxt": "Refined TXT"
     },
     "dependencies": {
-      "title": "Local dependencies required",
-      "transcriptionTitle": "Transcription dependencies required",
-      "desc": "This tool requires FFmpeg. It opens automatically after download, and the runtime remains manageable in Settings.",
-      "transcriptionDesc": "Audio and video transcription requires FFmpeg and an offline model. ToolKnit will install the recommended Whisper Small model and open the tool when ready.",
-      "pptTitle": "Office rendering dependency required",
-      "pptDesc": "Word to PDF, Excel to PDF, PPT to PDF, and PPT to Image require LibreOffice. ToolKnit downloads it from 7Caiyun and installs it locally.",
+      "title": "Install media tools",
+      "transcriptionTitle": "Install offline speech recognition",
+      "desc": "This tool uses FFmpeg to process media. Your task will continue after installation.",
+      "transcriptionDesc": "Whisper recognizes speech on this device. Your task will continue after installation.",
+      "pptTitle": "Install document conversion tools",
+      "pptDesc": "ToolKnit installs LibreOffice in its own folder and leaves your Office setup unchanged. Your task will continue after installation.",
+      "checking": "Checking installed components…",
+      "connecting": "Connecting…",
+      "finishing": "Checking installation…",
+      "retry": "Retry",
+      "step": "Step {index} of {count}",
+      "background": "Downloads continue when you close this window.",
+      "single": "Download and install",
       "waiting": "Waiting",
       "downloading": "Downloading",
       "installing": "Installing",
@@ -1208,13 +1334,13 @@
       "current": "Current: ",
       "cancel": "Cancel",
       "cancelling": "Cancelling...",
-      "installAll": "Download all dependencies",
-      "downloadingAll": "Installing dependencies...",
-      "failed": "Dependency installation failed:",
+      "installAll": "Download and install all",
+      "downloadingAll": "Preparing components…",
+      "failed": "Installation incomplete.",
       "failedStatus": "Installation failed",
-      "downloadTimeout": "The download source stopped responding. Resume progress is retained; retry or switch sources.",
-      "downloadNetwork": "Cannot connect to the download source. Check your connection or try another source.",
-      "downloadIntegrity": "The source returned unexpected download data. Try another source.",
+      "downloadTimeout": "Download timed out. Check your connection and retry. Resumable progress is saved.",
+      "downloadNetwork": "Cannot reach the download server. Check your connection and retry.",
+      "downloadIntegrity": "The file failed verification. Retry and report the issue if it persists.",
       "downloadStorage": "Cannot save the download. Check available space and folder permissions.",
       "downloadCancelled": "Download cancelled. You can resume later.",
       "officeMissingLibrary": "An Office runtime component could not load. Retry; the verified installer is retained and will not need to download again.",
@@ -1232,7 +1358,7 @@
       "officePublish": "The Office runtime directory could not be updated. Close active conversion tasks and retry.",
       "officeStartup": "The Office startup check failed. Report the error code below; the verified installer is retained.",
       "mattingTitle": "Matting model required",
-      "mattingDesc": "Background removal needs an offline matting model. The lightweight MODNet (25 MB) installs first, then the tool opens automatically."
+      "mattingDesc": "MODNet removes portrait backgrounds on your device. Your task will continue after installation."
     },
     "pdfMerge": {
       "heroLabel": "PDF Merger",
@@ -2298,7 +2424,13 @@
       "editDocument": "Edit document",
       "closeResult": "Close",
       "documentEditor": "Edit Word document",
-      "documentEditHint": "Select text or images to edit. The converted document structure stays intact; export to Word when finished.",
+      "documentEditHint": "Drag text or double-click to edit. Arrow keys move selected text 1 pt, or 10 pt with Shift. Use the list for covered objects.",
+      "editFirst": "Edit layout before exporting to Word",
+      "objects": "Select a page object",
+      "position": "From top left of page (pt)",
+      "move": "Apply position",
+      "front": "To front",
+      "backLayer": "To back",
       "editorBack": "Back to converter",
       "documentPages": "{count} pages",
       "steps": {
@@ -2311,6 +2443,116 @@
       },
       "selectRange": "Add page ranges",
       "choosePagesLimit": "Convert up to 100 pages at once. Choose a subset first."
+    },
+    "documentScan": {
+      "demo": "Sample scan",
+      "frontDesk": "Front desk",
+      "finance": "Finance",
+      "sampleNote": "Scans use marked sample pages.",
+      "sheets": "Sheets",
+      "event": "Simulate",
+      "normal": "Normal",
+      "jam": "Paper jam",
+      "disconnect": "Disconnect",
+      "original": "View original",
+      "newPage": "View new page",
+      "originalPreview": "Original · {label}",
+      "title": "Document scanner",
+      "import": "Import files",
+      "clear": "Clear",
+      "clearAsk": "Clear every page in this batch?",
+      "pages": "Pages · {count}",
+      "filter": "All sources",
+      "local": "Local files",
+      "page": "Page {n}",
+      "empty": "Scan or import your first page",
+      "hint": "JPG, PNG and multi-page PDF",
+      "rotate": "Rotate right",
+      "remove": "Delete page",
+      "undo": "Undo rescan",
+      "zoom": "Toggle actual size and fit",
+      "scan": "Scan",
+      "export": "Export",
+      "devices": "Scanner",
+      "manage": "Manage scanners",
+      "refresh": "Refresh",
+      "discover": "Find scanners",
+      "add": "Add",
+      "emptyDevice": "No new devices found. Check USB or network connectivity and the Windows WIA driver.",
+      "noDevice": "No scanners added",
+      "browser": "Use the Windows desktop app to connect a scanner.",
+      "alias": "Nickname",
+      "removeDevice": "Remove",
+      "reconnect": "Reconnect",
+      "usb": "USB",
+      "lan": "LAN",
+      "wia": "WIA",
+      "online": "Ready",
+      "offline": "Offline",
+      "connecting": "Connecting…",
+      "searching": "Searching…",
+      "source": "Source",
+      "flatbed": "Flatbed",
+      "feeder": "Feeder",
+      "duplex": "Duplex",
+      "paper": "Paper size",
+      "dpi": "Resolution",
+      "color": "Color mode",
+      "c3": "Color",
+      "c2": "Grayscale",
+      "c0": "Black and white",
+      "auto": "Automatic",
+      "default": "Device default",
+      "changed": "Available options changed. Confirm the current settings.",
+      "confirm": "Confirm settings",
+      "mode": "Placement",
+      "append": "Append to end",
+      "before": "Insert before this page",
+      "after": "Insert after this page",
+      "replace": "Replace this page",
+      "start": "Start scan",
+      "cancel": "Cancel",
+      "cancelling": "Cancelling…",
+      "received": "{label} · Pages received · {n}",
+      "review": "Replacement preview · {label}",
+      "accept": "Confirm replacement",
+      "keep": "Keep original",
+      "selection": "Check pages to export.",
+      "range": "Page range",
+      "all": "All pages",
+      "checked": "Checked pages",
+      "format": "Format",
+      "filename": "File name",
+      "folder": "Choose folder",
+      "save": "Save",
+      "conflicts": "These files already exist",
+      "rename": "Rename",
+      "overwrite": "Overwrite",
+      "back": "Go back",
+      "retry": "Retry failed only",
+      "open": "Open file",
+      "reveal": "Show in folder",
+      "success": "Saved",
+      "failed": "Failed",
+      "saveProgress": "Saving {name}",
+      "importProgress": "Importing {name}",
+      "error": {
+        "jam": "Paper jam or feed error. Check paper and retry or switch scanners.",
+        "offline": "Scanner disconnected. Reconnect or switch scanners.",
+        "cancelled": "Scan cancelled.",
+        "busy": "Scanner busy. Retry shortly.",
+        "empty": "No pages received. Check the paper and retry.",
+        "settings": "Unsupported settings. Reconnect and check the options.",
+        "unsupported": "Unsupported scanner. Check the Windows WIA driver.",
+        "driver": "Communication failed. Reconnect or switch scanners.",
+        "limit": "Page or file size limit exceeded.",
+        "read": "Cannot read the file. Check for damage or encryption.",
+        "name": "Enter a valid file name.",
+        "folder": "Choose a writable folder.",
+        "open": "Cannot open the result.",
+        "write": "Cannot save. Choose another folder and retry.",
+        "output": "PDF exceeds 100 MB. Export fewer pages."
+      }
     },
     "imagePdf": {
       "removeFailedAll": "Remove all failed inputs",
@@ -3447,6 +3689,10 @@
       "recognitionFailed": "Speech recognition could not start. Check the microphone device and try again."
     },
     "textFormat": {
+      "asciiBanner": "ASCII banner",
+      "asciiImage": "Image to ASCII",
+      "asciiBannerLimit": "Enter a single line of 1–48 characters.",
+      "asciiImageError": "Could not read the image or its dimensions are too large.",
       "heroLabel": "Text Tool",
       "title": "Text Formatter",
       "subtitle": "Case conversion, clean empty lines and spaces, sort and deduplicate, add line numbers — one click to process text.",
@@ -5534,7 +5780,7 @@
       "imgCompressDesc": "3 quality levels / batch compress",
       "imgCompressMeta": "JPG / PNG / WebP / BMP / GIF",
       "imgConvert": "Image Format Converter",
-      "imgConvertDesc": "JPG / PNG / WebP / BMP / GIF / SVG",
+      "imgConvertDesc": "Batch image conversion · HEIC / AVIF / AI inputs",
       "imgConvertMeta": "Batch convert / preserve resolution",
       "imageStitch": "Long Image Stitch",
       "imageStitchDesc": "Vertical / horizontal / seamless / PNG / JPG",
@@ -5603,6 +5849,9 @@
       "pdfScan": "PDF to Scanned PDF",
       "pdfScanDesc": "Create an image-only scanned PDF",
       "imagePdf": "Images to PDF",
+      "documentScan": "Document scanner",
+      "documentScanDesc": "Scan, replace and organize images and PDFs",
+      "documentScanMeta": "Multi-device / Reorder / Export",
       "imagePdfDesc": "Combine images into a PDF or scanned PDF",
       "imagePdfMeta": "A4 fit / Reorder pages / Scan effects",
       "pdfScanMeta": "Scan effects / Page selection / Local processing",
@@ -6187,6 +6436,12 @@
       }
     },
     "ocrEditor": {
+      "extractText": "Extract text",
+      "copyText": "Copy current page",
+      "textFile": "Export TXT",
+      "extractHint": "Review text from the current page, copy it or export all recognized pages. Unrecognized pages remain blank.",
+      "textCopied": "Text copied",
+      "textCopyFailed": "Could not copy text",
       "title": "Image OCR text editor",
       "intro": "Recognize text locally, repair the background and redraw text.",
       "pick": "Choose image / PDF",

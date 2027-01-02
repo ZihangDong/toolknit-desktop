@@ -141,9 +141,7 @@ pub struct MattingRuntime {
 unsafe impl Send for MattingRuntime {}
 
 fn matting_app_data_dir() -> Result<PathBuf, String> {
-    Ok(dirs::data_dir()
-        .ok_or("Cannot find AppData folder")?
-        .join("ToolKnit"))
+    crate::native_runtime::toolknit_app_data_dir()
 }
 
 fn matting_models_dir() -> Result<PathBuf, String> {
@@ -723,7 +721,7 @@ pub async fn download_matting_model(
 
     let partial = target.with_extension("onnx.part");
     let client = reqwest::Client::builder()
-        .user_agent("ToolKnit/3.5.0 matting-model-manager")
+        .user_agent("ToolKnit/3.6.0 matting-model-manager")
         .https_only(true)
         .redirect(reqwest::redirect::Policy::none())
         .connect_timeout(std::time::Duration::from_secs(12))

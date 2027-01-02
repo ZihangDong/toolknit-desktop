@@ -21,26 +21,65 @@ export function createWordDocumentEditor({ isTauri = false, getOutputDir, displa
   root.id = 'wordDocumentOverlay'; root.className = 'pdf-word-document'; root.setAttribute('role', 'dialog'); root.setAttribute('aria-modal', 'true');
   root.setAttribute('aria-hidden', 'true'); root.inert = true; back.type = 'button'; actions.className = 'pdf-workbench-actions';
   const button = (id, icon, key, attrs = '') => wordButton(id, icon, key, attrs, 'wordDocument');
-  actions.innerHTML = `<h2 data-i18n="home.pdfWord.documentEditor"></h2><p class="pdf-word-hint" data-i18n="home.pdfWord.documentEditHint"></p>${button('Structure', 'scan', 'structure', 'aria-pressed="true"')}<div class="pdf-word-select-buttons">${button('Undo', 'undo-2', 'undo')}${button('Redo', 'redo-2', 'redo')}${button('Reset', 'rotate-ccw', 'reset')}</div><div id="wordDocumentSelection" class="pdf-word-selection" hidden><strong id="wordDocumentSelectionType"></strong>${button('Edit', 'pencil', 'edit')}${button('Replace', 'image-plus', 'replace')}${button('Delete', 'trash-2', 'delete')}${button('Deselect', 'x', 'deselect')}</div><input id="wordDocumentImageInput" type="file" accept="image/png,image/jpeg" hidden><p id="wordDocumentStatus" class="pdf-word-status" role="status"></p><div class="pdf-workbench-export">${button('Export', 'download', 'exportEdited', 'data-export-primary')}</div>`;
+  actions.innerHTML = `<h2 data-i18n="home.pdfWord.documentEditor"></h2>
+    <p class="pdf-word-hint" data-i18n="home.pdfWord.documentEditHint"></p>
+    ${button('Structure', 'scan', 'structure', 'aria-pressed="true"')}
+    <div class="pdf-word-select-buttons">${button('Undo', 'undo-2', 'undo')}${button('Redo', 'redo-2', 'redo')}${button('Reset', 'rotate-ccw', 'reset')}</div>
+    <select id="wordDocumentObjects" class="pdf-word-objects" data-i18n-aria-label="home.pdfWord.objects"></select>
+    <div id="wordDocumentSelection" class="pdf-word-selection" hidden>
+      <strong id="wordDocumentSelectionType"></strong>
+      ${button('Edit', 'pencil', 'edit')}${button('Replace', 'image-plus', 'replace')}
+      <form id="wordDocumentPosition" class="pdf-word-position">
+        ${wordLabel('position')}
+        <div><label>X <input id="wordDocumentX" type="number" min="0" step="any" required></label>
+        <label>Y <input id="wordDocumentY" type="number" min="0" step="any" required></label></div>
+        <button type="submit" id="wordDocumentMove" class="pdf-word-button">${wordLabel('move')}</button>
+      </form>
+      <div class="pdf-word-select-buttons">${button('Front','bring-to-front','front')}${button('BackLayer','send-to-back','backLayer')}</div>
+      <div class="pdf-word-select-buttons">${button('Delete', 'trash-2', 'delete')}${button('Deselect', 'x', 'deselect')}</div>
+    </div>
+    <input id="wordDocumentImageInput" type="file" accept="image/png,image/jpeg" hidden>
+    <p id="wordDocumentStatus" class="pdf-word-status" role="status"></p>
+    <div class="pdf-workbench-export">${button('Export', 'download', 'exportEdited', 'data-export-primary')}</div>`;
   let session = null, owner = null, active = null, revision = 0, confirmation = null, savedResult = null, status = null, sourceFontScope = null;
   const tr = (key, params) => t('home.pdfWord.' + key, params);
   const byId = suffix => root.querySelector('#wordDocument' + suffix) || portals.querySelector('#wordDocument' + suffix);
   const portals = document.createElement('div'); portals.className = 'pdf-word-portals';
   portals.innerHTML = `<div id="wordDocumentEditOverlay" class="pdf-word-modal" role="dialog" aria-modal="true" aria-labelledby="wordDocumentEditTitle" aria-hidden="true" inert><div class="pdf-word-dialog"><h2 id="wordDocumentEditTitle" data-i18n="home.pdfWord.editText"></h2><form id="wordDocumentEditForm"><textarea id="wordDocumentEditText" rows="6" maxlength="10000" data-i18n-aria-label="home.pdfWord.editText"></textarea><p id="wordDocumentEditError" class="pdf-word-status is-error" role="status"></p><div class="pdf-word-dialog-actions">${button('EditCancel', 'x', 'cancel')}<button class="pdf-word-button" type="submit">${wordLabel('apply')}</button></div></form></div></div><div id="wordDocumentConfirmOverlay" class="pdf-word-modal" role="dialog" aria-modal="true" aria-labelledby="wordDocumentConfirmTitle" aria-hidden="true" inert><div class="pdf-word-dialog"><h2 id="wordDocumentConfirmTitle" data-i18n="home.pdfWord.confirmTitle"></h2><p id="wordDocumentConfirmMessage"></p><div class="pdf-word-dialog-actions">${button('ConfirmCancel', 'x', 'cancel')}${button('ConfirmOk', 'check', 'continue')}</div></div></div><div id="wordDocumentProcess" class="audio-convert-process-mask pdf-word-document-process" role="dialog" aria-modal="true" aria-labelledby="wordDocumentProgressTitle" aria-hidden="true" inert><div class="tk-mascot-lg" aria-hidden="true"></div><h2 id="wordDocumentProgressTitle" data-i18n="home.pdfWord.saving"></h2>${button('Cancel', 'x', 'cancel')}</div>${wordResultMarkup('wordDocument')}`;
   document.body.append(root, portals);
+  let paintedIndex = null;
   const workbench = createPdfWorkbench({ root, pageStrip: strip, back, actions, tag: 'WORD DOCUMENT · PDF EDITOR', selection: false,
     labels: { back: 'home.pdfWord.editorBack', selectedCount: 'home.pdfWord.documentPages', sourcePage: 'home.pdfWord.pageLabel' }, refreshIcons,
-    onRendered: () => editor.render(), onChange: () => { if (session) editor.render(); } });
+    onRendered: ({ currentIndex }) => {
+      paintedIndex = currentIndex;
+      workbench.surface.style.visibility = '';
+      editor.render();
+    },
+    onChange: ({ currentIndex }) => {
+      if (!session) return;
+      // The workbench swaps its canvas asynchronously. Never show a new
+      // page's hit regions over the previous page's pixels.
+      workbench.surface.style.visibility = paintedIndex !== null && paintedIndex !== currentIndex ? 'hidden' : '';
+      editor.render();
+    } });
   const regions = document.createElement('div'); regions.id = 'wordDocumentRegions'; regions.className = 'pdf-word-regions'; workbench.surface.append(regions);
   const fontsReady = () => {
     const page = session?.document.pages[workbench.currentIndex()];
-    return page && !sourceFontScope?.loading && pageAssetIds(page).filter(id => id.startsWith('font:')).every(id => sourceFontScope?.has(id));
+    return page && pageAssetIds(page).filter(id => id.startsWith('font:')).every(id => sourceFontScope?.has(id));
   };
   const editor = createWordResultEditor({ overlay: root, byId, tr, enabled: () => Boolean(session && !active && !root.inert && fontsReady()),
     fontContext: context => sourceFontScope?.context(context) || context,
     resolveInsertedStyle: (text, style) => sourceFontScope?.insertedStyle(text, style) || style,
     pageNumber: () => session?.document.pages[workbench.currentIndex()]?.number, report,
-    changed: ({ pages = [] } = {}) => { workbench.invalidate(pages.map(number => session?.document.pages.findIndex(page => page.number === number)).filter(index => index >= 0)); editor.render(); } });
+    changed: ({ pages = [], reveal = false } = {}) => {
+      const indices = pages.map(number => session?.document.pages.findIndex(page => page.number === number)).filter(index => index >= 0);
+      if (reveal && indices.length === 1 && indices[0] !== workbench.currentIndex()) {
+        workbench.select(indices[0]);
+        strip.children[indices[0]]?.scrollIntoView({ block: 'nearest' });
+      }
+      workbench.invalidate(indices);
+      editor.render();
+    } });
   const confirmModal = createModalSession({ root: byId('ConfirmOverlay'), background: root, initialFocus: byId('ConfirmCancel'), onClose: () => resolveConfirm(false) });
   const processModal = createModalSession({ root: byId('Process'), background: root, initialFocus: byId('Cancel'), onClose: cancel, canClose: () => !active?.committing });
   const resultModal = createModalSession({ root: byId('SuccessOverlay'), background: root, initialFocus: byId('SuccessOk'), onClose: closeResult });
@@ -103,7 +142,8 @@ export function createWordDocumentEditor({ isTauri = false, getOutputDir, displa
     revision++; const old = session; session = null; owner?.dispose(); owner = null; sourceFontScope = null;
     if (active) { active.cancelled = true; active.nativeCancel?.(); active = null; }
     resolveConfirm(false); resultModal.close({ restore: false }); processModal.close({ restore: false });
-    workbench.clear(); editor.clear(); old?.release(); savedResult = null; status = null;
+    workbench.clear(); paintedIndex = null; workbench.surface.style.visibility = '';
+    editor.clear(); old?.release(); savedResult = null; status = null;
     byId('Export').disabled = false;
     byId('Status').textContent = '';
     moveFocusOutOfHiddenRegion(root); root.classList.remove('visible'); setModalInteractivity(root, false);

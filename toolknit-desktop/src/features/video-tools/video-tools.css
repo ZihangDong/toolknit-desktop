@@ -692,6 +692,7 @@
       @media (max-width: 980px) {
         .video-media-v2-body {
           grid-template-columns: 1fr;
+          grid-template-rows: none;
           overflow-y: auto;
         }
 

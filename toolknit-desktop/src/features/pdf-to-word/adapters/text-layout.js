@@ -45,6 +45,7 @@ export function textMetrics(item, context) {
   // Word uses OS/2 Windows line metrics for these matching font faces; Canvas
   // can expose hhea metrics instead. Never apply a source face to a substitute.
   return { width: result.width * scale * horizontal, left: result.actualBoundingBoxLeft * scale * horizontal,
+    inkRight: (result.actualBoundingBoxRight ?? result.width) * scale * horizontal,
     ascent: result.actualBoundingBoxAscent * scale,
     inkDescent: result.actualBoundingBoxDescent * scale,
     fontAscent: winMetrics ? source.winAscent * options.size / 2 : substituteMetrics ? substituteMetrics.ascent * options.size / 2 : result.fontBoundingBoxAscent * scale,
@@ -153,6 +154,22 @@ const itemsOrigin = (items, context) => items.length ? Math.min(...items.map(ite
  * spaces which its measured word children already express as physical gaps. */
 export function positionedLineOrigin(line, context) {
   return itemsOrigin(positionedTextItems(line), context);
+}
+
+/** Substitute fonts can extend beyond the source ink rectangle. Keep the
+ * visible glyphs inside the sheet after Word rounds size and run spacing. */
+export function floatingLineOffset(runs, page) {
+  let left = Infinity, top = Infinity, right = -Infinity, bottom = -Infinity;
+  for (const run of runs) {
+    if (run.kind !== 'text') continue;
+    const { metrics, x, baseline, spacing, item } = run;
+    left = Math.min(left, x - metrics.left);
+    top = Math.min(top, baseline - metrics.ascent);
+    right = Math.max(right, x + metrics.inkRight + spacing / 20 * Math.max(0, [...item.text].length - 1));
+    bottom = Math.max(bottom, baseline + metrics.inkDescent);
+  }
+  const shift = (start, end, limit) => Math.max(-start, Math.min(0, limit - end));
+  return { dx: shift(left, right, page.width), dy: shift(top, bottom, page.height) };
 }
 
 /** Shared positioned run plan for Canvas editing and DOCX serialization. */

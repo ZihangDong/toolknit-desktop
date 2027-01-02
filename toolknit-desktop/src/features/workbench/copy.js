@@ -1,4 +1,5 @@
 export const COPY = {
+  subtitleSync:['双点同步','Two-point sync'], subtitleFirst:['首条字幕目标开始时间','Target start of first cue'], subtitleLast:['末条字幕目标开始时间','Target start of last cue'], subtitleApplySync:['应用同步','Apply sync'], subtitleRepairOverlap:['排序并修剪重叠','Sort and trim overlaps'], subtitleUndoRepair:['撤销上次修复','Undo last repair'],
   optimizeSearch:['优化本机搜索','Optimize local search'], resumeSearchOptimization:['继续优化搜索','Resume search optimization'],
   searchOptimized:['搜索优化已完成。','Search optimization complete.'], searchOptimizationPaused:['搜索优化已暂停，已完成的进度会保留，文档仍可搜索。','Search optimization paused. Completed progress is saved; documents remain searchable.'],
   indexProgress:['索引处理进度','Index processing progress'],

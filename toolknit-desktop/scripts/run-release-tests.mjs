@@ -40,6 +40,7 @@ const releaseTests = [
   'test:pdf-to-image-tool-contract',
   'test:pdf-to-scan',
   'test:pdf-to-scan-tool-contract',
+  'test:document-scan',
   'test:image-to-pdf',
   'test:pdf-to-word',
   'test:pdf-text-markdown',

@@ -1,12 +1,13 @@
 import assert from 'node:assert/strict';
 import { createRequire } from 'node:module';
-import { mkdir, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { createServer } from 'vite';
 
 const require = createRequire(process.env.TOOLKNIT_TEST_MODULES ? path.join(process.env.TOOLKNIT_TEST_MODULES, 'package.json') : import.meta.url);
 const { chromium } = require('playwright');
-const out = path.resolve('tmp/pdf-word-editor-modal-browser'); await mkdir(out, { recursive: true });
+const runs = path.resolve('tmp/test-runs'); await mkdir(runs, { recursive: true });
+const out = await mkdtemp(path.join(runs, 'pdf-word-editor-modal-'));
 const server = await createServer({ configFile: false, logLevel: 'error', cacheDir: path.join(out, 'vite'), optimizeDeps: { entries: [] },
   plugins: [{ name: 'editor-modal-fixture', configureServer(server) { server.middlewares.use('/__editor_modal_test', (_, res) => {
     res.setHeader('Content-Type', 'text/html'); res.end('<!doctype html><html><body></body></html>');
@@ -29,7 +30,10 @@ try {
       { id: 'second', type: 'text', sourceIds: ['second'], text: 'Keep style', font: 'Times New Roman', size: 12, italic: true,
         rect: { x: 50, y: 160, width: 90, height: 15 }, baseline: 172 }] };
     scene.sources = scene.items.map(item => ({ id: item.id, text: item.text, rect: item.rect, disposition: 'editable' }));
-    const baseline = inferDocument([scene], { preserveGeometry: true }), exported = [];
+    const other = structuredClone(scene);
+    other.number = 7;
+    other.items[0].text = other.sources[0].text = 'Other page';
+    const baseline = inferDocument([scene, other], { preserveGeometry: true }), exported = [];
     let releasePaint, paint;
     const holdPaint = () => { paint = new Promise(resolve => { releasePaint = resolve; }); };
     holdPaint();
@@ -86,6 +90,23 @@ try {
     await first.evaluate(node => node.click()); await page.locator('#wordDocumentEdit').evaluate(node => node.click());
     assert.equal(await page.locator('#wordDocumentEditText').inputValue(), previous, 'cancelled text must not leak into the document');
     await page.locator('#wordDocumentEditCancel').evaluate(node => node.click());
+  }
+  const surface = page.locator('#wordDocumentOverlay [data-wb-surface]');
+  const pageSeven = page.locator('#wordDocumentOverlay .pdf-editor-tile[data-index="1"]');
+  await page.evaluate(() => __modalTest.holdPaint());
+  await pageSeven.evaluate(tile => tile.click());
+  assert(await surface.isHidden(), 'pending navigation cannot show new hit regions on the previous page');
+  await page.evaluate(() => __modalTest.releasePaint());
+  await surface.waitFor({ state: 'visible' });
+  assert.match(await first.getAttribute('data-key'), /^7\//);
+  for (const command of ['Undo', 'Redo']) {
+    await page.locator('#wordDocument' + command).evaluate(node => node.click());
+    await surface.waitFor({ state: 'visible' });
+    assert.match(await page.locator('#wordDocumentObjects').inputValue(), /^1\//, 'history reveals the affected page and selection');
+    assert.equal(await first.getAttribute('aria-pressed'), 'true');
+    assert.equal((await first.getAttribute('aria-label')).includes('123'), command === 'Redo');
+    await pageSeven.evaluate(tile => tile.click());
+    await surface.waitFor({ state: 'visible' });
   }
   await page.evaluate(() => { __modalTest.editor.dispose(); __modalTest.editor.dispose(); });
   assert.equal(await page.evaluate(() => __modalTest.released), 1); assert.deepEqual(errors, []);

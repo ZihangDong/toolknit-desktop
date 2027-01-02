@@ -1,20 +1,22 @@
 import assert from 'node:assert/strict';
 import { createRequire } from 'node:module';
-import { mkdir } from 'node:fs/promises';
+import { mkdir, mkdtemp } from 'node:fs/promises';
 import path from 'node:path';
 import { createServer } from 'vite';
 import { pdfjsAssets } from './lib/pdfjs-assets.mjs';
+import { createThemePalette } from '../src/app/theme-palette.js';
 
 const require = createRequire(process.env.TOOLKNIT_TEST_MODULES
   ? path.join(process.env.TOOLKNIT_TEST_MODULES, 'package.json') : import.meta.url);
 const { chromium } = require('playwright');
-const output = path.resolve('tmp/video-frame-theme-ui');
-await mkdir(output, { recursive: true });
+const runs = path.resolve('tmp/test-runs');
+await mkdir(runs, { recursive: true });
+const output = await mkdtemp(path.join(runs, 'video-frame-theme-ui-'));
 
 const server = await createServer({
   configFile: false,
   plugins: [pdfjsAssets()],
-  cacheDir: 'tmp/video-frame-theme-ui/vite-cache',
+  cacheDir: path.join(output, 'vite-cache'),
   server: { host: '127.0.0.1', port: 0, hmr: false, watch: null },
   optimizeDeps: { entries: ['index.html'] }
 });
@@ -38,6 +40,16 @@ try {
   const errors = [];
   page.on('pageerror', error => errors.push(error.message));
   await page.goto(server.resolvedUrls.local[0], { waitUntil: 'networkidle' });
+  const setTheme = async mode => {
+    const palette = createThemePalette({ mode, preset: 'neutral' });
+    await page.evaluate(({ mode, palette }) => {
+      const root = document.documentElement;
+      root.dataset.theme = mode;
+      root.style.colorScheme = mode;
+      for (const [token, value] of Object.entries(palette)) root.style.setProperty(token, value);
+    }, { mode, palette });
+    return token => `rgb(${palette[`--tk-${token}`].slice(1).match(/../g).map(byte => parseInt(byte, 16)).join(', ')})`;
+  };
 
   assert.equal(await page.locator('#videoFramePick').count(), 0);
   assert.equal(await page.locator('#videoGifPick').count(), 0);
@@ -46,7 +58,7 @@ try {
     await page.locator(`[data-tool="${tool}"]`).first().evaluate(node => node.click());
     await page.waitForSelector(`${overlay}.visible`);
     for (const theme of ['light', 'dark']) {
-      await page.evaluate(value => { document.documentElement.dataset.theme = value; }, theme);
+      const color = await setTheme(theme);
       const state = await page.locator(empty).evaluate(node => {
         const description = node.querySelector('.tk-empty-hero-description');
         const button = node.querySelector('.tk-empty-hero-action');
@@ -61,8 +73,8 @@ try {
       });
       assert.equal(state.description, description);
       assert.notEqual(state.descriptionColor, 'rgba(0, 0, 0, 0)');
-      assert.equal(state.buttonBackground, theme === 'light' ? 'rgb(23, 23, 23)' : 'rgb(255, 255, 255)');
-      assert.equal(state.buttonColor, theme === 'light' ? 'rgb(255, 255, 255)' : 'rgb(9, 9, 9)');
+      assert.equal(state.buttonBackground, color('accent'));
+      assert.equal(state.buttonColor, color('on-accent'));
       assert.match(state.buttonTransition, /transform/);
 
       const action = page.locator(button);
@@ -84,6 +96,15 @@ try {
       assert.equal(await action.evaluate(node => getComputedStyle(node).transform), 'none');
       await page.locator(empty).screenshot({ path: path.join(output, `${tool}-${theme}-empty.png`) });
     }
+    await page.setViewportSize({ width: 720, height: 480 });
+    const body = page.locator(`${overlay} .video-media-v2-body`);
+    const sidebar = await body.locator('.video-media-v2-sidebar').boundingBox();
+    const workspace = await body.locator('.video-media-v2-workspace').boundingBox();
+    assert.ok(sidebar.y + sidebar.height <= workspace.y, `${tool}: compact panels are stacked`);
+    await page.locator(button).scrollIntoViewIfNeeded();
+    const pick = await page.locator(button).boundingBox();
+    assert.ok(pick.y >= 0 && pick.y + pick.height <= 480, `${tool}: compact file picker is reachable`);
+    await page.setViewportSize({ width: 1400, height: 887 });
     await page.locator(`${overlay} [data-tool-page-back], ${overlay} .pdf-merge-v2-back`).first().click();
   };
 
@@ -104,8 +125,8 @@ try {
 
   await page.locator('[data-tool="video-frame"]').first().evaluate(node => node.click());
   await page.waitForSelector('#videoFrameOverlay.visible');
+  const light = await setTheme('light');
   await page.evaluate(() => {
-    document.documentElement.dataset.theme = 'light';
     document.querySelector('#videoFrameEmpty').hidden = true;
     document.querySelector('#videoFrameEditor').hidden = false;
     document.querySelector('#videoFrameOverlay').classList.add('is-editing');
@@ -126,7 +147,7 @@ try {
   });
   assert.equal(surfaces.preview, 'rgb(5, 5, 6)');
   assert.equal(surfaces.file, 'rgb(5, 5, 6)');
-  assert.equal(surfaces.controls, 'rgb(255, 255, 255)');
+  assert.equal(surfaces.controls, light('page-bg'));
   assert.ok(surfaces.exportTop - surfaces.formatBottom < surfaces.controlsHeight * 0.35);
   await page.locator('#videoFrameEditor').screenshot({ path: path.join(output, 'video-frame-light-editor.png') });
 
@@ -148,7 +169,7 @@ try {
 
   for (const theme of ['light', 'dark']) {
     await page.mouse.move(1, 1);
-    await page.evaluate(value => { document.documentElement.dataset.theme = value; }, theme);
+    const color = await setTheme(theme);
     await page.waitForFunction(() => document.getAnimations().every(animation => animation.constructor.name !== 'CSSTransition' || animation.playState !== 'running'));
     const state = await page.locator('#videoGifEditor').evaluate(node => {
       const select = selector => node.querySelector(selector);
@@ -189,19 +210,17 @@ try {
           && rect('.video-gif-estimate').bottom <= rect('#videoGifExport').top
       };
     });
-    if (theme === 'light') assert.equal(state.cardBackground, 'rgb(255, 255, 255)');
-    else assert.match(state.cardBackground, /^rgba\(255, 255, 255, 0\.02[67]\)$/);
-    assert.equal(state.startText, theme === 'light' ? 'rgb(41, 42, 45)' : 'rgba(255, 255, 255, 0.86)');
+    assert.equal(state.cardBackground, color('page-bg'));
+    assert.equal(state.startText, color('ink'));
     assert.equal(state.endText, state.startText);
     assert.equal(state.nudgeButton, state.startText);
     assert.notEqual(state.nudgeText, state.cardBackground);
     assert.notEqual(state.estimateText, state.cardBackground);
-    assert.equal(state.track, theme === 'light' ? 'rgb(215, 217, 221)' : 'rgba(255, 255, 255, 0.24)');
-    assert.equal(state.selection, theme === 'light' ? 'rgb(23, 23, 23)' : 'rgb(255, 255, 255)');
-    if (theme === 'light') assert.equal(state.inactiveBackground, 'rgb(245, 246, 247)');
-    else assert.match(state.inactiveBackground, /^rgba\(255, 255, 255, 0\.04[35]\)$/);
-    assert.equal(state.activeBackground, theme === 'light' ? 'rgb(23, 23, 23)' : 'rgb(255, 255, 255)');
-    assert.equal(state.activeText, theme === 'light' ? 'rgb(255, 255, 255)' : 'rgb(23, 23, 23)');
+    assert.equal(state.track, color('border'));
+    assert.equal(state.selection, color('accent'));
+    assert.equal(state.inactiveBackground, color('inset'));
+    assert.equal(state.activeBackground, color('accent'));
+    assert.equal(state.activeText, color('on-accent'));
     assert.ok(state.unobscured);
     assert.ok(state.trackWidth > 150 && state.selectionWidth > 150 && state.trackHeight >= 5, JSON.stringify(state));
     assert.equal(state.timelineBackground, 'rgba(0, 0, 0, 0)');

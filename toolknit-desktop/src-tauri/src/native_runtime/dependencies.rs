@@ -846,7 +846,7 @@ pub(super) async fn download_ffmpeg_runtime(
         .to_ascii_lowercase();
     let candidates = ffmpeg_download_candidates(&requested)?;
     let client = reqwest::Client::builder()
-        .user_agent("ToolKnit/3.5.0 ffmpeg-runtime-manager")
+        .user_agent("ToolKnit/3.6.0 ffmpeg-runtime-manager")
         .https_only(true)
         .redirect(reqwest::redirect::Policy::none())
         .connect_timeout(std::time::Duration::from_secs(12))
@@ -1310,7 +1310,7 @@ pub(super) async fn download_libreoffice_runtime(
         .to_ascii_lowercase();
     let candidates = libreoffice_download_candidates(&requested)?;
     let client = reqwest::Client::builder()
-        .user_agent("ToolKnit/3.5.0 libreoffice-runtime-manager")
+        .user_agent("ToolKnit/3.6.0 libreoffice-runtime-manager")
         .https_only(true)
         .redirect(reqwest::redirect::Policy::none())
         .connect_timeout(std::time::Duration::from_secs(15))
@@ -1536,10 +1536,18 @@ pub(super) fn delete_libreoffice_runtime() -> Result<(), String> {
 }
 
 #[tauri::command]
-pub(super) fn cancel_dependency_downloads() {
-    CANCEL_FFMPEG_DOWNLOAD.store(true, Ordering::SeqCst);
-    CANCEL_MODEL_DOWNLOAD.store(true, Ordering::SeqCst);
-    CANCEL_LIBREOFFICE_DOWNLOAD.store(true, Ordering::SeqCst);
+pub(super) fn cancel_dependency_downloads(component: Option<String>) {
+    // Older clients cancel the entire batch. A single dialog must not
+    // interrupt an unrelated background installation from Settings.
+    for (name, flag) in [
+        ("ffmpeg", &CANCEL_FFMPEG_DOWNLOAD),
+        ("model", &CANCEL_MODEL_DOWNLOAD),
+        ("libreoffice", &CANCEL_LIBREOFFICE_DOWNLOAD),
+    ] {
+        if component.as_deref().is_none_or(|value| value == name) {
+            flag.store(true, Ordering::SeqCst);
+        }
+    }
 }
 
 #[cfg(test)]

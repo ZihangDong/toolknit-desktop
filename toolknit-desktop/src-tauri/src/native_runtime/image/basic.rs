@@ -67,7 +67,7 @@ pub(crate) fn validate_image_batch_request(input_paths: &[String]) -> Result<(),
     Ok(())
 }
 
-pub(crate) fn validate_image_batch_input(input_path: &str) -> Result<(std::path::PathBuf, String), ImageBatchError> {
+pub(crate) fn validate_image_conversion_file(input_path: &str, extended: bool) -> Result<(std::path::PathBuf, String), ImageBatchError> {
     if input_path.contains('\0') {
         return Err(ImageBatchError::new(IMAGE_INPUT, "An image input path is invalid"));
     }
@@ -84,7 +84,7 @@ pub(crate) fn validate_image_batch_input(input_path: &str) -> Result<(std::path:
     if !matches!(
         extension.as_str(),
         "jpg" | "jpeg" | "png" | "webp" | "bmp" | "gif"
-    ) {
+    ) && !(extended && matches!(extension.as_str(), "heic" | "heif" | "avif" | "ai")) {
         return Err(ImageBatchError::new(IMAGE_FORMAT, format!("{} has an unsupported image format", file_name)));
     }
     let metadata = std::fs::symlink_metadata(input)
@@ -102,6 +102,12 @@ pub(crate) fn validate_image_batch_input(input_path: &str) -> Result<(std::path:
     let canonical = input
         .canonicalize()
         .map_err(|error| ImageBatchError::new(IMAGE_INPUT, format!("Cannot resolve {}: {}", file_name, error)))?;
+    Ok((canonical, extension))
+}
+
+pub(crate) fn validate_image_batch_input(input_path: &str) -> Result<(std::path::PathBuf, String), ImageBatchError> {
+    let (canonical, extension) = validate_image_conversion_file(input_path, false)?;
+    let file_name = canonical.file_name().and_then(|name| name.to_str()).unwrap_or("input image");
     let (width, height) = image::image_dimensions(&canonical).map_err(|error| {
         ImageBatchError::new(
             ImageBatchError::decoder_code(&error),
@@ -424,6 +430,9 @@ pub(crate) struct ImageCropOptions {
     pub(crate) format: String,
     pub(crate) jpeg_quality: u8,
     pub(crate) background_rgba: String,
+    pub(crate) output_width: Option<u32>,
+    pub(crate) output_height: Option<u32>,
+    pub(crate) circle: bool,
 }
 
 pub(crate) fn read_oriented_image(path: &std::path::Path) -> Result<image::DynamicImage, String> {

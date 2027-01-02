@@ -4,6 +4,35 @@ import { PDFDocument } from 'pdf-lib';
 import { LIMITS, pagePlan, decodeSize, naturalFileOrder, movePage, outputName, validateInput, validateDimensions, errorCode } from '../src/features/image-to-pdf/core.js';
 import { createScanWriter } from '../src/shared/scanned-pdf-writer.js';
 import { readRasterDimensions } from '../src/core/image-dimensions.js';
+import { createImageInputs } from '../src/features/image-to-pdf/input.js';
+
+// File-backed drops can expire after the initial read. Both decodes must use
+// the inspected snapshot, including on WebViews rejecting orientation options.
+{
+  const png = createCanvas(12, 8).toBuffer('image/png');
+  const original = new File([png], 'drop.png', { type: 'image/png' });
+  const previous = globalThis.createImageBitmap;
+  const decoded = [];
+  globalThis.createImageBitmap = async (source, options) => {
+    assert.equal(options, undefined);
+    assert.notEqual(source, original);
+    assert.deepEqual(Buffer.from(await source.arrayBuffer()), png);
+    decoded.push(source);
+    return { width: 12, height: 8, close() {} };
+  };
+  try {
+    const inputs = createImageInputs({ isTauri: true });
+    const source = await inputs.inspect(original, () => {});
+    assert.equal(source.file.name, original.name);
+    const bitmap = await inputs.bitmap({ source, index: 0 }, 12, 8, () => {});
+    bitmap.close();
+    assert.equal(decoded.length, 2);
+    assert.equal(decoded[0], decoded[1]);
+  } finally {
+    if (previous) globalThis.createImageBitmap = previous;
+    else delete globalThis.createImageBitmap;
+  }
+}
 
 assert.deepEqual(naturalFileOrder(['page10.png', 'page02.png', 'page1.png', 'page20.png'].map(name => ({ name }))).map(file => file.name),
   ['page1.png', 'page02.png', 'page10.png', 'page20.png']);
