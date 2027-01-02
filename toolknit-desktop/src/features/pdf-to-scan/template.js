@@ -63,7 +63,7 @@ export default `
   <input id="pdfScanFileInput" type="file" accept="application/pdf,.pdf" hidden>
 </div>
 <div id="pdfScanProcessOverlay" class="audio-convert-process-mask" role="dialog" aria-modal="true" aria-labelledby="pdfScanProgressTitle" aria-hidden="true" inert>
-  <div class="audio-convert-process-spinner"></div><div id="pdfScanProgressTitle" class="audio-convert-process-text"></div>
+  <div class="tk-mascot-lg" aria-hidden="true"></div><div id="pdfScanProgressTitle" class="audio-convert-process-text"></div>
   <div class="audio-convert-process-bar" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0" data-i18n-aria-label="home.pdfScan.progress"><div id="pdfScanProgressFill" class="audio-convert-process-bar-fill"></div></div>
   <button id="pdfScanCancel" class="audio-convert-cancel-btn" type="button"><i data-lucide="x"></i>${text('cancel')}</button>
 </div>

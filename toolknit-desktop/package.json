@@ -186,6 +186,7 @@
     "test:preview-viewport": "node scripts/test-preview-viewport.mjs",
     "test:shared-input-focus-browser": "node scripts/test-shared-input-focus-browser.mjs",
     "test:animation-policy": "node scripts/test-animation-policy.mjs",
+    "test:home-weaving-browser": "node scripts/test-home-weaving-browser.mjs",
     "test:system-cleanup": "node scripts/test-system-cleanup-runtime.mjs",
     "test:cleanup-tools-contract": "node scripts/test-cleanup-tools-contract.mjs",
     "test:duplicate-file-cleanup": "node scripts/test-duplicate-file-cleanup.mjs",

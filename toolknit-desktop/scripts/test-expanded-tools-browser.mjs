@@ -213,9 +213,13 @@ try {
   await page.evaluate(() => { window.holdFirstGridTile = true; });
   const gridDownload = download('save', 'grid.zip');
   await waitForFile('first-grid-tile');
+  const mascot = root.locator('[data-expand-mascot]');
+  assert.equal(await mascot.isVisible(), true, 'expanded tools show the original mascot while processing');
+  assert.match(await mascot.evaluate(node => getComputedStyle(node).backgroundImage), /spider\.png/);
   await releaseFile(pendingGrid);
   await releaseFile('first-grid-tile');
   const grid = await JSZip.loadAsync(await gridDownload);
+  await mascot.waitFor({ state: 'hidden' });
   const tiles = Object.values(grid.files);
   assert.equal(tiles.length, 9);
   for (const tile of tiles) {

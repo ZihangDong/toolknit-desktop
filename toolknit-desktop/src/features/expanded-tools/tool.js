@@ -112,6 +112,7 @@ export function initExpandedTools(context) {
           <section class="tool-page-v2-workspace expanded-panel">
             <div class="expanded-workspace" data-expand-workspace></div>
             <footer class="expanded-feedback">
+              <span class="tk-mascot-inline" data-expand-mascot aria-hidden="true" hidden></span>
               <p class="expanded-status" data-expand-status role="status" aria-live="polite"></p>
               <button type="button" data-expand-cancel hidden>${local('取消', 'Cancel')}</button>
             </footer>
@@ -127,6 +128,7 @@ export function initExpandedTools(context) {
       const q = (selector) => shell.querySelector(selector),
         controls = q('[data-expand-controls]'),
         workspace = q('[data-expand-workspace]'),
+        mascot = q('[data-expand-mascot]'),
         cancelButton = q('[data-expand-cancel]');
       const status = (message = '', error = false) => {
         if (scope.disposed) return;
@@ -188,6 +190,7 @@ export function initExpandedTools(context) {
           const invalidNumber = disabled.some((node) => node.type === 'number' && !node.validity.valid);
           disabled.forEach((node) => (node.disabled = true));
           cancelButton.hidden = false;
+          mascot.hidden = false;
           status(local('处理中…', 'Processing…'));
           try {
             if (invalidNumber)
@@ -209,6 +212,7 @@ export function initExpandedTools(context) {
             if (current()) {
               disabled.forEach((node) => (node.disabled = false));
               cancelButton.hidden = true;
+              mascot.hidden = true;
             }
           }
         },

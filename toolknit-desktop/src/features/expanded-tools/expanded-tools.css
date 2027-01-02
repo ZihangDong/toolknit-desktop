@@ -85,6 +85,7 @@
   font-size: 13px;
   font-weight: 500;
   cursor: pointer;
+  transition: background-color 150ms ease, border-color 150ms ease, color 150ms ease;
 }
 .expanded-controls input::file-selector-button {
   min-height: 28px;
@@ -183,6 +184,7 @@
   display: none;
 }
 .expanded-status {
+  flex: 1;
   min-width: 0;
   max-height: 6em;
   margin: 0;
@@ -190,6 +192,9 @@
   overflow-wrap: anywhere;
   color: var(--tk-muted);
   font-size: 13px;
+}
+@media (prefers-reduced-motion: reduce) {
+  .expanded-layout button, .expanded-controls input::file-selector-button { transition: none; }
 }
 .expanded-status.productivity-error {
   color: var(--tk-danger);

@@ -161,9 +161,12 @@ try {
   await q('device').selectOption('A');
   assert.equal(await q('duplex').isChecked(), true);
   await click('start');
+  assert.equal(await q('mascot').isVisible(), true, 'the scan mascot is displayed during scanning');
+  assert.match(await q('mascot').evaluate(node => getComputedStyle(node).backgroundImage), /spider\.png/);
   await q('device').selectOption('B');
   await page.evaluate(() => { feed(); feed(); end('offline'); });
   await ready();
+  assert.equal(await q('mascot').isHidden(), true, 'the mascot is removed when scanning ends');
   assert.deepEqual(await labels(), ['前台','前台']);
   assert.match(await q('status').innerText(), /前台.*2.*\n.*断开/);
   assert.equal(await q('device').inputValue(), 'B');

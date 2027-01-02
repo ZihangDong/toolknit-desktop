@@ -191,6 +191,13 @@ body:has(:is([id$="Overlay"], [id$="Workspace"], [id$="Dialog"]).visible:not(#sc
   animation: none;
 }
 
+.home-weaving.is-low-power .home-weaving-spider {
+  animation-duration: 8s;
+  animation-timing-function: steps(16, end);
+}
+.home-weaving.is-low-power .home-weaving-legs { animation-timing-function: steps(8, end); }
+.home-weaving.is-low-power .home-weaving-thread { animation-timing-function: steps(24, end); }
+
 @media (prefers-reduced-motion: reduce) {
   .home-weaving :is(.home-weaving-thread, .home-weaving-spider, .home-weaving-legs) { animation: none; }
   .app.is-v2-home .home-weaving-link { transition: none; }
@@ -199,5 +206,15 @@ body:has(:is([id$="Overlay"], [id$="Workspace"], [id$="Dialog"]).visible:not(#sc
 @media (max-width: 1120px) {
   .app.is-v2-home .home-weaving {
     height: 400px;
+  }
+}
+
+/* The native default window is 1100px wide. Keep its original artwork in the
+   first screen, while narrower windows can still use the stacked layout. */
+@media (min-width: 961px) and (max-width: 1120px) {
+  .app.is-v2-home .hero {
+    grid-template-columns: minmax(0, 1.1fr) minmax(0, .9fr);
+    align-items: center;
+    gap: 24px;
   }
 }

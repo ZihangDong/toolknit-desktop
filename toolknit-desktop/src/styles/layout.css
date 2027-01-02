@@ -77,6 +77,24 @@
         to { background-position: -114.75px 0; }
       }
 
+      .tk-mascot-inline {
+        flex: 0 0 25.5px;
+        width: 25.5px;
+        height: 40px;
+        background: url('/assets/spider.png') 0 0 / 102px 40px no-repeat;
+        image-rendering: pixelated;
+        pointer-events: none;
+        animation: tkSpiderFramesInline .7s steps(3, end) infinite alternate;
+      }
+      .tk-mascot-inline[hidden] { display: none; }
+      @keyframes tkSpiderFramesInline { to { background-position: -76.5px 0; } }
+      html[data-theme="dark"] :is(.tk-mascot-inline, .tk-mascot-lg) {
+        filter: drop-shadow(0 0 1px var(--tk-ink));
+      }
+      @media (prefers-reduced-motion: reduce) {
+        :is(.tk-mascot, .tk-mascot-lg, .tk-mascot-inline) { animation: none !important; }
+      }
+
       .sidebar-title {
         padding-left: 48px;
         font-size: 20px;

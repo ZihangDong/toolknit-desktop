@@ -38,6 +38,7 @@ export function initDocumentScanTool({ overlay, isTauri = false, refreshIcons = 
     q('manage').disabled = !!activeJob;
     q('demo').disabled = locked();
     q('progress').hidden = !activeJob;
+    q('mascot').hidden = !busy;
     if (activeJob) {
       if (activeJob.sample) {
         q('progress').max = activeJob.sample.count;

@@ -34,7 +34,7 @@ ${toolTopbarMarkup({ tag: 'DOCUMENT SCANNER', closeAttr: 'data-ds-close' })}
     </div>
     <div id="ds-caption"></div>
     <div id="ds-review" hidden>${button('compare','original','eye')}${button('keep','keep')}${button('accept','accept','','class="ds-primary"')}</div>
-    <div class="ds-feedback"><progress id="ds-progress" hidden></progress><div id="ds-status" role="status"></div></div>
+    <div class="ds-feedback"><progress id="ds-progress" hidden></progress><div class="ds-status-row"><span id="ds-mascot" class="tk-mascot-inline" aria-hidden="true" hidden></span><div id="ds-status" role="status"></div></div></div>
   </section>
   <aside class="ds-right">
     <div class="ds-tabs">${button('scanTab','scan','printer')}${button('exportTab','export','file-output')}</div>

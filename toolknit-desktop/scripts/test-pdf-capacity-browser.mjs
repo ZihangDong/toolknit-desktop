@@ -76,6 +76,10 @@ try {
   await page.locator('[data-ppt-dpi="144"]').click();
   const download = page.waitForEvent('download', { timeout: 120000 });
   await page.locator('#pdfPptExport').click();
+  const mascot = page.locator('#pdfPptProcess.visible .tk-mascot-lg');
+  await mascot.waitFor();
+  assert.match(await mascot.evaluate(node => getComputedStyle(node).backgroundImage), /spider\.png/);
+  assert.equal(await mascot.evaluate(node => getComputedStyle(node).animationPlayState), 'running');
   const result = await download;
   await result.saveAs(path.join(output, 'unlimited-201.pptx'));
   const zip = await JSZip.loadAsync(await readFile(path.join(output, 'unlimited-201.pptx')));

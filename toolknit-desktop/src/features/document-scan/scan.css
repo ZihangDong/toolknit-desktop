@@ -73,6 +73,9 @@
 #ds-demoToggle { display:flex; align-items:center; gap:6px; padding:6px; cursor:pointer }
 #ds-demoToggle input { margin:0 }
 #ds-progress { width:calc(100% - 32px); display:block; margin:5px auto; height:5px; accent-color:var(--ds-ink) }
+#ds-progress[hidden] { display:none }
+.ds-status-row { display:flex; align-items:center; gap:8px }
+.ds-status-row #ds-status { min-width:0; overflow-wrap:anywhere }
 .ds-actions { position:sticky; bottom:-14px; padding:8px 0 14px; background:var(--ds-bg); display:grid; z-index:1 }
 #ds-scanPanel,#ds-settings { gap:9px }
 .ds-right { scroll-padding-bottom:64px }

@@ -17,8 +17,9 @@ export function createHomeWeaving({ root = globalThis.document } = {}) {
   const motion = view.matchMedia('(prefers-reduced-motion: reduce)');
   const sync = () => {
     const constrained = isConstrainedAnimationDevice({ windowRef: view, navigatorRef: view.navigator });
-    stage.classList.toggle('is-static', constrained);
-    stage.classList.toggle('is-playing', inView && !root.hidden && !constrained);
+    stage.classList.toggle('is-static', motion.matches);
+    stage.classList.toggle('is-low-power', constrained && !motion.matches);
+    stage.classList.toggle('is-playing', inView && !root.hidden && !motion.matches);
   };
   const observer = new view.IntersectionObserver(entries => {
     inView = entries.some(entry => entry.isIntersecting);
@@ -29,7 +30,7 @@ export function createHomeWeaving({ root = globalThis.document } = {}) {
   scope.event(root, 'visibilitychange', sync);
   scope.event(motion, 'change', sync);
   scope.use(() => {
-    stage.classList.remove('is-playing', 'is-static');
+    stage.classList.remove('is-playing', 'is-static', 'is-low-power');
     nodes.forEach(node => node.remove());
   });
   sync();

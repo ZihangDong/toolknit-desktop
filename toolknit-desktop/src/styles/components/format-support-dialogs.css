@@ -727,6 +727,10 @@
         animation: tkSpiderFramesLg 0.7s steps(3, end) infinite alternate;
       }
 
+      .audio-convert-process-mask:not(.visible) .tk-mascot-lg {
+        animation-play-state: paused;
+      }
+
       .audio-convert-process-bar {
         width: 280px;
         height: 6px;

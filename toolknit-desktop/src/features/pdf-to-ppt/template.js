@@ -30,6 +30,7 @@ export default `<div id="pdfPptOverlay" class="pdf-ppt" role="dialog" aria-modal
   </div><input id="pdfPptFileInput" type="file" accept="application/pdf,.pdf" hidden>
 </div>
 <div id="pdfPptProcess" class="audio-convert-process-mask pdf-ppt-process" role="dialog" aria-modal="true" aria-labelledby="pdfPptProgressTitle" aria-hidden="true" inert>
+  <div class="tk-mascot-lg" aria-hidden="true"></div>
   <h2 id="pdfPptProgressTitle" aria-live="polite"></h2>
   <div class="audio-convert-process-bar" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0" aria-labelledby="pdfPptProgressTitle"><div id="pdfPptProgressFill" class="audio-convert-process-bar-fill"></div></div>
   ${button('Cancel', 'cancel', 'x')}

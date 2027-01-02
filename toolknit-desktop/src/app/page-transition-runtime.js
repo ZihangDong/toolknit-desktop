@@ -35,6 +35,10 @@ export function createPageTransitionRuntime({
     veil.setAttribute('aria-hidden', 'true');
     veil.setAttribute('inert', '');
     veil.dataset.tkPageTransitionVeil = 'true';
+    const mascot = documentRef.createElement('span');
+    mascot.className = 'tk-mascot-lg tk-transition-mascot';
+    mascot.setAttribute('aria-hidden', 'true');
+    veil.append(mascot);
     documentRef.body?.append(veil);
     scope.use(() => veil?.remove());
     return veil;
