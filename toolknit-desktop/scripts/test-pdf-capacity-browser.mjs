@@ -8,13 +8,16 @@ import { preview } from 'vite';
 
 const testRoot = path.resolve('tmp/test-runs');
 await mkdir(testRoot, { recursive: true });
-const output = await mkdtemp(path.join(testRoot, 'pdf-capacity-browser-'));
+const output = process.env.TOOLKNIT_TEST_OUTPUT || await mkdtemp(path.join(testRoot, 'pdf-capacity-browser-'));
+await mkdir(output, { recursive: true });
 const sample = await PDFDocument.create();
 for (let index = 0; index < 201; index++) sample.addPage([72, 72]);
 const file = path.join(output, '201-pages.pdf');
 await writeFile(file, await sample.save());
-const server = await preview({ configFile: false, preview: { host: '127.0.0.1', port: 0, open: false } });
-const browser = await chromium.launch({ channel: 'msedge', headless: true });
+const server = await preview({ configFile: false, build: { outDir: process.env.TOOLKNIT_TEST_DIST || 'dist' },
+  preview: { host: '127.0.0.1', port: 0, open: false } });
+const browser = await chromium.launch({ headless: true, ...(process.env.TOOLKNIT_TEST_BROWSER
+  ? { executablePath: process.env.TOOLKNIT_TEST_BROWSER } : { channel: 'msedge' }) });
 try {
   const page = await browser.newPage();
   await page.addInitScript(() => {

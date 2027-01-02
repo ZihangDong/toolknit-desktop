@@ -271,7 +271,9 @@ try {
   const manyPages = await PDFDocument.create();
   for (let i = 0; i < 101; i++) manyPages.addPage([360, 480]);
   await page.locator('#pdfScanFileInput').setInputFiles({ name: '101-pages.pdf', mimeType: 'application/pdf', buffer: Buffer.from(await manyPages.save()) });
-  await page.waitForFunction(() => document.querySelector('#pdfScanUploadStatus').textContent.includes('100'));
+  await page.waitForSelector('#pdfScanUploadStatus.is-error');
+  await page.waitForFunction(() => [...document.querySelectorAll('.app-toast--warning')]
+    .some(toast => toast.textContent.includes('101') && toast.textContent.includes('100')));
   assert.equal(await page.locator('#pdfScanExport').isDisabled(), true);
   const oversized = await PDFDocument.create(); oversized.addPage([2400, 3400]);
   await loaded({ name: 'oversized.pdf', mimeType: 'application/pdf', buffer: Buffer.from(await oversized.save()) });
