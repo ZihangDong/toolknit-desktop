@@ -280,6 +280,7 @@ async fn image_pdf_native_publication_matrix() {
                 folder.to_string_lossy().into_owned(),
                 "images.pdf".into(),
                 pages,
+                None,
             )
             .unwrap();
             for chunk in input.chunks(1024 * 1024) {
@@ -303,6 +304,7 @@ async fn image_pdf_native_publication_matrix() {
             folder.to_string_lossy().into_owned(),
             "cancelled.pdf".into(),
             pages,
+            None,
         )
         .unwrap();
         append_pdf_enhance_chunk(cancelled, input[..50].to_vec()).unwrap();
@@ -312,6 +314,7 @@ async fn image_pdf_native_publication_matrix() {
             folder.to_string_lossy().into_owned(),
             "broken.pdf".into(),
             pages,
+            None,
         )
         .unwrap();
         append_pdf_enhance_chunk(broken, b"%PDF-1.7 broken document".to_vec()).unwrap();

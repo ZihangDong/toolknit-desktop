@@ -265,10 +265,11 @@ pub(crate) async fn encrypt_pdf(
     permissions: PdfEncryptPermissions,
     output_dir: Option<String>,
     diagnostic_incident_id: Option<String>,
+    page_mode: Option<crate::native_runtime::pdf_capacity::PdfPageMode>,
 ) -> Result<String, String> {
     let result = with_pdf_incident(
         diagnostic_incident_id,
-        encrypt_pdf_inner(&input_path, &password, &permissions, output_dir.as_deref()),
+        encrypt_pdf_inner(&input_path, &password, &permissions, output_dir.as_deref(), page_mode),
     )
     .await;
     clear_pdf_password(&mut password);
@@ -280,6 +281,7 @@ pub(crate) async fn encrypt_pdf_inner(
     password: &str,
     permissions: &PdfEncryptPermissions,
     requested_output_dir: Option<&str>,
+    page_mode: Option<crate::native_runtime::pdf_capacity::PdfPageMode>,
 ) -> Result<String, String> {
     use zeroize::Zeroize;
 
@@ -335,7 +337,8 @@ pub(crate) async fn encrypt_pdf_inner(
     if page_count == 0 {
         return Err("pdf-encrypt:invalid-pdf".to_string());
     }
-    if page_count > PDF_ENCRYPT_MAX_PAGES {
+    let limit = crate::native_runtime::pdf_capacity::pdf_page_limit(page_mode, false, PDF_ENCRYPT_MAX_PAGES as usize);
+    if limit.is_some_and(|limit| page_count as usize > limit) {
         return Err("pdf-encrypt:too-many-pages".to_string());
     }
 
@@ -538,6 +541,7 @@ mod pdf_encrypt_backend_tests {
             &password,
             &default_permissions(),
             directory.to_str(),
+            None,
         )
         .await
         .expect("encrypt Unicode password PDF");
@@ -566,6 +570,7 @@ mod pdf_encrypt_backend_tests {
             encrypted_path.to_str().expect("UTF-8 encrypted path"),
             "wrong-password",
             directory.to_str(),
+            None,
         )
         .await
         .expect_err("wrong password must fail");
@@ -575,6 +580,7 @@ mod pdf_encrypt_backend_tests {
             encrypted_path.to_str().expect("UTF-8 encrypted path"),
             &password,
             directory.to_str(),
+            None,
         )
         .await
         .expect("decrypt Unicode password PDF");
@@ -606,6 +612,7 @@ mod pdf_encrypt_backend_tests {
             &password,
             &default_permissions(),
             directory.to_str(),
+            None,
         )
         .await
         .expect("publish a unique second encryption output");

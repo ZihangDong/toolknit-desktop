@@ -97,10 +97,29 @@ export async function createController(services, data) {
   }); }
   function monitorArea(point) {
     const origin = data.desktop.bounds;
-    const area = data.desktop.monitors?.find(r => contains(r, { x: point.x+origin.x, y: point.y+origin.y }));
+    const x = point.x + origin.x, y = point.y + origin.y;
+    // The centre of a spanning selection can fall in a gap between displays.
+    let area, nearest = Infinity;
+    for (const r of data.desktop.monitors ?? []) {
+      const distance = Math.hypot(x - clamp(x, r.x, r.x + r.width - 1), y - clamp(y, r.y, r.y + r.height - 1));
+      if (distance < nearest) { area = r; nearest = distance; }
+    }
     const sx = innerWidth/state.width, sy = innerHeight/state.height;
     return area ? { x: (area.x-origin.x)*sx, y: (area.y-origin.y)*sy, width: area.width*sx, height: area.height*sy } : { x: 0, y: 0, width: innerWidth, height: innerHeight };
   }
+  let overlayArea;
+  function positionOverlays(area) {
+    if (area === overlayArea) return;
+    const style = document.body.style;
+    for (const key of ['x', 'y', 'width', 'height']) {
+      if (area?.[key] === overlayArea?.[key]) continue;
+      const name = `--shot-monitor-${key}`;
+      if (area) style.setProperty(name, `${area[key]}px`);
+      else style.removeProperty(name);
+    }
+    overlayArea = area;
+  }
+  scope.use(() => positionOverlays(null));
   function displayCrop() {
     const r = state.crop;
     const sx = canvasBounds.width / state.width, sy = canvasBounds.height / state.height;
@@ -131,8 +150,9 @@ export async function createController(services, data) {
     const r = state.crop; toolbar.hidden = !r;
     if (regionMode) q('RegionHint').hidden = Boolean(r);
     q('Dimensions').hidden = !r;
-    if (!r) return;
+    if (!r) { positionOverlays(null); return; }
     const view = displayCrop(), area = monitorArea(cropCenter());
+    positionOverlays(area);
     positionToolbar(area);
     q('Dimensions').textContent = `${Math.round(r.width)} × ${Math.round(r.height)}` + (zoomStep ? ` · ${Math.round(zoom()*100)}%` : '');
     q('Dimensions').style.left = `${clamp(view.x,area.x+8,area.x+area.width-140)}px`;

@@ -1,5 +1,5 @@
 {
-  "version": "3.5.0",
+  "version": "3.6.0",
   "node": ">=22.13.0",
   "tools": [
     {
@@ -4071,6 +4071,174 @@
   ],
   "desktopCoverage": [
     {
+      "desktop": "invoice-print",
+      "scope": "desktop-only",
+      "tools": [],
+      "note": "Interactive desktop tool."
+    },
+    {
+      "desktop": "id-card-copy",
+      "scope": "desktop-only",
+      "tools": [],
+      "note": "Interactive desktop tool."
+    },
+    {
+      "desktop": "pdf-translate",
+      "scope": "desktop-only",
+      "tools": [],
+      "note": "Interactive desktop tool."
+    },
+    {
+      "desktop": "archive-files",
+      "scope": "desktop-only",
+      "tools": [],
+      "note": "Interactive desktop tool."
+    },
+    {
+      "desktop": "image-editor",
+      "scope": "desktop-only",
+      "tools": [],
+      "note": "Interactive desktop tool."
+    },
+    {
+      "desktop": "image-watermark",
+      "scope": "desktop-only",
+      "tools": [],
+      "note": "Interactive desktop tool."
+    },
+    {
+      "desktop": "image-upscale",
+      "scope": "desktop-only",
+      "tools": [],
+      "note": "Interactive desktop tool."
+    },
+    {
+      "desktop": "id-photo",
+      "scope": "desktop-only",
+      "tools": [],
+      "note": "Interactive desktop tool."
+    },
+    {
+      "desktop": "video-compress",
+      "scope": "desktop-only",
+      "tools": [],
+      "note": "Interactive desktop tool."
+    },
+    {
+      "desktop": "video-watermark",
+      "scope": "desktop-only",
+      "tools": [],
+      "note": "Interactive desktop tool."
+    },
+    {
+      "desktop": "qr-tool",
+      "scope": "desktop-only",
+      "tools": [],
+      "note": "Interactive desktop tool."
+    },
+    {
+      "desktop": "text-to-speech",
+      "scope": "desktop-only",
+      "tools": [],
+      "note": "Interactive desktop tool."
+    },
+    {
+      "desktop": "pdf-text-outlines",
+      "scope": "desktop-only",
+      "tools": [],
+      "note": "Interactive desktop tool."
+    },
+    {
+      "desktop": "djvu-to-pdf",
+      "scope": "desktop-only",
+      "tools": [],
+      "note": "Interactive desktop tool."
+    },
+    {
+      "desktop": "image-remove-watermark",
+      "scope": "desktop-only",
+      "tools": [],
+      "note": "Interactive desktop tool."
+    },
+    {
+      "desktop": "image-grid-split",
+      "scope": "desktop-only",
+      "tools": [],
+      "note": "Interactive desktop tool."
+    },
+    {
+      "desktop": "image-metadata",
+      "scope": "desktop-only",
+      "tools": [],
+      "note": "Interactive desktop tool."
+    },
+    {
+      "desktop": "csv-chart",
+      "scope": "desktop-only",
+      "tools": [],
+      "note": "Interactive desktop tool."
+    },
+    {
+      "desktop": "signature-maker",
+      "scope": "desktop-only",
+      "tools": [],
+      "note": "Interactive desktop tool."
+    },
+    {
+      "desktop": "whiteboard",
+      "scope": "desktop-only",
+      "tools": [],
+      "note": "Interactive desktop tool."
+    },
+    {
+      "desktop": "gradient-maker",
+      "scope": "desktop-only",
+      "tools": [],
+      "note": "Interactive desktop tool."
+    },
+    {
+      "desktop": "screen-measure",
+      "scope": "desktop-only",
+      "tools": [],
+      "note": "Interactive desktop tool."
+    },
+    {
+      "desktop": "unit-converter",
+      "scope": "desktop-only",
+      "tools": [],
+      "note": "Interactive desktop tool."
+    },
+    {
+      "desktop": "number-to-words",
+      "scope": "desktop-only",
+      "tools": [],
+      "note": "Interactive desktop tool."
+    },
+    {
+      "desktop": "percentage-calculator",
+      "scope": "desktop-only",
+      "tools": [],
+      "note": "Interactive desktop tool."
+    },
+    {
+      "desktop": "focus-timer",
+      "scope": "desktop-only",
+      "tools": [],
+      "note": "Interactive desktop tool."
+    },
+    {
+      "desktop": "daily-planner",
+      "scope": "desktop-only",
+      "tools": [],
+      "note": "Interactive desktop tool."
+    },
+    {
+      "desktop": "device-test",
+      "scope": "desktop-only",
+      "tools": [],
+      "note": "Interactive desktop tool."
+    },
+    {
       "desktop": "word-to-pdf",
       "scope": "supported",
       "tools": [
@@ -4131,6 +4299,12 @@
       "scope": "desktop-only",
       "tools": [],
       "note": "PDF OCR, table review and spreadsheet export require the desktop workbench; no CLI/MCP entry exists."
+    },
+    {
+      "desktop": "document-scan",
+      "scope": "desktop-only",
+      "tools": [],
+      "note": "Scanner selection, acquisition and page review require an interactive Windows session."
     },
     {
       "desktop": "table-scan",

@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: MIT
 // Copyright 2026 Zihang Dong.
 // Licensed under the MIT License; see LICENSE and NOTICE.
+import { preparePdfCapacity, reportPdfCapacityOutcome } from '../../app/pdf-capacity-runtime.js';
 import { readLimitedBinaryFile } from '../../platform/binary-input.js';
 import pdfWorkerUrl from 'pdfjs-dist/legacy/build/pdf.worker.mjs?url';
 import { createLifecycleScope } from '../../app/tool-lifecycle.js';
@@ -26,6 +27,9 @@ export function createPdfWordController({ overlay, isTauri = false, getOutputDir
   let result = null, status = null, progress = null, passwordUpdate = null, stopAnimation = null, pendingHandoff = null;
   let pickerOpen = false, fileInput = byId('FileInput');
   const pickButton = byId('EmptyPick');
+  const editFirst = byId('EditFirst');
+  editFirst.parentElement.hidden = !openDocumentEditor;
+  byId('Empty').querySelector('small').before(editFirst.parentElement);
   const alive = session => Boolean(session && owner === session && !session.disposed);
   const current = op => active === op && alive(op.owner) && !op.cancelled;
   const processModal = createModalSession({ root: byId('ProgressOverlay'), background: overlay, initialFocus: byId('Cancel'), onClose: cancel, canClose: () => !active?.committing });
@@ -96,6 +100,9 @@ export function createPdfWordController({ overlay, isTauri = false, getOutputDir
         processModal.close({ restore: false }); stopAnimation?.(); stopAnimation = null; passwordModal.open();
       };
       const loaded = await task.promise; op.check();
+      const decision = await preparePdfCapacity({ tool: 'pdf-to-word', workload: 'heavy', stage: 'import', pages: loaded.numPages });
+      op.check();
+      if (!decision.allowed) throw wordError('pages');
       if (loaded.numPages > LIMITS.documentPages) throw wordError('pages');
       const permissions = await loaded.getPermissions(); op.check();
       if (permissions && !permissions.includes(pdfjs.PermissionFlag.COPY)) throw wordError('permission');
@@ -129,10 +136,14 @@ export function createPdfWordController({ overlay, isTauri = false, getOutputDir
     }
   }
   async function convert(pages) {
-    if (!pdf || !file || active || !owner || !pages.length || pages.length > LIMITS.selectedPages) return;
+    if (!pdf || !file || active || !owner || !pages.length) return;
     pagesModal.close({ restore: false }); const op = begin('convert'); const session = owner, name = outputName(file.name);
     let prepared;
     try {
+      const decision = await preparePdfCapacity({ tool: 'pdf-to-word', workload: 'heavy', stage: 'convert', pages: pages.length });
+      op.check();
+      if (!decision.allowed) return;
+      op.capacity = decision.capacity;
       const localOcr = createLocalOcrRuntime({ isTauri });
       prepared = await analyzeWordDocument({ pdf, pages, ops: pdfjs.OPS, operation: op, preserveGeometry: true,
         preserveScanFigures: true, refineScanText: true,
@@ -142,6 +153,12 @@ export function createPdfWordController({ overlay, isTauri = false, getOutputDir
           op.check(); return localOcr.recognize(canvas.toDataURL('image/png'), signal);
         } : null),
         onProgress: value => { if (current(op)) setProgress(value); } }); op.check();
+      if (editFirst.checked && openDocumentEditor) {
+        analysis = prepared; op.worker = null; result = { name, path: '', pendingExport: true };
+        releasePdf(); end(op);
+        await editDocument();
+        return;
+      }
       setProgress({ key: 'assembling' });
       const output = await prepared.worker.request('finish', { document: prepared.document, options: { preserveGeometry: true, editableMath: true, strictMathGeometry: true } }); op.check();
       setProgress({ key: 'saving' });
@@ -149,7 +166,13 @@ export function createPdfWordController({ overlay, isTauri = false, getOutputDir
       if (!isTauri) downloadWord(output.bytes, name, session);
       analysis = prepared; op.worker = null; result = { name: path ? path.split(/[\\/]/).pop() : name, path, quality: output.quality };
       releasePdf(); end(op); renderResult(); setStatus('success'); successModal.open();
-    } catch (error) { if (current(op)) { prepared?.worker?.dispose(); end(op); reset(); report(error); } }
+    } catch (error) {
+      if (current(op)) {
+        reportPdfCapacityOutcome(op.capacity, { tool: 'pdf-to-word', stage: 'convert', pages: pages.length,
+          limit: op.capacity?.heavy, result: error?.code === 'timeout' ? 'timeout' : 'render_failed' });
+        prepared?.worker?.dispose(); end(op); reset(); report(error);
+      }
+    }
     finally { end(op); }
   }
   function renderResult() {
@@ -158,7 +181,7 @@ export function createPdfWordController({ overlay, isTauri = false, getOutputDir
     byId('OpenFolder').disabled = !result.path; byId('EditDocument').disabled = !openDocumentEditor;
     byId('ResultStatus').textContent = result.quality.imageCharacters ? tr('imageNotice') : '';
   }
-  scope.event(byId('EditDocument'), 'click', async () => {
+  async function editDocument() {
     if (!owner || !analysis || !result || !openDocumentEditor) return;
     const saved = result, converted = analysis, sourceOwner = owner; analysis = null; result = null;
     const ticket = pendingHandoff = Symbol('word-document'); syncPickButton();
@@ -167,11 +190,17 @@ export function createPdfWordController({ overlay, isTauri = false, getOutputDir
     // Detach before navigation closes this tool. The target editor owns release.
     const canTransfer = () => !released && alive(sourceOwner) && pendingHandoff === ticket;
     const session = { document: converted.document, worker: converted.worker, name: saved.name, path: saved.path, canTransfer,
-      restore() { if (!canTransfer()) return false; pendingHandoff = null; analysis = converted; result = saved; syncPickButton(); renderResult(); successModal.open(); return true; },
+      restore() {
+        if (!canTransfer()) return false;
+        pendingHandoff = null;
+        if (saved.pendingExport) { session.release(); reset(); setStatus('error.failed', {}, true); return true; }
+        analysis = converted; result = saved; syncPickButton(); renderResult(); successModal.open(); return true;
+      },
       release() { if (!released) { released = true; converted.worker.dispose(); } } };
     try { await openDocumentEditor(session); }
     catch (error) { if (alive(sourceOwner) && analysis === converted) byId('ResultStatus').textContent = tr(wordErrorKey(error)); else if (!session.restore()) session.release(); }
-  });
+  }
+  scope.event(byId('EditDocument'), 'click', editDocument);
   scope.event(byId('OpenFolder'), 'click', async () => { if (!result?.path || !owner) return;
     const session = owner, saved = result;
     try { const { invoke } = await tauriCorePromise; if (alive(session) && result === saved) await invoke('open_path', { path: saved.path }); }

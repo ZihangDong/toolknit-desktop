@@ -49,9 +49,18 @@ export async function renderResultPage(page, canvas, assets, check = () => {}, f
         }
       }
     };
-    tables([...page.header, ...page.blocks, ...page.footer]);
-    for (const { item, bitmap } of decoded) context.drawImage(bitmap, item.rect.x, item.rect.y, item.rect.width, item.rect.height);
-    tables([...page.header, ...page.blocks, ...page.footer], true);
-    drawResultText(page, context);
+    const body = { ...page, blocks: page.blocks.filter(block => !block.layer) };
+    const bitmaps = new Map(decoded.map(({ item, bitmap }) => [item, bitmap]));
+    const paint = block => {
+      if (block.type === 'image') context.drawImage(bitmaps.get(block), block.rect.x, block.rect.y, block.rect.width, block.rect.height);
+      else drawResultText({ ...page, header: [], blocks: [block], footer: [] }, context);
+    };
+    const layers = page.blocks.filter(block => block.layer).sort((a, b) => a.layer - b.layer);
+    for (const block of layers) if (block.layer < 0) paint(block);
+    tables([...body.header, ...body.blocks, ...body.footer]);
+    for (const item of imageItems) if (!item.layer) paint(item);
+    tables([...body.header, ...body.blocks, ...body.footer], true);
+    drawResultText(body, context);
+    for (const block of layers) if (block.layer > 0) paint(block);
   } finally { decoded.forEach(({ bitmap }) => bitmap.close()); }
 }

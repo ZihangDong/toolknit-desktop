@@ -23,6 +23,7 @@ export function needsPageOcr(scene) {
     && item.rect.width * item.rect.height > size * .18 && !figures.has(item.id) && !readableNativeImage(item,sources));
 }
 function readableNativeImage(item,sources) {
+  if (item.nativePageBackdrop && item.backgroundPaintIndexes?.length && !item.sourceIds.length) return true;
   return Boolean(item.sourceIds?.length&&item.sourceIds.every(id=>typeof sources.get(id)?.text==='string'
     &&!/\p{Cc}|\ufffd/u.test(sources.get(id).text)));
 }

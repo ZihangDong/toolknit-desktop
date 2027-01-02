@@ -16,7 +16,8 @@ function run(label,script,args=[]) {
   return {label,artifact,status:child.status,error:child.error?.message,log:(child.stdout||'')+(child.stderr||'')};
 }
 const stages=[['dependency-lock','scripts/check-dependency-lock.mjs'],['build','node_modules/vite/bin/vite.js','build','--outDir',dist],
-  ['dist-budget','scripts/check-performance-budget.mjs'],['startup','scripts/test-startup-browser.mjs'],['enhancements-language','scripts/test-enhancements-browser.mjs'],
+  ['dist-budget','scripts/check-performance-budget.mjs'],['startup','scripts/test-startup-browser.mjs'],['home-weaving','scripts/test-home-weaving-browser.mjs'],['enhancements-language','scripts/test-enhancements-browser.mjs'],
+  ['pdf-capacity','scripts/test-pdf-capacity-browser.mjs'],
   ['productivity-task-center','scripts/test-productivity-browser.mjs'],['theme','scripts/test-theme-browser.mjs'],['update-dialog','scripts/test-update-dialog-browser.mjs'],
   ['startup-loading','scripts/test-startup-loading-browser.mjs'],['browser-performance','scripts/test-performance-browser.mjs'],['performance-negative','scripts/test-performance-budget.mjs','--browser-negative'],
   ['content-index-migration','scripts/test-content-index-migration-browser.mjs'],['content-index-refresh','scripts/test-content-index-refresh-browser.mjs'],

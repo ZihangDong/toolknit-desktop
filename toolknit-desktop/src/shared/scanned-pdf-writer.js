@@ -1,8 +1,8 @@
 import { PDFDocument } from 'pdf-lib';
 import { SCAN_LIMITS, scanError, validateScanPages } from '../core/pdf-scan.js';
 
-export async function createScanWriter(count) {
-  validateScanPages(count);
+export async function createScanWriter(count, pageLimit) {
+  validateScanPages(count, pageLimit);
   const pdf = await PDFDocument.create();
   pdf.setProducer('ToolKnit Desktop');
   let size = 0;

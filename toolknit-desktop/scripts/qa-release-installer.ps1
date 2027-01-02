@@ -41,6 +41,8 @@ $installRoot = Join-Path $Output (([string][char]0x5b89 + [char]0x88c5) + ' path
 $binary = Join-Path $installRoot 'toolknit-desktop.exe'
 $guide = Join-Path $installRoot 'WebView2-Setup-Guide.txt'
 $regPath = "HKCU:\$registration"
+$scope = '/CurrentUser'
+$productRegistration = 'Software\toolknit\toolknit-desktop'
 function Record([string]$name) { $report.checks += $name; Write-Output "PASS $name" }
 function Run-Installer([string]$path, [string]$arguments) {
   $process = Start-Process -FilePath $path -ArgumentList $arguments -WindowStyle Hidden -PassThru
@@ -52,6 +54,16 @@ function Assert-Registered([string]$version, [string]$hash = '') {
   Assert ($entry.DisplayVersion -eq $version -and $entry.InstallLocation.Trim('"') -eq $installRoot) 'Unexpected version, registry scope or install location'
   Assert ((Get-Item -LiteralPath $binary).VersionInfo.ProductVersion -eq $version) 'Installed executable version mismatch'
   if ($hash) { Assert ((Get-FileHash -LiteralPath $binary -Algorithm SHA256).Hash -eq $hash) 'Installed executable does not match the current build payload' }
+}
+function Assert-NoDuplicateInstall([string]$otherRegistration) {
+  Assert (-not (Test-Path -LiteralPath $otherRegistration)) 'Installer created a registration in the other installation scope'
+  foreach ($defaultRoot in @("$env:LOCALAPPDATA\toolknit-desktop","$env:LOCALAPPDATA\Programs\toolknit-desktop","$env:ProgramFiles\toolknit-desktop")) {
+    Assert (-not (Test-Path -LiteralPath (Join-Path $defaultRoot 'toolknit-desktop.exe'))) "Installer wrote a second copy to $defaultRoot"
+  }
+}
+function Clear-LegacyLocation([string]$hive) {
+  & reg.exe delete "$hive\$productRegistration" /ve /f
+  Assert ($LASTEXITCODE -eq 0) 'Failed to remove the legacy installation path'
 }
 function Stop-OwnedApp($process) {
   if (-not $process) { return }
@@ -91,7 +103,7 @@ function Launch-Installed([string]$phase) {
 }
 function Uninstall-Current {
   Assert-Registered (Get-Item -LiteralPath $binary).VersionInfo.ProductVersion
-  Run-Installer (Join-Path $installRoot 'uninstall.exe') "/S /CurrentUser _?=$installRoot"
+  Run-Installer (Join-Path $installRoot 'uninstall.exe') "/S $scope _?=$installRoot"
   Assert (-not (Test-Path -LiteralPath $binary) -and -not (Test-Path -LiteralPath $regPath)) 'Uninstall left the executable or registration'
 }
 try {
@@ -103,8 +115,8 @@ try {
       Assert ($Environment -eq 'disposable-vm') 'A clean GitHub runner unexpectedly has ToolKnit installed'
       $entry = Get-ItemProperty -LiteralPath $existing; $oldRoot = $entry.InstallLocation.Trim('"')
       Assert ($oldRoot -and (Test-Path -LiteralPath (Join-Path $oldRoot 'uninstall.exe'))) 'Guest installation cannot be safely reset'
-      $scope = if ($existing.StartsWith('HKCU:')) { '/CurrentUser' } else { '/AllUsers' }
-      Run-Installer (Join-Path $oldRoot 'uninstall.exe') "/S $scope _?=$oldRoot"
+      $existingScope = if ($existing.StartsWith('HKCU:')) { '/CurrentUser' } else { '/AllUsers' }
+      Run-Installer (Join-Path $oldRoot 'uninstall.exe') "/S $existingScope _?=$oldRoot"
       Assert (-not (Test-Path -LiteralPath $existing)) 'Guest initial uninstall failed'
     }
   }
@@ -134,9 +146,15 @@ try {
   if ($CurrentUserUpdateAsset) {
     Run-Installer $CandidateInstaller "/S /NS /UPDATE /D=$installRoot"
   } else {
-    Run-Installer $CandidateInstaller '/S /NS /CurrentUser /UPDATE'
+    # The current-user-only installer registers DisplayVersion and InstallLocation
+    # without writing the MultiUser mode marker.
+    Remove-ItemProperty -LiteralPath $regPath -Name 'CurrentUser'
+    Clear-LegacyLocation 'HKCU'
+    Run-Installer $CandidateInstaller '/S /NS /UPDATE'
   }
   Assert-Registered $CandidateVersion $CandidateBinarySha256; Record 'older baseline upgraded to exact current candidate and prior install location retained'
+  Assert-NoDuplicateInstall "HKLM:\$registration"
+  Record 'current-user update did not create a second install in a default folder or machine scope'
   Assert (Test-Path -LiteralPath $guide -PathType Leaf) 'Upgrade did not include the WebView2 setup guide'
   foreach ($file in $dataFiles) { Assert ((Get-FileHash -LiteralPath $file.path -Algorithm SHA256).Hash -eq $file.sha256) "Upgrade changed persisted data: $($file.path)" }
   Record 'upgrade preserves core output configuration and synthetic data in actual application/WebView KnownFolders'
@@ -146,6 +164,27 @@ try {
   Assert (-not (Test-Path -LiteralPath $guide)) 'Uninstall after upgrade did not remove the WebView2 setup guide'
   foreach ($file in $dataFiles) { Assert ((Get-FileHash -LiteralPath $file.path -Algorithm SHA256).Hash -eq $file.sha256) "Default uninstall removed user data: $($file.path)" }
   $report.data = $dataFiles
+  if ($CurrentUserUpdateAsset) {
+    Run-Installer $BaselineInstaller "/S /NS /CurrentUser /D=$installRoot"
+    Clear-LegacyLocation 'HKCU'
+    Run-Installer $CandidateInstaller '/S /NS /UPDATE'
+    Assert-Registered $CandidateVersion $CandidateBinarySha256
+    Assert-NoDuplicateInstall "HKLM:\$registration"
+    Record 'current-user package recovered the quoted InstallLocation without an explicit directory'
+    Uninstall-Current
+  } elseif ($Environment -eq 'disposable-vm') {
+    $regPath = "HKLM:\$registration"
+    $scope = '/AllUsers'
+    Run-Installer $BaselineInstaller "/S /NS $scope /D=$installRoot"
+    Assert-Registered $BaselineVersion
+    Clear-LegacyLocation 'HKLM'
+    Run-Installer $CandidateInstaller '/S /NS /UPDATE'
+    Assert-Registered $CandidateVersion $CandidateBinarySha256
+    Assert-NoDuplicateInstall "HKCU:\$registration"
+    Record 'machine-wide update recovered the quoted InstallLocation without an explicit scope or directory'
+    Launch-Installed 'candidate-machine-upgraded'
+    Uninstall-Current
+  }
   Assert ((Get-FileHash -LiteralPath $CandidateInstaller -Algorithm SHA256).Hash -eq $CandidateSha256) 'Candidate package changed during acceptance'
   Record 'final uninstall removes binaries/registration and retains user data'
   $report.passed = $true

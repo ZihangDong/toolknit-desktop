@@ -79,6 +79,14 @@ async function renderIco(image, sizes, options) {
   return new Blob([encodeIco(pngs)], { type: 'image/x-icon' });
 }
 
+export async function generateIconFile({ image, assertActive = () => {}, createCanvas = defaultCanvasFactory, onProgress = () => {} }) {
+  if (!image) throw new TypeError('Icon generation requires a decoded source image');
+  onProgress({ phase: 'ico', percent: 10 });
+  const blob = await renderIco(image, ICO_SIZES, { assertActive, createCanvas });
+  onProgress({ phase: 'ico', percent: 100 });
+  return { blob, count: 1 };
+}
+
 function renderSvg(image, { assertActive, createCanvas }) {
   const canvas = drawSquareCanvas(image, 1024, createCanvas);
   try {

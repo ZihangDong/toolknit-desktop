@@ -67,6 +67,10 @@ Var NoShortcutMode
 Var WixMode
 Var OldMainBinaryName
 Var RequestedInstallDir
+Var RememberedInstallDir
+!if "${INSTALLMODE}" == "both"
+  Var PreviousAllUsersInstallDir
+!endif
 
 Name "${PRODUCTNAME}"
 BrandingText "${COPYRIGHT}"
@@ -109,7 +113,8 @@ VIAddVersionKey "ProductVersion" "${VERSION}"
     !define MULTIUSER_USE_PROGRAMFILES64
   !endif
   !define MULTIUSER_INSTALLMODE_DEFAULT_REGISTRY_KEY "${UNINSTKEY}"
-  !define MULTIUSER_INSTALLMODE_DEFAULT_REGISTRY_VALUENAME "CurrentUser"
+  ; Both the universal installer and the current-user package register a version.
+  !define MULTIUSER_INSTALLMODE_DEFAULT_REGISTRY_VALUENAME "DisplayVersion"
   !define MULTIUSER_INSTALLMODEPAGE_SHOWUSERNAME
   !define MULTIUSER_INSTALLMODE_FUNCTION RestorePreviousInstallLocation
   !define MULTIUSER_EXECUTIONLEVEL Highest
@@ -536,28 +541,27 @@ Function .onInit
 
   !insertmacro SetContext
 
-  ${If} $INSTDIR == "${PLACEHOLDER_INSTALL_DIR}"
-    !if "${INSTALLMODE}" == "perMachine"
-      ${If} ${RunningX64}
-        !if "${ARCH}" == "x64"
-          StrCpy $INSTDIR "$PROGRAMFILES64\${PRODUCTNAME}"
-        !else if "${ARCH}" == "arm64"
-          StrCpy $INSTDIR "$PROGRAMFILES64\${PRODUCTNAME}"
-        !else
-          StrCpy $INSTDIR "$PROGRAMFILES\${PRODUCTNAME}"
-        !endif
-      ${Else}
-        StrCpy $INSTDIR "$PROGRAMFILES\${PRODUCTNAME}"
-      ${EndIf}
-    !else if "${INSTALLMODE}" == "currentUser"
-      StrCpy $INSTDIR "$LOCALAPPDATA\${PRODUCTNAME}"
-    !endif
-
-    Call RestorePreviousInstallLocation
-  ${EndIf}
-
   !if "${INSTALLMODE}" == "both"
     !insertmacro MULTIUSER_INIT
+  !else
+    ${If} $INSTDIR == "${PLACEHOLDER_INSTALL_DIR}"
+      !if "${INSTALLMODE}" == "perMachine"
+        ${If} ${RunningX64}
+          !if "${ARCH}" == "x64"
+            StrCpy $INSTDIR "$PROGRAMFILES64\${PRODUCTNAME}"
+          !else if "${ARCH}" == "arm64"
+            StrCpy $INSTDIR "$PROGRAMFILES64\${PRODUCTNAME}"
+          !else
+            StrCpy $INSTDIR "$PROGRAMFILES\${PRODUCTNAME}"
+          !endif
+        ${Else}
+          StrCpy $INSTDIR "$PROGRAMFILES\${PRODUCTNAME}"
+        ${EndIf}
+      !else if "${INSTALLMODE}" == "currentUser"
+        StrCpy $INSTDIR "$LOCALAPPDATA\${PRODUCTNAME}"
+      !endif
+    ${EndIf}
+    Call RestorePreviousInstallLocation
   !endif
 FunctionEnd
 
@@ -957,9 +961,28 @@ Function RestorePreviousInstallLocation
     StrCpy $INSTDIR $RequestedInstallDir
     Return
   ${EndIf}
-  ReadRegStr $4 SHCTX "${MANUPRODUCTKEY}" ""
-  StrCmp $4 "" +2 0
-    StrCpy $INSTDIR $4
+
+  ; The maintenance page can remove the old registration before the
+  ; directory page. Keep its path when the user goes back in the wizard.
+  Call ReadRegisteredInstallLocation
+  !if "${INSTALLMODE}" == "both"
+    ${If} $MultiUser.InstallMode == "AllUsers"
+      ${If} $4 != ""
+        StrCpy $PreviousAllUsersInstallDir $4
+      ${EndIf}
+      ${If} $PreviousAllUsersInstallDir != ""
+        StrCpy $INSTDIR $PreviousAllUsersInstallDir
+      ${EndIf}
+      Return
+    ${EndIf}
+  !endif
+
+  ${If} $4 != ""
+    StrCpy $RememberedInstallDir $4
+  ${EndIf}
+  ${If} $RememberedInstallDir != ""
+    StrCpy $INSTDIR $RememberedInstallDir
+  ${EndIf}
 FunctionEnd
 
 Function Skip

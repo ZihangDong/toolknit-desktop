@@ -1582,7 +1582,7 @@ pub(crate) async fn screen_recording(
                     if pending_save::matches(&id) {
                         let job = pending_save::load(&id)?;
                         let operation_id = job.operation_id.clone().filter(|id| trace::valid(id));
-                        return trace::worker(operation_id, || {
+                        return trace::worker(operation_id.clone(), || {
                             trace::stage("recording", "recover-pending-save", "started");
                             let output = job.save(path.as_deref()).inspect_err(|code| {
                                 trace::failure(
@@ -1600,7 +1600,10 @@ pub(crate) async fn screen_recording(
                             .is_err();
                             clear_pending_save(&id);
                             trace::stage("recording", "recover-pending-save", "ok");
-                            Ok((output.path, None, history_failed, false))
+                            // A pending save may have been journaled just before
+                            // the previous process exited. Retire its marker via
+                            // the same success path as a full segment recovery.
+                            Ok((output.path, operation_id, history_failed, false))
                         });
                     }
                     let operation_id = media::recovery_operation(&id);

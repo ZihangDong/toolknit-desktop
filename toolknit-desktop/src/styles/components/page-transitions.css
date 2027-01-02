@@ -2,6 +2,8 @@
   position: fixed;
   z-index: 100000;
   inset: 0;
+  display: grid;
+  place-items: center;
   visibility: hidden;
   pointer-events: none;
   opacity: 0;
@@ -21,6 +23,10 @@
   opacity: 0;
   transition-duration: 350ms;
 }
+
+.tk-page-transition-veil .tk-transition-mascot { animation-play-state: paused; }
+.tk-page-transition-veil:is(.is-active, .is-revealing) .tk-transition-mascot { animation-play-state: running; }
+html.tk-theme-switching .tk-page-transition-veil .tk-transition-mascot { visibility: hidden; }
 
 /* A theme swap changes many computed colors at once. Keep those changes
    atomic under the veil; the veil itself is excluded so its fade remains

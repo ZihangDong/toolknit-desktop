@@ -15,6 +15,8 @@
 
 ## 安装与使用
 
+> **Windows 11 智能应用控制（Smart App Control）** 可能阻止未签名的 3.5.0 安装包。如果看到“应用程序控制策略已阻止此文件”，请保留安全设置，使用[网页版](https://toolknit.com/zh/)或[独立 CLI](https://www.npmjs.com/package/@toolknit/cli)。两者仅覆盖部分桌面功能。需要截图 OCR 或剪贴板历史时，请等待[正式签名](../CODE_SIGNING_POLICY.md)的桌面版本。
+
 覆盖安装时，支持自动退出的空闲实例会安全退出。旧版若仍在运行，请先保存工作并从托盘退出。安装完成页默认勾选启动，可取消，不会因此开启开机自启。
 
 - [Windows x64 通用安装包](https://github.com/ZihangDong/toolknit-desktop/releases/download/v3.5.0/toolknit-desktop_3.5.0_x64-setup.exe) · [SHA-256 校验文件](https://github.com/ZihangDong/toolknit-desktop/releases/download/v3.5.0/toolknit-desktop_3.5.0_x64-setup.exe.sha256) · [官网下载](https://toolknit.com/exe.html)。安装包未进行 Authenticode 签名。带 `current-user` 的附件供应用内按当前用户范围更新使用。

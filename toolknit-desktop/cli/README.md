@@ -4,7 +4,7 @@ ToolKnit CLI 是 ToolKnit Desktop 的命令行与 AI Agent/MCP 调用层。它�
 
 > 桌面端仓库：[ZihangDong/toolknit-desktop](https://github.com/ZihangDong/toolknit-desktop)
 
-当前源码版本为 3.5.0（未发布），与桌面端版本保持一致。npm 当前正式版为 3.3.0，安装命令不会获取尚未发布的源码版本。
+当前源码版本为 3.6.0（未发布），与桌面端版本保持一致。npm 当前正式版为 3.3.0，安装命令不会获取尚未发布的源码版本。
 
 ## 安装
 
@@ -24,7 +24,7 @@ npm install -g @toolknit/cli --registry=https://registry.npmjs.org
 
 ## CLI / MCP 能力
 
-当前开发源码版本为 **3.5.0**（未发布），提供 **78 项 CLI/MCP 能力**，沿用 V3.3 的 Word 转 PDF 等功能。下方安装命令对应已发布的 npm 3.3.0。
+当前开发源码版本为 **3.6.0**（未发布），提供 **78 项 CLI/MCP 能力**，沿用 V3.3 的 Word 转 PDF 等功能。下方安装命令对应已发布的 npm 3.3.0。
 
 已发布 V3.3 提供 **78 项 CLI/MCP 能力**，可独立于桌面端使用。完整名称、参数和桌面覆盖边界见随包提供的 [能力清单](guides/CLI_CAPABILITIES.md)。
 
@@ -163,7 +163,7 @@ V3.3 的作者自有代码（含 PDF 转 Word 引擎和派生适配器）采用 
 
 ### V3.3 新增：Word 转 PDF
 
-npm 正式版 3.3.0 支持 DOC / DOCX 单文件和批量转换。当前 3.5.0 源码还支持 V3.4 加入的 ZIP 批量输入、内部域刷新、水印和输出加密。
+npm 正式版 3.3.0 支持 DOC / DOCX 单文件和批量转换。当前 3.6.0 源码还支持 V3.4 加入的 ZIP 批量输入、内部域刷新、水印和输出加密。
 
 V3.4 新增可选 `encryption` 对象，包含必需的 `password` 和可选 `permissions`，使用本地 AES-256。密码至少 8 个 Unicode 字符、最多 127 个 UTF-8 字节且不含 NUL / CR / LF；每份最多 200 页 / 150 MiB，可与 DOC / DOCX / ZIP、水印和内部域刷新组合。打印支持 false / lowResolution / highResolution，另可设置复制、修改、注释、表单和页面组装；辅助技术访问保留，权限由阅读器遵守。成功返回 `encrypted:true`，失败不发布普通 PDF，取消保留已完成的加密结果。带密码的完整请求通过 `toolknit run toolknit_word_to_pdf --arguments-stdin --json` 接收，拒绝将嵌套口令放进命令行或 `--arguments-file`；不要将口令写入文件、日志和结果路径。再次调用需要重新提供密码；桌面任务中心不保存密码或提供自动重试。
 

@@ -18,7 +18,7 @@ ${[['select','mouse-pointer-2','select'],['rectangle','square','rectangle'],['el
 </div><div class="shot-options"><label class="shot-color"><input id="shotColor" type="color" value="#ef4444" data-i18n-aria-label="home.quickScreenshot.color"></label><label><span ${tr('stroke')}></span><input id="shotStroke" type="range" min="1" max="24" value="3"></label><label><input id="shotFill" type="checkbox"><span ${tr('fill')}></span></label><label><span ${tr('font')}></span><input id="shotFont" type="number" min="8" max="120" value="28"></label><label><span ${tr('mosaicSize')}></span><input id="shotBlock" type="range" min="6" max="48" value="12"></label><label class="shot-language"><span ${tr('targetLanguage')}></span><select id="shotLanguage" data-i18n-aria-label="home.quickScreenshot.targetLanguage"><option value="zh-Hans" ${tr('targetChinese')}></option><option value="en" ${tr('targetEnglish')}></option></select></label><label class="shot-format"><input id="shotJpeg" type="checkbox"><span>JPG</span></label></div></div>
 <div id="shotBusy" class="shot-busy" hidden><div class="shot-spinner"></div><span ${tr('processing')}></span><button id="shotAbort" type="button" ${tr('cancel')}></button></div></section>${dialogMarkup}`;
 export const viewerMarkup=`<section id="shotViewer" class="shot-viewer visible" data-tool-page-chrome aria-hidden="false">
-  ${toolTopbarMarkup({tag:'SCREENSHOT VIEWER · V3.5',closeAttr:'data-shot-back'})}
+  ${toolTopbarMarkup({tag:'SCREENSHOT VIEWER · V3.6',closeAttr:'data-shot-back'})}
   <div class="shot-viewer-preview"><div class="shot-viewer-stage" id="shotViewerStage"><img id="shotViewImage" draggable="false" alt=""></div></div>
   <footer class="shot-viewer-footer">
     <div class="shot-viewer-controls">

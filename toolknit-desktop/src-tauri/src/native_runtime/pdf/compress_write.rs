@@ -65,10 +65,11 @@ pub(crate) async fn begin_pdf_compress_write(
     expected_bytes: u64,
     target_bytes: Option<u64>,
     diagnostic_incident_id: Option<String>,
+    page_mode: Option<crate::native_runtime::pdf_capacity::PdfPageMode>,
 ) -> Result<u64, String> {
     with_pdf_incident(
         diagnostic_incident_id,
-        begin_pdf_compress_write_inner(input_path, directory, expected_bytes, target_bytes),
+        begin_pdf_compress_write_inner(input_path, directory, expected_bytes, target_bytes, page_mode),
     )
     .await
 }
@@ -78,6 +79,7 @@ async fn begin_pdf_compress_write_inner(
     directory: String,
     expected_bytes: u64,
     target_bytes: Option<u64>,
+    page_mode: Option<crate::native_runtime::pdf_capacity::PdfPageMode>,
 ) -> Result<u64, String> {
     let id = WRITE_ID.fetch_add(1, Ordering::SeqCst);
     let guard = begin_owned_conversion(ConversionOwner::PdfCompressWrite(id))
@@ -112,7 +114,8 @@ async fn begin_pdf_compress_write_inner(
         "pdf-compress:timeout"
     })??;
     let expected_pages = super::compress::parse_pdf_compress_page_count(&pages)?;
-    if expected_pages > PDF_COMPRESS_MAX_PAGES {
+    let limit = crate::native_runtime::pdf_capacity::pdf_page_limit(page_mode, true, PDF_COMPRESS_MAX_PAGES as usize);
+    if limit.is_some_and(|limit| expected_pages as usize > limit) {
         return Err("pdf-compress:too-many-pages".into());
     }
     let directory = std::path::PathBuf::from(directory);
@@ -398,6 +401,7 @@ mod tests {
                 candidate.len() as u64,
                 Some(51200),
                 None,
+                None,
             )
             .await
             .unwrap();
@@ -439,6 +443,7 @@ mod tests {
             60000,
             Some(51200),
             None,
+            None,
         )
         .await
         .is_err());
@@ -447,6 +452,7 @@ mod tests {
                 input.to_string_lossy().into(),
                 fixture.0.to_string_lossy().into(),
                 12,
+                None,
                 None,
                 None,
             )

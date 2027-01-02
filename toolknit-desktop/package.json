@@ -1,13 +1,14 @@
 {
   "name": "toolknit-desktop",
   "private": true,
-  "version": "3.5.0",
+  "version": "3.6.0",
   "license": "MIT",
   "type": "module",
   "engines": {
     "node": ">=22.13.0"
   },
   "scripts": {
+    "test:expanded-tools-browser": "node scripts/test-expanded-tools-browser.mjs",
     "test:enhancements": "node scripts/test-enhancements.mjs && node scripts/generate-icon-registry.mjs --check",
     "test:enhancements-browser": "node scripts/test-enhancements-browser.mjs",
     "test:workbench": "node scripts/test-workbench.mjs",
@@ -33,11 +34,15 @@
     "test:pdf-concurrency-browser": "node scripts/test-pdf-concurrency-browser.mjs",
     "test:pdf-to-ppt": "node scripts/test-pdf-to-ppt.mjs",
     "test:pdf-to-ppt-browser": "node scripts/test-pdf-to-ppt-browser.mjs",
+    "test:pdf-capacity": "node scripts/test-pdf-capacity.mjs",
+    "test:pdf-capacity-browser": "node scripts/test-pdf-capacity-browser.mjs",
     "test:pdf-to-image": "node scripts/test-pdf-to-image-core.mjs && node scripts/test-pdf-to-image-export-modes.mjs",
     "test:pdf-to-image-tool-contract": "node scripts/test-pdf-to-image-tool-contract.mjs",
     "test:pdf-to-scan": "node scripts/test-pdf-to-scan-core.mjs",
     "test:pdf-to-scan-tool-contract": "node scripts/test-pdf-to-scan-tool-contract.mjs",
     "test:pdf-to-scan-browser": "node scripts/test-pdf-to-scan-browser.mjs",
+    "test:document-scan": "node scripts/test-document-scan.mjs",
+    "test:document-scan-browser": "node scripts/test-document-scan-browser.mjs",
     "test:image-to-pdf": "node scripts/test-image-to-pdf-core.mjs && node scripts/test-image-to-pdf-contract.mjs && node scripts/test-image-resolution.mjs",
     "test:image-to-pdf-browser": "node scripts/test-image-to-pdf-browser.mjs",
     "test:pdf-editor-creation-browser": "node scripts/test-pdf-editor-creation-browser.mjs",
@@ -147,6 +152,7 @@
     "test:ppt-browser-lifecycle": "node scripts/test-ppt-browser-lifecycle.mjs",
     "test:ppt-draft": "node scripts/test-ppt-draft-core.mjs && node scripts/test-ppt-draft-runtime.mjs",
     "test:dependencies": "node scripts/test-dependency-contract.mjs",
+    "test:dependencies-browser": "node scripts/test-dependency-browser.mjs",
     "test:hardware-gpu-display": "node scripts/test-hardware-gpu-display.mjs",
     "test:task-runtime": "node scripts/test-task-runtime.mjs",
     "test:help": "node scripts/test-help-center.mjs",
@@ -180,6 +186,7 @@
     "test:preview-viewport": "node scripts/test-preview-viewport.mjs",
     "test:shared-input-focus-browser": "node scripts/test-shared-input-focus-browser.mjs",
     "test:animation-policy": "node scripts/test-animation-policy.mjs",
+    "test:home-weaving-browser": "node scripts/test-home-weaving-browser.mjs",
     "test:system-cleanup": "node scripts/test-system-cleanup-runtime.mjs",
     "test:cleanup-tools-contract": "node scripts/test-cleanup-tools-contract.mjs",
     "test:duplicate-file-cleanup": "node scripts/test-duplicate-file-cleanup.mjs",
@@ -298,8 +305,10 @@
     "docx": "9.12.0",
     "dompurify": "^3.5.1",
     "exceljs": "^4.4.0",
+    "exifr": "7.1.3",
     "fontkit": "^2.0.4",
     "js-md2": "^0.2.2",
+    "jsqr": "1.4.0",
     "jszip": "^3.10.1",
     "katex": "^0.18.4",
     "lucide": "^0.469.0",
@@ -308,9 +317,11 @@
     "mermaid": "^12.2.0",
     "music-tempo": "^1.0.3",
     "ogl": "^1.0.11",
+    "papaparse": "5.7.2",
     "pdf-lib": "^1.17.1",
     "pdf-lib-plus-encrypt": "^1.1.0",
     "pdfjs-dist": "6.2.108",
+    "qrcode": "1.5.4",
     "realtime-bpm-analyzer": "^5.0.15",
     "sharp": "0.35.5",
     "sm-crypto": "^0.5.6",
@@ -324,7 +335,8 @@
       "unzipper": "0.12.5"
     },
     "readdir-glob": {
-      "minimatch": "11.0.10"
+      ".": "3.0.1",
+      "minimatch": "11.0.33"
     }
   }
 }

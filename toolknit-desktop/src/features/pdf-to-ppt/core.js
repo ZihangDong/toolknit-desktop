@@ -10,12 +10,12 @@ export function validatePptInput(file) {
   if (!file || !/\.pdf$/i.test(file.name || '') || !Number.isFinite(file.size) || file.size < 5) throw pptError('invalid');
   if (file.size > PDF_PPT_LIMITS.inputBytes) throw pptError('input-large');
 }
-export function validatePptPages(count) {
+export function validatePptPages(count, limit = PDF_PPT_LIMITS.pages) {
   if (!Number.isInteger(count) || count < 1) throw pptError('invalid');
-  if (count > PDF_PPT_LIMITS.pages) throw pptError('pages-large');
+  if (count > limit) throw pptError('pages-large');
 }
-export function pptPageRange(text, count) {
-  validatePptPages(count);
+export function pptPageRange(text, count, limit) {
+  validatePptPages(count, limit);
   const value = String(text).trim();
   if (value.length > 1000) throw pptError('range');
   if (!value) return Array.from({ length: count }, (_, i) => i + 1);

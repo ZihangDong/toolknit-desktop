@@ -1,7 +1,9 @@
+import { appPdfPageLimit } from './core/limits/pdf-capacity.js';
+
 export const PDF_COMPRESS_LIMITS = Object.freeze({
   maxFiles: 10,
   maxInputBytes: 150 * 1024 * 1024,
-  maxPages: 500
+  get maxPages() { return appPdfPageLimit('heavy', 500); }
 });
 
 export const PDF_COMPRESS_LEVELS = new Set(['low', 'medium', 'high']);

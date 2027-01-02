@@ -1,3 +1,4 @@
+import { preparePdfCapacity } from '../../app/pdf-capacity-runtime.js';
 import { readLimitedBinaryFile } from '../../platform/binary-input.js';
 import pdfWorkerUrl from 'pdfjs-dist/legacy/build/pdf.worker.mjs?url';
 import { applyTranslations, onLangChange, t } from '../../i18n.js';
@@ -376,7 +377,9 @@ export function createPdfTextMarkdownController({
       selectedFile.size = selectedBytes.byteLength;
       renderFile();
       const documentHandle = await loadPdf(selectedBytes, owner, requestRevision);
-      if (documentHandle.numPages > PDF_TEXT_LIMITS.maxPages) throw errorWithCode('document-too-large');
+      const decision = await preparePdfCapacity({ tool: 'pdf-text-extract', workload: 'ordinary', stage: 'import', pages: documentHandle.numPages });
+      if (!isOpen(owner) || requestRevision !== revision) return false;
+      if (!decision.allowed) throw errorWithCode('document-too-large');
       pageCount && (pageCount.textContent = String(documentHandle.numPages));
       textLayer && (textLayer.textContent = localize('sourcePending'));
       sourceType && (sourceType.textContent = localize('sourcePending'));

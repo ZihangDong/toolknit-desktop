@@ -204,5 +204,22 @@ export function cropStatesEqual(left, right, epsilon = 0.001) {
   return left.rotation === right.rotation
     && Boolean(left.flipHorizontal) === Boolean(right.flipHorizontal)
     && Boolean(left.flipVertical) === Boolean(right.flipVertical)
+    && left.ratioMode === right.ratioMode
+    && (left.ratioMode !== 'custom' || left.ratioWidth === right.ratioWidth && left.ratioHeight === right.ratioHeight)
     && rectKeys.every(key => Math.abs(finite(left.rect?.[key]) - finite(right.rect?.[key])) <= epsilon);
+}
+export function resolveCropOutput(crop, widthValue = '', heightValue = '', circle = false) {
+  const width = widthValue === '' ? 0 : Number(widthValue);
+  const height = heightValue === '' ? 0 : Number(heightValue);
+  if ((widthValue !== '' && (!Number.isSafeInteger(width) || width < 1)) ||
+      (heightValue !== '' && (!Number.isSafeInteger(height) || height < 1))) throw new Error('image-crop:invalid-output-size');
+  const sourceWidth = circle ? Math.min(crop.width, crop.height) : crop.width;
+  const sourceHeight = circle ? sourceWidth : crop.height;
+  const result = {
+    width: width || (height ? Math.max(1, Math.round(height * sourceWidth / sourceHeight)) : sourceWidth),
+    height: height || (width ? Math.max(1, Math.round(width * sourceHeight / sourceWidth)) : sourceHeight)
+  };
+  if (result.width > 65535 || result.height > 65535 || result.width * result.height > 160_000_000 ||
+      (circle && result.width !== result.height)) throw new Error('image-crop:invalid-output-size');
+  return result;
 }

@@ -9,6 +9,7 @@ import {
   moveCropRect,
   resizeCropRect,
   rotateCropRect,
+  resolveCropOutput,
   snapCropToCenter,
   sourceRectToDisplay,
   transformedImageSize
@@ -46,3 +47,8 @@ assert.deepEqual(exportCropRect({ x: 0.4, y: 1.6, width: 1199.7, height: 798.8 }
 assert.equal(cropStatesEqual({ rotation: 0, rect: { x: 1, y: 2, width: 3, height: 4 } }, { rotation: 0, rect: { x: 1.0001, y: 2, width: 3, height: 4 } }), true);
 
 console.log('Image crop geometry tests passed.');
+assert.deepEqual(resolveCropOutput({ width: 1200, height: 800 }, '600', ''), { width: 600, height: 400 });
+assert.deepEqual(resolveCropOutput({ width: 1200, height: 800 }, '', '200'), { width: 300, height: 200 });
+assert.deepEqual(resolveCropOutput({ width: 600, height: 601 }, '128', '', true), { width: 128, height: 128 });
+assert.throws(() => resolveCropOutput({ width: 600, height: 600 }, '128', '64', true), /invalid-output-size/);
+assert.throws(() => resolveCropOutput({ width: 600, height: 600 }, '1.5', ''), /invalid-output-size/);

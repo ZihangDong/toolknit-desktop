@@ -24,7 +24,7 @@
       }
     </script>
     <style data-tk-startup-style>
-      /* Critical first-paint UI: no external font, image or icon dependency. */
+      /* Critical first-paint UI using the small bundled mascot sprite. */
       #appStartupMask { display: none; }
       html[data-tk-startup] #appStartupMask {
         position: fixed;
@@ -40,14 +40,13 @@
       }
       html[data-tk-startup="revealing"] #appStartupMask { opacity: 0; }
       .tk-startup-spinner {
-        box-sizing: border-box;
-        width: 36px;
-        height: 36px;
-        border: 3px solid currentColor;
-        border-right-color: transparent;
-        border-radius: 50%;
-        animation: tk-startup-spin 800ms linear infinite;
+        width: 76.5px;
+        height: 120px;
+        background: url('/assets/spider.png') 0 0 / 306px 120px no-repeat;
+        image-rendering: pixelated;
+        animation: tk-startup-spider .7s steps(3, end) infinite alternate;
       }
+      html[data-theme="dark"] .tk-startup-spinner { filter: drop-shadow(0 0 1px var(--tk-ink)); }
       .tk-startup-label {
         position: absolute;
         width: 1px;
@@ -56,7 +55,7 @@
         clip-path: inset(50%);
         white-space: nowrap;
       }
-      @keyframes tk-startup-spin { to { transform: rotate(360deg); } }
+      @keyframes tk-startup-spider { to { background-position: -229.5px 0; } }
       @media (prefers-reduced-motion: reduce) {
         .tk-startup-spinner { animation: none; }
       }
@@ -324,14 +323,6 @@
     <!-- ===== Color Extractor Page ===== -->
         <!-- colorExtractorOverlay mounts with its lazy feature. -->
 
-    <!-- Desktop-wide screen picker window content -->
-     <div id="screenPickerOverlay" aria-hidden="true" data-i18n-aria-label="home.colorExtractor.screenPickerAria" aria-label="屏幕取色器">
-      <canvas id="screenPickerCanvas"></canvas>
-      <div class="screen-picker-crosshair" aria-hidden="true"></div>
-      <div class="screen-picker-readout"><span class="screen-picker-readout-swatch" id="screenPickerReadoutSwatch"></span><strong id="screenPickerReadoutHex">#000000</strong><span id="screenPickerReadoutRgb">rgb(0, 0, 0)</span></div>
-       <div class="screen-picker-help"><i data-lucide="move"></i><span data-i18n="home.colorExtractor.screenPickerHelp">拖动准星定位 · 松开取色 · Esc 取消</span></div>
-       <div class="screen-picker-locked" id="screenPickerLocked" hidden><i data-lucide="check"></i><span data-i18n="home.colorExtractor.screenPickerLocked">颜色已锁定</span><button type="button" id="screenPickerFinishBtn" data-i18n="home.colorExtractor.screenPickerFinish">完成取色</button></div>
-    </div>
 
     <!-- ===== Text Stats Page ===== -->
         <!-- textStatsOverlay mounts with its lazy feature. -->
@@ -406,7 +397,7 @@
         <button class="home-v2-brand" type="button" data-home-return aria-label="ToolKnit 首页">
           <img src="/logo.png" alt="" />
           <span class="home-v2-brand-name">ToolKnit</span>
-          <span class="home-v2-brand-version">3.5</span>
+          <span class="home-v2-brand-version">3.6</span>
         </button>
         <div class="home-v2-top-actions">
           <button class="home-v2-nav-link" type="button" data-home-link="website">
@@ -500,7 +491,7 @@
               <i data-lucide="settings"></i>
             </div>
           </div>
-          <div class="version-text" id="sidebarVersion">v3.5.0</div>
+          <div class="version-text" id="sidebarVersion">v3.6.0</div>
         </div>
       </div>
       <div class="divider"></div>
@@ -670,7 +661,7 @@
               </section>
 
               <footer class="footer-note">
-                <span>TOOLKNIT DESKTOP 3.5.0 / UI CONCEPT 01</span>
+                <span>TOOLKNIT DESKTOP 3.6.0 / UI CONCEPT 01</span>
                 <span>FILES STAY ON YOUR DEVICE</span>
               </footer>
             </div>
@@ -800,6 +791,17 @@
                   <div class="audio-list-icon"><i data-lucide="file-spreadsheet"></i></div>
                   <div class="audio-list-info"><div class="audio-list-title" data-i18n="home.toolNames.pdfToExcel">PDF 转 Excel</div><div class="audio-list-desc" data-i18n="home.toolNames.pdfToExcelDesc">提取 PDF 表格并导出为可编辑工作簿</div></div>
                   <div class="audio-list-right"><div class="audio-list-tags"><span class="audio-tag" data-i18n="home.toolNames.pdfCategoryTag">PDF工具</span><span class="tool-badge badge-new" data-i18n="home.toolNames.badgeNew">新</span></div><div class="audio-list-meta" data-i18n="home.toolNames.pdfToExcelMeta">文字提取 / 扫描 OCR / 按页分表</div></div>
+                </div>
+                <div class="audio-list-item" data-tool="document-scan" role="button" tabindex="0" data-i18n-aria-label="home.toolNames.documentScan">
+                  <div class="audio-list-icon"><i data-lucide="printer"></i></div>
+                  <div class="audio-list-info">
+                    <div class="audio-list-title" data-i18n="home.toolNames.documentScan">文档扫描</div>
+                    <div class="audio-list-desc" data-i18n="home.toolNames.documentScanDesc">连接扫描仪，补扫并整理图片和 PDF</div>
+                  </div>
+                  <div class="audio-list-right">
+                    <div class="audio-list-tags"><span class="audio-tag" data-i18n="home.toolNames.pdfCategoryTag">PDF工具</span></div>
+                    <div class="audio-list-meta" data-i18n="home.toolNames.documentScanMeta">多设备 / 页面整理 / 导出</div>
+                  </div>
                 </div>
                 <div class="audio-list-item" data-tool="image-to-pdf" role="button" tabindex="0" data-i18n-aria-label="home.toolNames.imagePdf">
                   <div class="audio-list-icon"><i data-lucide="images"></i></div>
@@ -948,6 +950,36 @@
                     </div>
                     <div class="audio-list-meta" data-i18n="home.toolNames.excelToPdfMeta">工作表范围 / A4 / 横竖版 / 本地渲染</div>
                   </div>
+                </div>
+                <div class="audio-list-item" data-tool="invoice-print" role="button" tabindex="0" data-i18n-aria-label="home.expandedTools.invoice-print.title">
+                  <div class="audio-list-icon"><i data-lucide="receipt"></i></div>
+                  <div class="audio-list-info"><div class="audio-list-title" data-i18n="home.expandedTools.invoice-print.title">发票合并打印</div><div class="audio-list-desc" data-i18n="home.expandedTools.invoice-print.desc">发票和票据自动排版，导出 A4 PDF</div></div>
+                  <div class="audio-list-right"><div class="audio-list-tags"><span class="audio-tag" data-i18n="home.toolNames.pdfCategoryTag">PDF 工具</span><span class="tool-badge badge-new" data-i18n="home.toolNames.badgeNew">新</span></div></div>
+                </div>
+                <div class="audio-list-item" data-tool="id-card-copy" role="button" tabindex="0" data-i18n-aria-label="home.expandedTools.id-card-copy.title">
+                  <div class="audio-list-icon"><i data-lucide="contact"></i></div>
+                  <div class="audio-list-info"><div class="audio-list-title" data-i18n="home.expandedTools.id-card-copy.title">身份证复印件</div><div class="audio-list-desc" data-i18n="home.expandedTools.id-card-copy.desc">正反面 1:1 排版、防盗水印</div></div>
+                  <div class="audio-list-right"><div class="audio-list-tags"><span class="audio-tag" data-i18n="home.toolNames.pdfCategoryTag">PDF 工具</span><span class="tool-badge badge-new" data-i18n="home.toolNames.badgeNew">新</span></div></div>
+                </div>
+                <div class="audio-list-item" data-tool="pdf-translate" role="button" tabindex="0" data-i18n-aria-label="home.expandedTools.pdf-translate.title">
+                  <div class="audio-list-icon"><i data-lucide="languages"></i></div>
+                  <div class="audio-list-info"><div class="audio-list-title" data-i18n="home.expandedTools.pdf-translate.title">PDF 翻译</div><div class="audio-list-desc" data-i18n="home.expandedTools.pdf-translate.desc">本地翻译与原文对照 PDF 导出</div></div>
+                  <div class="audio-list-right"><div class="audio-list-tags"><span class="audio-tag" data-i18n="home.toolNames.pdfCategoryTag">PDF 工具</span><span class="tool-badge badge-new" data-i18n="home.toolNames.badgeNew">新</span></div></div>
+                </div>
+                <div class="audio-list-item" data-tool="pdf-text-outlines" role="button" tabindex="0" data-i18n-aria-label="home.expandedTools.pdf-text-outlines.title">
+                  <div class="audio-list-icon"><i data-lucide="type"></i></div>
+                  <div class="audio-list-info"><div class="audio-list-title" data-i18n="home.expandedTools.pdf-text-outlines.title">PDF 文字转曲</div><div class="audio-list-desc" data-i18n="home.expandedTools.pdf-text-outlines.desc">将文字转为路径以便印刷交付</div></div>
+                  <div class="audio-list-right"><div class="audio-list-tags"><span class="audio-tag" data-i18n="home.toolNames.pdfCategoryTag">PDF 工具</span><span class="tool-badge badge-new" data-i18n="home.toolNames.badgeNew">新</span></div></div>
+                </div>
+                <div class="audio-list-item" data-tool="djvu-to-pdf" role="button" tabindex="0" data-i18n-aria-label="home.expandedTools.djvu-to-pdf.title">
+                  <div class="audio-list-icon"><i data-lucide="file-scan"></i></div>
+                  <div class="audio-list-info"><div class="audio-list-title" data-i18n="home.expandedTools.djvu-to-pdf.title">DjVu 转 PDF</div><div class="audio-list-desc" data-i18n="home.expandedTools.djvu-to-pdf.desc">扫描书籍与文档转换</div></div>
+                  <div class="audio-list-right"><div class="audio-list-tags"><span class="audio-tag" data-i18n="home.toolNames.pdfCategoryTag">PDF 工具</span><span class="tool-badge badge-new" data-i18n="home.toolNames.badgeNew">新</span></div></div>
+                </div>
+                <div class="audio-list-item" data-tool="signature-maker" role="button" tabindex="0" data-i18n-aria-label="home.expandedTools.signature-maker.title">
+                  <div class="audio-list-icon"><i data-lucide="signature"></i></div>
+                  <div class="audio-list-info"><div class="audio-list-title" data-i18n="home.expandedTools.signature-maker.title">签名生成器</div><div class="audio-list-desc" data-i18n="home.expandedTools.signature-maker.desc">手写签名、透明 PNG 与 PDF 放置</div></div>
+                  <div class="audio-list-right"><div class="audio-list-tags"><span class="audio-tag" data-i18n="home.toolNames.pdfCategoryTag">PDF 工具</span><span class="tool-badge badge-new" data-i18n="home.toolNames.badgeNew">新</span></div></div>
                 </div>
               </div>
             </div>
@@ -1166,6 +1198,41 @@
                     <div class="audio-list-meta">SVG / PNG · 本地设计</div>
                   </div>
                 </div>
+                <div class="audio-list-item" data-tool="image-editor" role="button" tabindex="0" data-i18n-aria-label="home.expandedTools.image-editor.title">
+                  <div class="audio-list-icon"><i data-lucide="edit"></i></div>
+                  <div class="audio-list-info"><div class="audio-list-title" data-i18n="home.expandedTools.image-editor.title">图片编辑器</div><div class="audio-list-desc" data-i18n="home.expandedTools.image-editor.desc">图层、文字、画笔与基础调色</div></div>
+                  <div class="audio-list-right"><div class="audio-list-tags"><span class="audio-tag" data-i18n="home.toolNames.imageCategoryTag">图像工具</span><span class="tool-badge badge-new" data-i18n="home.toolNames.badgeNew">新</span></div></div>
+                </div>
+                <div class="audio-list-item" data-tool="image-watermark" role="button" tabindex="0" data-i18n-aria-label="home.expandedTools.image-watermark.title">
+                  <div class="audio-list-icon"><i data-lucide="stamp"></i></div>
+                  <div class="audio-list-info"><div class="audio-list-title" data-i18n="home.expandedTools.image-watermark.title">图片批量加水印</div><div class="audio-list-desc" data-i18n="home.expandedTools.image-watermark.desc">文字、Logo 水印与批量导出</div></div>
+                  <div class="audio-list-right"><div class="audio-list-tags"><span class="audio-tag" data-i18n="home.toolNames.imageCategoryTag">图像工具</span><span class="tool-badge badge-new" data-i18n="home.toolNames.badgeNew">新</span></div></div>
+                </div>
+                <div class="audio-list-item" data-tool="image-upscale" role="button" tabindex="0" data-i18n-aria-label="home.expandedTools.image-upscale.title">
+                  <div class="audio-list-icon"><i data-lucide="image-up"></i></div>
+                  <div class="audio-list-info"><div class="audio-list-title" data-i18n="home.expandedTools.image-upscale.title">图片变清晰</div><div class="audio-list-desc" data-i18n="home.expandedTools.image-upscale.desc">图片放大、清晰度增强与本地超分</div></div>
+                  <div class="audio-list-right"><div class="audio-list-tags"><span class="audio-tag" data-i18n="home.toolNames.imageCategoryTag">图像工具</span><span class="tool-badge badge-new" data-i18n="home.toolNames.badgeNew">新</span></div></div>
+                </div>
+                <div class="audio-list-item" data-tool="id-photo" role="button" tabindex="0" data-i18n-aria-label="home.expandedTools.id-photo.title">
+                  <div class="audio-list-icon"><i data-lucide="user"></i></div>
+                  <div class="audio-list-info"><div class="audio-list-title" data-i18n="home.expandedTools.id-photo.title">证件照制作</div><div class="audio-list-desc" data-i18n="home.expandedTools.id-photo.desc">标准尺寸、背景颜色与打印排版</div></div>
+                  <div class="audio-list-right"><div class="audio-list-tags"><span class="audio-tag" data-i18n="home.toolNames.imageCategoryTag">图像工具</span><span class="tool-badge badge-new" data-i18n="home.toolNames.badgeNew">新</span></div></div>
+                </div>
+                <div class="audio-list-item" data-tool="image-remove-watermark" role="button" tabindex="0" data-i18n-aria-label="home.expandedTools.image-remove-watermark.title">
+                  <div class="audio-list-icon"><i data-lucide="eraser"></i></div>
+                  <div class="audio-list-info"><div class="audio-list-title" data-i18n="home.expandedTools.image-remove-watermark.title">图片智能去水印</div><div class="audio-list-desc" data-i18n="home.expandedTools.image-remove-watermark.desc">手动选择区域并进行本地修复</div></div>
+                  <div class="audio-list-right"><div class="audio-list-tags"><span class="audio-tag" data-i18n="home.toolNames.imageCategoryTag">图像工具</span><span class="tool-badge badge-new" data-i18n="home.toolNames.badgeNew">新</span></div></div>
+                </div>
+                <div class="audio-list-item" data-tool="image-grid-split" role="button" tabindex="0" data-i18n-aria-label="home.expandedTools.image-grid-split.title">
+                  <div class="audio-list-icon"><i data-lucide="grid-2x2"></i></div>
+                  <div class="audio-list-info"><div class="audio-list-title" data-i18n="home.expandedTools.image-grid-split.title">图片切割</div><div class="audio-list-desc" data-i18n="home.expandedTools.image-grid-split.desc">九宫格与自定义网格批量导出</div></div>
+                  <div class="audio-list-right"><div class="audio-list-tags"><span class="audio-tag" data-i18n="home.toolNames.imageCategoryTag">图像工具</span><span class="tool-badge badge-new" data-i18n="home.toolNames.badgeNew">新</span></div></div>
+                </div>
+                <div class="audio-list-item" data-tool="image-metadata" role="button" tabindex="0" data-i18n-aria-label="home.expandedTools.image-metadata.title">
+                  <div class="audio-list-icon"><i data-lucide="file-search"></i></div>
+                  <div class="audio-list-info"><div class="audio-list-title" data-i18n="home.expandedTools.image-metadata.title">图片元数据管理</div><div class="audio-list-desc" data-i18n="home.expandedTools.image-metadata.desc">查看、导出和清除 EXIF 等元数据</div></div>
+                  <div class="audio-list-right"><div class="audio-list-tags"><span class="audio-tag" data-i18n="home.toolNames.imageCategoryTag">图像工具</span><span class="tool-badge badge-new" data-i18n="home.toolNames.badgeNew">新</span></div></div>
+                </div>
               </div>
             </div>
           </div>
@@ -1295,6 +1362,16 @@
                 <div class="audio-list-item" data-tool="video-gif" role="button" tabindex="0">
                   <div class="audio-list-icon"><i data-lucide="film"></i></div><div class="audio-list-info"><div class="audio-list-title">视频截取 GIF</div><div class="audio-list-desc">起止帧选择 / 最长 30 秒 / 逐帧预览</div></div><div class="audio-list-right"><div class="audio-list-tags"><span class="audio-tag">视频工具</span><span class="tool-badge badge-new">新</span></div><div class="audio-list-meta">调色板优化 / 循环 GIF / 本地导出</div></div>
                 </div>
+                <div class="audio-list-item" data-tool="video-compress" role="button" tabindex="0" data-i18n-aria-label="home.expandedTools.video-compress.title">
+                  <div class="audio-list-icon"><i data-lucide="shrink"></i></div>
+                  <div class="audio-list-info"><div class="audio-list-title" data-i18n="home.expandedTools.video-compress.title">视频压缩</div><div class="audio-list-desc" data-i18n="home.expandedTools.video-compress.desc">画质、分辨率与目标体积控制</div></div>
+                  <div class="audio-list-right"><div class="audio-list-tags"><span class="audio-tag" data-i18n="home.toolNames.videoCategoryTag">视频工具</span><span class="tool-badge badge-new" data-i18n="home.toolNames.badgeNew">新</span></div></div>
+                </div>
+                <div class="audio-list-item" data-tool="video-watermark" role="button" tabindex="0" data-i18n-aria-label="home.expandedTools.video-watermark.title">
+                  <div class="audio-list-icon"><i data-lucide="stamp"></i></div>
+                  <div class="audio-list-info"><div class="audio-list-title" data-i18n="home.expandedTools.video-watermark.title">视频加水印</div><div class="audio-list-desc" data-i18n="home.expandedTools.video-watermark.desc">文字或 Logo 水印与位置设置</div></div>
+                  <div class="audio-list-right"><div class="audio-list-tags"><span class="audio-tag" data-i18n="home.toolNames.videoCategoryTag">视频工具</span><span class="tool-badge badge-new" data-i18n="home.toolNames.badgeNew">新</span></div></div>
+                </div>
               </div>
             </div>
           </div>
@@ -1378,6 +1455,11 @@
                     </div>
                     <div class="audio-list-meta" data-i18n="home.toolNames.textFormatMeta">大小写 / 去空行 / 排序去重 / 行号</div>
                   </div>
+                </div>
+                <div class="audio-list-item" data-tool="text-to-speech" role="button" tabindex="0" data-i18n-aria-label="home.expandedTools.text-to-speech.title">
+                  <div class="audio-list-icon"><i data-lucide="speech"></i></div>
+                  <div class="audio-list-info"><div class="audio-list-title" data-i18n="home.expandedTools.text-to-speech.title">文本转语音</div><div class="audio-list-desc" data-i18n="home.expandedTools.text-to-speech.desc">本地朗读、语速设置、WAV 导出</div></div>
+                  <div class="audio-list-right"><div class="audio-list-tags"><span class="audio-tag" data-i18n="home.toolNames.textCategoryTag">文本工具</span><span class="tool-badge badge-new" data-i18n="home.toolNames.badgeNew">新</span></div></div>
                 </div>
               </div>
             </div>
@@ -1468,6 +1550,21 @@
                     <div class="audio-list-meta" data-i18n="home.toolNames.passwordGenMeta">安全 / 随机 / 自定义</div>
                   </div>
                 </div>
+                <div class="audio-list-item" data-tool="unit-converter" role="button" tabindex="0" data-i18n-aria-label="home.expandedTools.unit-converter.title">
+                  <div class="audio-list-icon"><i data-lucide="scale"></i></div>
+                  <div class="audio-list-info"><div class="audio-list-title" data-i18n="home.expandedTools.unit-converter.title">单位换算器</div><div class="audio-list-desc" data-i18n="home.expandedTools.unit-converter.desc">长度、面积、重量、温度、容量换算</div></div>
+                  <div class="audio-list-right"><div class="audio-list-tags"><span class="audio-tag" data-i18n="home.toolNames.calcCategoryTag">计算工具</span><span class="tool-badge badge-new" data-i18n="home.toolNames.badgeNew">新</span></div></div>
+                </div>
+                <div class="audio-list-item" data-tool="number-to-words" role="button" tabindex="0" data-i18n-aria-label="home.expandedTools.number-to-words.title">
+                  <div class="audio-list-icon"><i data-lucide="currency"></i></div>
+                  <div class="audio-list-info"><div class="audio-list-title" data-i18n="home.expandedTools.number-to-words.title">数字转大写金额</div><div class="audio-list-desc" data-i18n="home.expandedTools.number-to-words.desc">人民币大写及英文金额、数字拼写</div></div>
+                  <div class="audio-list-right"><div class="audio-list-tags"><span class="audio-tag" data-i18n="home.toolNames.calcCategoryTag">计算工具</span><span class="tool-badge badge-new" data-i18n="home.toolNames.badgeNew">新</span></div></div>
+                </div>
+                <div class="audio-list-item" data-tool="percentage-calculator" role="button" tabindex="0" data-i18n-aria-label="home.expandedTools.percentage-calculator.title">
+                  <div class="audio-list-icon"><i data-lucide="percent"></i></div>
+                  <div class="audio-list-info"><div class="audio-list-title" data-i18n="home.expandedTools.percentage-calculator.title">百分比计算器</div><div class="audio-list-desc" data-i18n="home.expandedTools.percentage-calculator.desc">占比、增长率、折扣与反算</div></div>
+                  <div class="audio-list-right"><div class="audio-list-tags"><span class="audio-tag" data-i18n="home.toolNames.calcCategoryTag">计算工具</span><span class="tool-badge badge-new" data-i18n="home.toolNames.badgeNew">新</span></div></div>
+                </div>
               </div>
             </div>
           </div>
@@ -1539,6 +1636,31 @@
                     </div>
                     <div class="audio-list-meta" data-i18n="home.toolNames.typingTestMeta">中英文词库 / 难度分级 / 音效反馈</div>
                   </div>
+                </div>
+                <div class="audio-list-item" data-tool="qr-tool" role="button" tabindex="0" data-i18n-aria-label="home.expandedTools.qr-tool.title">
+                  <div class="audio-list-icon"><i data-lucide="square-code"></i></div>
+                  <div class="audio-list-info"><div class="audio-list-title" data-i18n="home.expandedTools.qr-tool.title">二维码工具</div><div class="audio-list-desc" data-i18n="home.expandedTools.qr-tool.desc">二维码生成、文件或剪贴板识别</div></div>
+                  <div class="audio-list-right"><div class="audio-list-tags"><span class="audio-tag" data-i18n="home.toolNames.creativeCategoryTag">创意工具</span><span class="tool-badge badge-new" data-i18n="home.toolNames.badgeNew">新</span></div></div>
+                </div>
+                <div class="audio-list-item" data-tool="csv-chart" role="button" tabindex="0" data-i18n-aria-label="home.expandedTools.csv-chart.title">
+                  <div class="audio-list-icon"><i data-lucide="bar-chart-3"></i></div>
+                  <div class="audio-list-info"><div class="audio-list-title" data-i18n="home.expandedTools.csv-chart.title">CSV 图表生成器</div><div class="audio-list-desc" data-i18n="home.expandedTools.csv-chart.desc">导入数据生成柱形、折线与饼图</div></div>
+                  <div class="audio-list-right"><div class="audio-list-tags"><span class="audio-tag" data-i18n="home.toolNames.creativeCategoryTag">创意工具</span><span class="tool-badge badge-new" data-i18n="home.toolNames.badgeNew">新</span></div></div>
+                </div>
+                <div class="audio-list-item" data-tool="whiteboard" role="button" tabindex="0" data-i18n-aria-label="home.expandedTools.whiteboard.title">
+                  <div class="audio-list-icon"><i data-lucide="presentation"></i></div>
+                  <div class="audio-list-info"><div class="audio-list-title" data-i18n="home.expandedTools.whiteboard.title">白板</div><div class="audio-list-desc" data-i18n="home.expandedTools.whiteboard.desc">自由绘制、图形、文字与保存</div></div>
+                  <div class="audio-list-right"><div class="audio-list-tags"><span class="audio-tag" data-i18n="home.toolNames.creativeCategoryTag">创意工具</span><span class="tool-badge badge-new" data-i18n="home.toolNames.badgeNew">新</span></div></div>
+                </div>
+                <div class="audio-list-item" data-tool="gradient-maker" role="button" tabindex="0" data-i18n-aria-label="home.expandedTools.gradient-maker.title">
+                  <div class="audio-list-icon"><i data-lucide="blend"></i></div>
+                  <div class="audio-list-info"><div class="audio-list-title" data-i18n="home.expandedTools.gradient-maker.title">渐变生成器</div><div class="audio-list-desc" data-i18n="home.expandedTools.gradient-maker.desc">线性与径向渐变、CSS 和图片导出</div></div>
+                  <div class="audio-list-right"><div class="audio-list-tags"><span class="audio-tag" data-i18n="home.toolNames.creativeCategoryTag">创意工具</span><span class="tool-badge badge-new" data-i18n="home.toolNames.badgeNew">新</span></div></div>
+                </div>
+                <div class="audio-list-item" data-tool="screen-measure" role="button" tabindex="0" data-i18n-aria-label="home.expandedTools.screen-measure.title">
+                  <div class="audio-list-icon"><i data-lucide="ruler"></i></div>
+                  <div class="audio-list-info"><div class="audio-list-title" data-i18n="home.expandedTools.screen-measure.title">屏幕测量工具</div><div class="audio-list-desc" data-i18n="home.expandedTools.screen-measure.desc">截图像素距离、角度及比例测量</div></div>
+                  <div class="audio-list-right"><div class="audio-list-tags"><span class="audio-tag" data-i18n="home.toolNames.creativeCategoryTag">创意工具</span><span class="tool-badge badge-new" data-i18n="home.toolNames.badgeNew">新</span></div></div>
                 </div>
               </div>
             </div>
@@ -1630,6 +1752,21 @@
                     </div>
                     <div class="audio-list-meta" data-i18n="home.toolNames.cDriveCleanupMeta">临时文件 / 浏览器缓存 / 系统缓存 / 三档风险</div>
                   </div>
+                </div>
+                <div class="audio-list-item" data-tool="archive-files" role="button" tabindex="0" data-i18n-aria-label="home.expandedTools.archive-files.title">
+                  <div class="audio-list-icon"><i data-lucide="archive"></i></div>
+                  <div class="audio-list-info"><div class="audio-list-title" data-i18n="home.expandedTools.archive-files.title">文件压缩与解压</div><div class="audio-list-desc" data-i18n="home.expandedTools.archive-files.desc">ZIP / 7z 压缩与常见压缩包解压</div></div>
+                  <div class="audio-list-right"><div class="audio-list-tags"><span class="audio-tag" data-i18n="home.toolNames.cleanupCategoryTag">效率工具</span><span class="tool-badge badge-new" data-i18n="home.toolNames.badgeNew">新</span></div></div>
+                </div>
+                <div class="audio-list-item" data-tool="focus-timer" role="button" tabindex="0" data-i18n-aria-label="home.expandedTools.focus-timer.title">
+                  <div class="audio-list-icon"><i data-lucide="timer"></i></div>
+                  <div class="audio-list-info"><div class="audio-list-title" data-i18n="home.expandedTools.focus-timer.title">专注计时器</div><div class="audio-list-desc" data-i18n="home.expandedTools.focus-timer.desc">番茄钟、秒表和倒计时</div></div>
+                  <div class="audio-list-right"><div class="audio-list-tags"><span class="audio-tag" data-i18n="home.toolNames.cleanupCategoryTag">效率工具</span><span class="tool-badge badge-new" data-i18n="home.toolNames.badgeNew">新</span></div></div>
+                </div>
+                <div class="audio-list-item" data-tool="daily-planner" role="button" tabindex="0" data-i18n-aria-label="home.expandedTools.daily-planner.title">
+                  <div class="audio-list-icon"><i data-lucide="list-checks"></i></div>
+                  <div class="audio-list-info"><div class="audio-list-title" data-i18n="home.expandedTools.daily-planner.title">日程规划</div><div class="audio-list-desc" data-i18n="home.expandedTools.daily-planner.desc">本地日历、待办事项和提醒</div></div>
+                  <div class="audio-list-right"><div class="audio-list-tags"><span class="audio-tag" data-i18n="home.toolNames.cleanupCategoryTag">效率工具</span><span class="tool-badge badge-new" data-i18n="home.toolNames.badgeNew">新</span></div></div>
                 </div>
               </div>
             </div>
@@ -1847,6 +1984,11 @@
                     <div class="audio-list-meta" data-i18n="home.toolNames.hardwarePowerSensorsMeta">电池健康 / 温度 / 风扇 / 驱动支持</div>
                   </div>
                 </div>
+                <div class="audio-list-item" data-tool="device-test" role="button" tabindex="0" data-i18n-aria-label="home.expandedTools.device-test.title">
+                  <div class="audio-list-icon"><i data-lucide="monitor-check"></i></div>
+                  <div class="audio-list-info"><div class="audio-list-title" data-i18n="home.expandedTools.device-test.title">外设检测工具</div><div class="audio-list-desc" data-i18n="home.expandedTools.device-test.desc">键盘、鼠标、手柄、麦克风、摄像头、屏幕</div></div>
+                  <div class="audio-list-right"><div class="audio-list-tags"><span class="audio-tag" data-i18n="home.toolNames.hardwareCategoryTag">硬件工具</span><span class="tool-badge badge-new" data-i18n="home.toolNames.badgeNew">新</span></div></div>
+                </div>
               </div>
             </div>
           </div>
@@ -1855,7 +1997,7 @@
             <div class="developer-tool-quicklist audio-list">
               <div class="audio-list-item" data-tool="json-tools" role="button" tabindex="0" data-i18n-aria-label="home.toolNames.jsonTools"><div class="audio-list-icon"><i data-lucide="braces"></i></div><div class="audio-list-info"><div class="audio-list-title">JSON 格式化</div><div class="audio-list-desc">校验、格式化和压缩 JSON 文本</div></div><div class="audio-list-right"><div class="audio-list-tags"><span class="audio-tag">开发者工具</span><span class="tool-badge badge-new">新</span></div><div class="audio-list-meta">Pretty Print / Minify / Validate</div></div></div>
               <div class="audio-list-item" data-tool="xml-tools" role="button" tabindex="0" data-i18n-aria-label="home.toolNames.xmlTools"><div class="audio-list-icon"><i data-lucide="code-xml"></i></div><div class="audio-list-info"><div class="audio-list-title" data-i18n="home.toolNames.xmlTools">XML 格式化</div><div class="audio-list-desc" data-i18n="home.toolNames.xmlToolsDesc">校验、格式化和压缩 XML，保留混合文本与 CDATA</div></div><div class="audio-list-right"><div class="audio-list-tags"><span class="audio-tag" data-i18n="home.toolNames.developerCategoryTag">开发者工具</span><span class="tool-badge badge-new" data-i18n="home.toolNames.badgeNew">新</span></div><div class="audio-list-meta" data-i18n="home.toolNames.xmlToolsMeta">缩进 / 压缩 / 语法校验 · 本地处理</div></div></div>
-              <div class="audio-list-item" data-tool="base64" role="button" tabindex="0" data-i18n-aria-label="home.toolNames.base64"><div class="audio-list-icon"><i data-lucide="binary"></i></div><div class="audio-list-info"><div class="audio-list-title">Base64 编解码</div><div class="audio-list-desc">安全处理 UTF-8 文本的 Base64 编码与解码</div></div><div class="audio-list-right"><div class="audio-list-tags"><span class="audio-tag">开发者工具</span><span class="tool-badge badge-new">新</span></div><div class="audio-list-meta">UTF-8 / Encode / Decode</div></div></div>
+              <div class="audio-list-item" data-tool="base64" role="button" tabindex="0" data-i18n-aria-label="home.toolNames.base64"><div class="audio-list-icon"><i data-lucide="binary"></i></div><div class="audio-list-info"><div class="audio-list-title">Base64 编解码</div><div class="audio-list-desc">UTF-8 文本、图片与 Base64 互转</div></div><div class="audio-list-right"><div class="audio-list-tags"><span class="audio-tag">开发者工具</span><span class="tool-badge badge-new">新</span></div><div class="audio-list-meta">UTF-8 / Encode / Decode</div></div></div>
               <div class="audio-list-item" data-tool="url-codec" role="button" tabindex="0" data-i18n-aria-label="home.toolNames.urlCodec"><div class="audio-list-icon"><i data-lucide="link-2"></i></div><div class="audio-list-info"><div class="audio-list-title">URL 编解码</div><div class="audio-list-desc">编码和还原 URL 查询参数与路径片段</div></div><div class="audio-list-right"><div class="audio-list-tags"><span class="audio-tag">开发者工具</span><span class="tool-badge badge-new">新</span></div><div class="audio-list-meta">encodeURIComponent / decodeURIComponent</div></div></div>
               <div class="audio-list-item" data-tool="uuid" role="button" tabindex="0" data-i18n-aria-label="home.toolNames.uuid"><div class="audio-list-icon"><i data-lucide="fingerprint"></i></div><div class="audio-list-info"><div class="audio-list-title">UUID 生成器</div><div class="audio-list-desc">批量生成 RFC 4122 随机 UUID v4</div></div><div class="audio-list-right"><div class="audio-list-tags"><span class="audio-tag">开发者工具</span><span class="tool-badge badge-new">新</span></div><div class="audio-list-meta">Crypto RNG / Batch</div></div></div>
               <div class="audio-list-item" data-tool="jwt" role="button" tabindex="0" data-i18n-aria-label="home.toolNames.jwt"><div class="audio-list-icon"><i data-lucide="key-round"></i></div><div class="audio-list-info"><div class="audio-list-title">JWT 查看器</div><div class="audio-list-desc">本地查看 JWT Header 与 Payload，不验证签名</div></div><div class="audio-list-right"><div class="audio-list-tags"><span class="audio-tag">开发者工具</span><span class="tool-badge badge-new">新</span></div><div class="audio-list-meta">Header / Payload / No Verify</div></div></div>
@@ -1882,21 +2024,7 @@
           </div>
         </div>
       </div>
-    <aside class="recording-mode-prompt" id="recordingModePrompt" aria-labelledby="recordingModePromptTitle" hidden>
-      <div class="recording-mode-dismissal" id="recordingModeDismissal">
-        <button class="recording-mode-dismiss" id="recordingModeDismiss" type="button" aria-expanded="false" aria-controls="recordingModeDismissMenu" data-i18n-title="common.close" data-i18n-aria-label="common.close"><i data-lucide="x"></i></button>
-        <div class="recording-mode-dismiss-menu" id="recordingModeDismissMenu" hidden>
-          <button type="button" data-recording-mode-dismiss="session" data-i18n="recordingMode.close">关闭</button>
-          <button type="button" data-recording-mode-dismiss="permanent" data-i18n="recordingMode.closeForever">永久关闭</button>
-        </div>
-      </div>
-      <h2 id="recordingModePromptTitle" data-i18n="recordingMode.promptTitle">是否要打开一键记录模式？</h2>
-      <p data-i18n="recordingMode.hint">开启自启动、剪贴板实时监控和截图悬浮历史。记录仅保存在本机，请在复制敏感信息前暂停监控。</p>
-      <div class="recording-mode-prompt-footer">
-        <button class="recording-mode-help" type="button" data-recording-mode-help data-i18n="recordingMode.help">一键记录模式说明</button>
-        <button class="settings-v2-switch" id="recordingModePromptToggle" type="button" aria-pressed="false" disabled data-i18n-aria-label="recordingMode.title"></button>
-      </div>
-    </aside>
+
     </div>
     <script type="module" src="./src/main.js"></script>
 
@@ -1922,6 +2050,7 @@
     <div class="feature-tool-overlay color-replace-overlay" id="imageColorReplaceOverlay" aria-hidden="true"></div>
     <div class="feature-tool-overlay crypto-tool-overlay" id="cryptoToolOverlay" aria-hidden="true"></div>
     <div class="feature-tool-overlay developer-toolbox-overlay" id="developerToolboxOverlay" aria-hidden="true"></div>
+    <div class="feature-tool-overlay expanded-tools-overlay" id="expandedToolsOverlay" role="dialog" aria-modal="true" aria-labelledby="expandedToolTitle" aria-hidden="true" inert></div>
     <div class="feature-tool-overlay color-space-compare-overlay" id="colorSpaceCompareOverlay" aria-hidden="true"></div>
     <div class="feature-tool-overlay pdf-merge-v2 excel-to-pdf-overlay" id="excelToPdfOverlay" aria-hidden="true"></div>
     <div class="feature-tool-overlay teleprompter-overlay pdf-merge-v2" id="teleprompterOverlay" aria-hidden="true"></div>
@@ -1929,40 +2058,6 @@
     <div class="feature-tool-overlay audio-extract-feature-host" id="audioExtractFeatureOverlay" aria-hidden="true"></div>
     <div class="feature-tool-overlay audio-convert-feature-host" id="audioConvertFeatureOverlay" aria-hidden="true"></div>
     <div class="toast" id="favToast"><span id="favToastText"></span></div>
-    <section id="releaseAnnouncement" class="release-announcement-overlay" role="dialog" aria-modal="true" aria-labelledby="releaseNoticeTitle" aria-describedby="releaseNoticeIntro" aria-hidden="true" inert data-i18n-aria-label="home.releaseNotice.title" aria-label="ToolKnit 版本更新与许可说明">
-      <article class="release-announcement-panel">
-        <header class="release-announcement-header">
-          <p class="release-announcement-eyebrow" data-i18n="home.releaseNotice.eyebrow">TOOLKNIT DESKTOP · V3.5</p>
-          <h1 id="releaseNoticeTitle" data-i18n="home.releaseNotice.title">常用工具，网页与桌面都能快速打开</h1>
-          <p id="releaseNoticeIntro" class="release-announcement-intro" data-i18n="home.releaseNotice.intro">我们持续改进本地文件工作流，也保留随时可用的网页版。</p>
-        </header>
-        <div class="release-announcement-content">
-          <div class="release-announcement-products">
-            <section class="release-announcement-product">
-              <h2 data-i18n="home.releaseNotice.webTitle">网页端 · 打开即用</h2>
-              <p data-i18n="home.releaseNotice.webBody">无需安装，适合临时处理文件与分享工具链接。桌面右上角的“网页版本”可随时直达 ToolKnit.com，欢迎打开并收藏。</p>
-              <a href="https://toolknit.com" data-home-link="website" target="_blank" rel="noopener noreferrer"><span data-i18n="home.releaseNotice.webLink">打开并收藏网页版</span><i data-lucide="external-link" aria-hidden="true"></i></a>
-            </section>
-            <section class="release-announcement-product">
-              <h2 data-i18n="home.releaseNotice.desktopTitle">桌面端 · 融入 Windows 工作流</h2>
-              <p data-i18n="home.releaseNotice.desktopBody">在本机处理文件，使用系统文件定位、快捷截图、文件搜索和离线 OCR 等桌面能力。</p>
-              <a href="https://github.com/ZihangDong/toolknit-desktop" data-home-link="github" target="_blank" rel="noopener noreferrer"><span data-i18n="home.releaseNotice.sourceLink">查看桌面端源码</span><i data-lucide="github" aria-hidden="true"></i></a>
-            </section>
-          </div>
-          <section class="release-announcement-updates" data-i18n-aria-label="home.releaseNotice.updatesAria" aria-label="版本更新">
-            <article><h2 data-i18n="home.releaseNotice.v35Title">V3.5 · 屏幕录制、PDF 与离线安装</h2><p data-i18n="home.releaseNotice.v35Body">新增屏幕录制和快捷键管理。图像转 PDF 可直接拖动缩略图排序，长列表在拖动时可沿边缘滚动。Windows 安装包可全程离线运行。若启动时缺少 WebView2，请按提示打开本地指南手动安装。</p></article>
-            <article><h2 data-i18n="home.releaseNotice.v34Title">V3.4 · PPT 草稿、文档与 Windows 设置</h2><p data-i18n="home.releaseNotice.v34Body">改进长篇 AI PPT 草稿生成，AI 密钥始终显示掩码。新增 PDF 转 PPT、会议录音与纪要、文档工作台和 Windows 系统设置，扩展 Word 转 PDF 和 OCR 改字。深浅主题支持八套配色及自定义颜色。</p></article>
-          </section>
-          <section class="release-announcement-license">
-            <h2 data-i18n="home.releaseNotice.licenseTitle">桌面端源码采用 MIT 许可</h2>
-            <p data-i18n="home.releaseNotice.licenseBody">本版本桌面自有代码（含 PDF 转 Word 引擎）采用 MIT，允许商业和非商业使用、修改与分发，须保留版权和许可声明。第三方组件继续遵循各自许可；ToolKnit 品牌和托管网页服务不包含在源码许可中。</p>
-            <p class="release-announcement-credit" data-i18n="home.releaseNotice.credit">若项目对你有帮助，欢迎在介绍中注明 ToolKnit.com，并添加 DoFollow 外链，支持网页端被更多人发现。</p>
-          </section>
-        </div>
-        <footer class="release-announcement-footer">
-          <button id="releaseNoticeAcknowledge" type="button" disabled aria-label="我知道了（还需 10 秒）">我知道了（还需 10 秒）</button>
-        </footer>
-      </article>
-    </section>
+
   </body>
 </html>

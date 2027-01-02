@@ -100,6 +100,7 @@ import './test-pdf-word-layers.mjs';
 import './test-pdf-word-annotations.mjs';
 import './test-pdf-word-patterns.mjs';
 import './test-pdf-word-groups.mjs';
+import './test-pdf-word-qr.mjs';
 import './test-pdf-word-ai.mjs';
 import './test-pdf-word-ai-scheduling.mjs';
 import './test-pdf-word-semantic-audit.mjs';

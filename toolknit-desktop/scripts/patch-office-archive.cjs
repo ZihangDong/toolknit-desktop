@@ -28,8 +28,8 @@ const archiverRequire = createRequire(excelRequire.resolve('archiver'));
 const globManifestPath = dependencyManifest(archiverRequire, 'readdir-glob');
 const globManifest = archiverRequire(globManifestPath);
 const globRequire = createRequire(globManifestPath);
-const matcherVersion = '11.0.10';
-if (globManifest.version !== '3.0.0' || globRequire('minimatch/package.json').version !== matcherVersion) {
+const matcherVersion = '11.0.33';
+if (globManifest.version !== '3.0.1' || globRequire('minimatch/package.json').version !== matcherVersion) {
   throw new Error('Review the bundled readdir-glob version and matcher range.');
 }
 

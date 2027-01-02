@@ -10,4 +10,4 @@ html:root[data-theme] .settings-overlay.v2-settings :is(.settings-v2-translation
 :is(#localTranslationBytes, #localOcrBytes) {display:block;margin:8px 0 20px;font-size:14px;color:var(--ink);}
 :is(#localTranslationOverlay, #localOcrOverlay) .local-translation-actions {display:flex;gap:12px;flex-wrap:wrap;margin-top:20px;}
 :is(#localTranslationOverlay, #localOcrOverlay) [hidden] {display:none;}
-:is(#localTranslationOverlay, #localOcrOverlay) .transcription-model-actions.local-translation-actions .settings-btn[hidden] {display:none;}
+html:root :is(#localTranslationOverlay, #localOcrOverlay) .transcription-model-actions.local-translation-actions .settings-btn[hidden] {display:none;}

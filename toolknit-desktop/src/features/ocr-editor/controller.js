@@ -6,7 +6,7 @@ import { createLocalOcrRuntime } from '../../platform/local-ocr-runtime.js';
 import { tauriCorePromise, loadTauriDialog } from '../../platform/tauri-runtime.js';
 import { writeUniqueBinaryFile } from '../../platform/binary-output.js';
 import { t, onLangChange } from '../../i18n.js';
-import { OCR_EDIT_LIMITS, PREVIEW_ZOOM_LEVELS, normalizeRegion, regionsFromOcr, rotateRect, rotatedSize, editError, editOutputName, registerEditFont, removeEditFont, editFontSupportsText } from './core.js';
+import { OCR_EDIT_LIMITS, PREVIEW_ZOOM_LEVELS, normalizeRegion, regionsFromOcr, rotateRect, rotatedSize, editError, editOutputName, registerEditFont, removeEditFont, editFontSupportsText, extractRegionText } from './core.js';
 import { ensureEditFonts, renderEditedPage, canvasPng, exportEditedPdf, layoutRegion } from './render.js';
 import { loadEditPages, releaseEditPages } from './input.js';
 import { sampleTextRegion, TEXT_WEIGHT_SAMPLE_LIMIT } from './text-colors.js';
@@ -65,6 +65,10 @@ export function createOcrEditorController({ overlay, isTauri = false, getOutputD
     for (const id of ['Png','Pdf','Rotate']) q(id).disabled = busy || !current;
     q('Searchable').disabled = busy || !current;
     q('Recognize').disabled = busy || !current || current.regions.length > 0 || (!isTauri && !ocrRuntime.browserAvailable);
+    const extracted = current ? extractRegionText(current.regions) : '';
+    q('ExtractedText').value = extracted;
+    q('CopyText').disabled = busy || !extracted;
+    q('TextFile').disabled = busy || !pages.some(item => item.regions.some(region => region.text.trim()));
     q('Add').disabled = busy || !current || current.regions.length >= OCR_EDIT_LIMITS.regions;
     q('Regions').disabled = busy || merging || !current?.regions.length;
     q('Fields').disabled = busy || !region; q('Empty').hidden = !!region;
@@ -392,11 +396,16 @@ export function createOcrEditorController({ overlay, isTauri = false, getOutputD
     if (!page() || operation || !owner) return;
     const op = begin('save');
     try {
-      await ensureEditFonts(); op.check(); let bytes;
-      if (extension === 'pdf') bytes = await exportEditedPdf(pages,{
-        searchable:q('Searchable').checked,check:op.check,progress:value=>op.task.progress(value),
-      });
-      else { const canvas = renderEditedPage(page()); try { bytes = new Uint8Array(await (await canvasPng(canvas)).arrayBuffer()); } finally { canvas.width = canvas.height = 1; } }
+      let bytes;
+      if (extension === 'txt') {
+        bytes = new TextEncoder().encode(pages.map(item => extractRegionText(item.regions)).join('\n\n\f\n\n'));
+      } else {
+        await ensureEditFonts(); op.check();
+        if (extension === 'pdf') bytes = await exportEditedPdf(pages,{
+          searchable:q('Searchable').checked,check:op.check,progress:value=>op.task.progress(value),
+        });
+        else { const canvas = renderEditedPage(page()); try { bytes = new Uint8Array(await (await canvasPng(canvas)).arrayBuffer()); } finally { canvas.width = canvas.height = 1; } }
+      }
       op.check(); if (!bytes.length || bytes.length > OCR_EDIT_LIMITS.outputBytes) throw editError('output');
       const name = editOutputName(fileName,extension,extension === 'png' && pages.length > 1 ? pageIndex+1 : undefined);
       let path = '';
@@ -404,7 +413,7 @@ export function createOcrEditorController({ overlay, isTauri = false, getOutputD
         const directory = await getOutputDir('OCR_Edits'); op.check(); op.committing = true; op.task.disableCancellation(); renderControls();
         path = await writeUniqueBinaryFile(invoke,{directory,fileName:name,bytes});
       } else {
-        op.check(); const url = URL.createObjectURL(new Blob([bytes],{type:extension === 'pdf' ? 'application/pdf' : 'image/png'}));
+        op.check(); const url = URL.createObjectURL(new Blob([bytes],{type:extension === 'txt' ? 'text/plain;charset=utf-8' : extension === 'pdf' ? 'application/pdf' : 'image/png'}));
         const anchor = document.createElement('a'); anchor.href = url; anchor.download = name; anchor.click(); setTimeout(()=>URL.revokeObjectURL(url),1500);
       }
       op.task.finish({outputs:path ? [path] : []});
@@ -431,7 +440,12 @@ export function createOcrEditorController({ overlay, isTauri = false, getOutputD
   }
   function unloadSource() { if (operation) return; releaseEditPages(pages); pages = []; selected = -1; mergeSelection = null; pageIndex = 0; fileName = ''; output = ''; notice = null; q('Searchable').checked = false; options(); syncForm(); draw(); renderNotice(); }
   function translate() { overlay.querySelectorAll('[data-i18n]').forEach(node=>{node.textContent = t(node.dataset.i18n);}); q('Foreground').setAttribute('aria-label', tr('foreground')); options(); renderControls(); renderNotice(); draw(); }
-  for (const [id,fn] of [['Pick',pick],['Recognize',recognize],['Png',()=>save('png')],['Pdf',()=>save('pdf')]]) scope.event(q(id),'click',()=>{void Promise.resolve().then(fn).catch(report);});
+  for (const [id,fn] of [['Pick',pick],['Recognize',recognize],['Png',()=>save('png')],['Pdf',()=>save('pdf')],['TextFile',()=>save('txt')]]) scope.event(q(id),'click',()=>{void Promise.resolve().then(fn).catch(report);});
+  scope.event(q('CopyText'),'click',async()=>{
+    const session = owner;
+    try { await navigator.clipboard.writeText(q('ExtractedText').value); if (session && owner === session) setNotice('textCopied'); }
+    catch { if (session && owner === session) setNotice('textCopyFailed',{},true); }
+  });
   scope.event(q('Cancel'),'click',()=>{cancel();renderControls();}); scope.event(q('Add'),'click',add); scope.event(q('Apply'),'click',apply); scope.event(q('Undo'),'click',()=>history('undo')); scope.event(q('Redo'),'click',()=>history('redo'));
   scope.event(q('ClearEdits'),'click',clearEdits);
   scope.event(q('RemoveSource'),'click',()=>{unloadSource();q('Pick').focus();});

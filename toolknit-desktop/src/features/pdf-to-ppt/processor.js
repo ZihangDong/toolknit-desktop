@@ -2,25 +2,23 @@ import { PDF_PPT_LIMITS, pptError, pptFileName, pptRenderPlan, validatePptPages 
 import { createPptPackageWorker } from './worker-client.js';
 import { writeUniqueBinaryFile } from '../../platform/binary-output.js';
 
-export async function exportPdfPresentation({ pdf, pages, dpi, fileName, operation, onProgress = () => {}, createWorker = createPptPackageWorker }) {
-  validatePptPages(pages.length);
+export async function exportPdfPresentation({ pdf, pages, dpi, fileName, operation, pageLimit, onProgress = () => {}, createWorker = createPptPackageWorker }) {
+  validatePptPages(pages.length, pageLimit);
   if (new Set(pages).size !== pages.length || pages.some(p => !Number.isInteger(p) || p < 1 || p > pdf.numPages)) throw pptError('range');
   const check = operation.check;
   check();
-  const plans = [];
-  for (const number of pages) {
-    const page = await pdf.getPage(number); check();
-    const base = page.getViewport({ scale: 1 });
-    plans.push(pptRenderPlan(base.width, base.height, dpi));
-  }
+  const firstPage = await pdf.getPage(pages[0]); check();
+  const first = firstPage.getViewport({ scale: 1 });
   const worker = createWorker(); operation.worker = worker;
   const canvas = document.createElement('canvas');
   try {
-    await worker.request('start', { width: plans[0].width, height: plans[0].height, count: pages.length, title: fileName }); check();
+    await worker.request('start', { width: first.width, height: first.height, count: pages.length, title: fileName, pageLimit }); check();
     for (let i = 0; i < pages.length; i++) {
       check(); onProgress({ key: 'rendering', current: i + 1, total: pages.length, percent: i / pages.length * 90 });
       const page = await pdf.getPage(pages[i]); check();
-      const plan = plans[i]; canvas.width = plan.pixelWidth; canvas.height = plan.pixelHeight;
+      const base = page.getViewport({ scale: 1 });
+      const plan = pptRenderPlan(base.width, base.height, dpi);
+      canvas.width = plan.pixelWidth; canvas.height = plan.pixelHeight;
       try {
         const task = page.render({ canvasContext: canvas.getContext('2d', { alpha: false }), viewport: page.getViewport({ scale: plan.scale }), background: '#ffffff' });
         operation.renderTask = task; await task.promise; operation.renderTask = null; check();

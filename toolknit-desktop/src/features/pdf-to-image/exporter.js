@@ -1,4 +1,10 @@
-import { PDF_TO_IMAGE_LIMITS } from '../../pdf-to-image-core.js';
+import { preparePdfCapacity } from '../../app/pdf-capacity-runtime.js';
+import {
+  PDF_TO_IMAGE_LIMITS,
+  getPdfToImageClarityPreset,
+  planPdfToImageExport
+} from '../../pdf-to-image-core.js';
+import { readPdfPageMode } from '../../core/limits/pdf-capacity.js';
 import { createLifecycleScope } from '../../app/tool-lifecycle.js';
 import { tauriEventPromise } from '../../platform/tauri-runtime.js';
 
@@ -51,6 +57,33 @@ export function createPdfToImageExporter({
     anchor.click();
     const timer = window.setTimeout(() => revokeObjectUrl(url), 1500);
     objectUrls.set(url, timer);
+  }
+
+  async function preparePlan(operation, selectedPages, { mode, format, clarity }) {
+    const pdfDocument = getDocument();
+    const { dpi } = getPdfToImageClarityPreset(clarity);
+    const decision = await preparePdfCapacity({
+      tool: 'pdf-to-image',
+      workload: 'heavy',
+      stage: 'export',
+      pages: selectedPages.length,
+      dpi
+    });
+    assertOperation(operation);
+    if (!decision.allowed) return null;
+    operation.capacity = decision.capacity;
+
+    const pageMetrics = await collectPageMetrics(operation, selectedPages);
+    assertOperation(operation);
+    return planPdfToImageExport({
+      sourceName: getCurrentFile().name,
+      pageCount: pdfDocument.numPages,
+      pages: selectedPages.map(pageState => pageState.pageNumber),
+      pageMetrics,
+      mode,
+      format,
+      clarity
+    }, { ...PDF_TO_IMAGE_LIMITS, maxPages: Math.max(pdfDocument.numPages, decision.capacity.heavy) });
   }
 
   async function collectPageMetrics(operation, selectedPages) {
@@ -124,7 +157,7 @@ export function createPdfToImageExporter({
     assertOperation(operation);
     let progressUnlisten = null;
     try {
-      const session = await invoke('create_pdf_to_image_session');
+      const session = await invoke('create_pdf_to_image_session', { pageMode: operation.capacity?.tier ?? readPdfPageMode() });
       operation.sessionId = session.sessionId;
       assertOperation(operation);
       for (let index = 0; index < plan.pagePlans.length; index += 1) {
@@ -308,7 +341,7 @@ export function createPdfToImageExporter({
   }
 
   return {
-    collectPageMetrics,
+    preparePlan,
     dispose: () => lifecycle.dispose(),
     run(operation, plan, mode) {
       return isTauri

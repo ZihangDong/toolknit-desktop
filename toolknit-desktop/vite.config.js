@@ -51,6 +51,12 @@ export default defineConfig(async ({ mode }) => ({
     name: 'toolknit-theme-bootstrap',
     transformIndexHtml: { order: 'pre', handler: html => html.replace('<!-- toolknit-appearance-bootstrap -->',
       `<script data-tk-appearance-bootstrap>(${createThemeEngine.toString()})().bootstrap(document, window);</script>`) }
+  }, {
+    name: 'toolknit-release-html',
+    apply: 'build',
+    // Windows checkouts may use CRLF. Normalize the shipped HTML before Vite emits it.
+    transformIndexHtml: { order: 'post', handler: html => html.replaceAll('\r\n', '\n')
+      .replace(/^[\t ]*<!-- (?:[^\n]+ mounts with its lazy feature\.|[^\n]+ is mounted by src\/app\/static-template-bootstrap\.js\.) -->[\t ]*\n/gm, '') }
   }],
   clearScreen: false,
   server: {

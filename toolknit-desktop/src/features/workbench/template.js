@@ -33,7 +33,9 @@ ${button('burn-subtitles','burnSubtitles')}
 </div><p class="productivity-inline" data-media-status role="status"></p></div>
 <div class="wb-cue-editor"><h2 data-wb-copy="cueEditor"></h2><div class="productivity-fields"><label>${word('startTime')}<input data-cue-start placeholder="00:00:00,000" maxlength="14"></label><label>${word('endTime')}<input data-cue-end placeholder="00:00:03,000" maxlength="14"></label></div>
 <label>${word('cueText')}<textarea data-cue-text maxlength="5000" rows="3"></textarea></label><div class="wb-actions">${button('add-cue','addCue')}${button('delete-cue','deleteCue')}${button('split-cue','splitCue')}</div>
-<div class="wb-toolbar"><label>${word('offset')}<input type="number" data-cue-offset value="0" min="-3600000" max="3600000"></label>${button('shift-cues','applyOffset')}</div><p class="productivity-muted" data-wb-copy="subtitleLimits"></p></div></div>
+<div class="wb-toolbar"><label>${word('offset')}<input type="number" data-cue-offset value="0" min="-3600000" max="3600000"></label>${button('shift-cues','applyOffset')}</div>
+<details><summary>${word('subtitleSync')}</summary><div class="wb-toolbar"><label>${word('subtitleFirst')}<input type="text" data-cue-sync-first placeholder="00:00:00,000"></label><label>${word('subtitleLast')}<input type="text" data-cue-sync-last placeholder="00:00:00,000"></label>${button('sync-cues','subtitleApplySync')}</div></details>
+<div class="wb-toolbar">${button('repair-overlaps','subtitleRepairOverlap')}${button('undo-repair','subtitleUndoRepair')}</div><p class="productivity-muted" data-wb-copy="subtitleLimits"></p></div></div>
 <div class="wb-toolbar"><h2 data-wb-copy="subtitleList"></h2><div class="wb-actions">${button('previous-cues','previousPage')}<span data-cue-page></span>${button('next-cues','nextPage')}</div></div><p class="productivity-inline" data-subtitle-summary role="status" aria-live="polite"></p>
 <section class="wb-transcript-edit" data-transcript-edit hidden>
 <div class="wb-actions">${button('preview-text-cut','previewTextCut')}${button('queue-text-cut','queueTextCut')}${button('export-text-cut','exportTextCut')}</div>

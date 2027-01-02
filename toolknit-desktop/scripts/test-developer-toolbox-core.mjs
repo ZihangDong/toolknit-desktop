@@ -1,4 +1,16 @@
 import assert from 'node:assert/strict';
+import { decodeImageBase64, encodeImageBase64 } from '../src/features/developer-toolbox/image-base64.js';
+import { convertCssLength } from '../src/features/developer-toolbox/core.js';
+
+const pngData = 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+aX5sAAAAASUVORK5CYII=';
+const png = decodeImageBase64(pngData);
+assert.equal(png.extension, 'png');
+assert.equal(encodeImageBase64(png.bytes), `data:image/png;base64,${pngData}`);
+assert.throws(() => decodeImageBase64(`data:image/jpeg;base64,${pngData}`));
+assert.throws(() => decodeImageBase64('PHN2Zy8+'));
+assert.equal(convertCssLength('24', '16', 'px-to-rem'), '1.5');
+assert.equal(convertCssLength('1.5', '16', 'rem-to-px'), '24');
+assert.throws(() => convertCssLength('1', '0', 'rem-to-px'));
 import { decodeBase64Utf8, decodeJwt, formatJwt, decodeUrlComponent, describeDeveloperToolError, encodeBase64Utf8, encodeUrlComponent, formatJsonText, generateUuidV4 } from '../src/features/developer-toolbox/core.js';
 
 assert.equal(formatJsonText('{"b":2,"a":[true]}', '2'), '{\n  "b": 2,\n  "a": [\n    true\n  ]\n}');

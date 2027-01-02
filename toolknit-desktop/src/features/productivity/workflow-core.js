@@ -1,3 +1,5 @@
+import { appPdfPageLimit } from '../../core/limits/pdf-capacity.js';
+
 export const WORKFLOW_PRESETS = Object.freeze([
   { id: 'images-pdf', name: '图片 → PDF → 页码', nameEn: 'Images → PDF → page numbers', input: 'images', number: true, quality: 'balanced', start: 1 },
   { id: 'merge-pdf', name: 'PDF 合并 → 页码', nameEn: 'Merge PDFs → page numbers', input: 'pdf', number: true, quality: 'balanced', start: 1 },
@@ -20,6 +22,10 @@ export function validateWorkflowFiles(files, options) {
 /** The final output is published once, after all processing and cancellation checks. */
 export async function runPdfWorkflow({ files, options: value, readFile, readImages, report = () => {}, check = () => {}, write, pdf, addNumbers }) {
   const options = normalizeWorkflow(value);
+  const pageLimit = appPdfPageLimit(options.input === 'pdf' ? 'ordinary' : 'heavy', 200);
+  const checkPages = count => {
+    if (count > pageLimit) throw new Error(`流程最多处理 ${pageLimit} 页 / Maximum ${pageLimit} pages`);
+  };
   validateWorkflowFiles(files, options);
   const { PDFDocument } = pdf;
   const output = await PDFDocument.create();
@@ -30,7 +36,7 @@ export async function runPdfWorkflow({ files, options: value, readFile, readImag
       const bytes = await readFile(files[i]); check(); inputBytes += bytes.byteLength;
       if (inputBytes > 150 * 1024 * 1024) throw new Error('Total input exceeds 150 MB');
       const source = await PDFDocument.load(bytes);
-      if (source.getPageCount() + output.getPageCount() > 200) throw new Error('流程最多处理 200 页 / Maximum 200 pages');
+      checkPages(source.getPageCount() + output.getPageCount());
       // Shared copy path preserves forms, annotations, rotations and page boxes.
       const pages = await pdf.copyPages(output, source, source.getPageIndices());
       for (const page of pages) { check(); output.addPage(page); }
@@ -39,7 +45,7 @@ export async function runPdfWorkflow({ files, options: value, readFile, readImag
       if (inputBytes > 150 * 1024 * 1024) throw new Error('Total input exceeds 150 MB');
       for (const image of images.pages) {
         check();
-        if (output.getPageCount() >= 200) throw new Error('流程最多处理 200 页 / Maximum 200 pages');
+        checkPages(output.getPageCount() + 1);
         const embedded = await output.embedJpg(image.bytes);
         const page = output.addPage([image.width, image.height]);
         page.drawImage(embedded, { x: image.x, y: image.y, width: image.drawWidth, height: image.drawHeight });

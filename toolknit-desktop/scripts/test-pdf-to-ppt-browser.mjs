@@ -149,7 +149,7 @@ try {
   check(await page.locator('#pdfPptUpload').isVisible(), 'closing and reopening discards stale export state');
   await page.waitForFunction(() => pptTest.workers.size === 0);
   check(true, 'closing releases PDF and packaging workers');
-  for (const [name, key] of [['broken.pdf', 'valid PDF'], ['locked.pdf', 'password'], ['too-many.pdf', '200-page']]) {
+  for (const [name, key] of [['broken.pdf', 'valid PDF'], ['locked.pdf', 'password'], ['too-many.pdf', '100-page']]) {
     await load(name);
     const text = await page.locator('#pdfPptUploadStatus').textContent();
     check(Boolean(text.trim()) && await page.locator('#pdfPptUploadStatus').evaluate(node => node.classList.contains('is-error')), `${name}: actionable error and unlocked picker`);

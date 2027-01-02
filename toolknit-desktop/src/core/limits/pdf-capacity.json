@@ -1,0 +1,6 @@
+[
+  { "id": "conservative", "memory": 0, "available": 0, "cores": 0, "ordinary": 200, "heavy": 100 },
+  { "id": "standard", "memory": 8, "available": 4, "cores": 4, "ordinary": 500, "heavy": 200 },
+  { "id": "high", "memory": 16, "available": 8, "cores": 8, "ordinary": 1000, "heavy": 400 },
+  { "id": "batch", "memory": 32, "available": 16, "cores": 12, "ordinary": 2000, "heavy": 800 }
+]

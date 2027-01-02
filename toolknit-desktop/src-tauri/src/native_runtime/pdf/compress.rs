@@ -201,10 +201,11 @@ pub(crate) async fn compress_pdf(
     target_bytes: Option<u64>,
     diagnostic_incident_id: Option<String>,
     task_id: Option<String>,
+    page_mode: Option<crate::native_runtime::pdf_capacity::PdfPageMode>,
 ) -> Result<PdfCompressResult, String> {
     with_pdf_incident(
         diagnostic_incident_id,
-        compress_pdf_inner(input_path, level, target_size_mb, output_dir, target_bytes, task_id.as_deref()),
+        compress_pdf_inner(input_path, level, target_size_mb, output_dir, target_bytes, task_id.as_deref(), page_mode),
     )
     .await
 }
@@ -216,6 +217,7 @@ async fn compress_pdf_inner(
     output_dir: Option<String>,
     target_bytes: Option<u64>,
     task_id: Option<&str>,
+    page_mode: Option<crate::native_runtime::pdf_capacity::PdfPageMode>,
 ) -> Result<PdfCompressResult, String> {
     let _conversion_guard = begin_task_conversion(task_id).map_err(|_| "pdf-compress:busy".to_string())?;
     let input = std::path::Path::new(&input_path);
@@ -251,7 +253,8 @@ async fn compress_pdf_inner(
     )
     .await?;
     let page_count = parse_pdf_compress_page_count(&page_output)?;
-    if page_count > PDF_COMPRESS_MAX_PAGES {
+    let limit = crate::native_runtime::pdf_capacity::pdf_page_limit(page_mode, true, PDF_COMPRESS_MAX_PAGES as usize);
+    if limit.is_some_and(|limit| page_count as usize > limit) {
         return Err("pdf-compress:too-many-pages".to_string());
     }
 

@@ -646,8 +646,6 @@ html:root[data-theme] .app.is-v2-home :is(.tool-result-icon, .favorite-icon) {
   box-shadow: none;
 }
 
-html:root[data-theme] .app.is-v2-home .card-water-layer { display: none; }
-
 html:root[data-theme] .app.is-v2-home .favorite-remove-btn {
   border: 0;
   box-shadow: none;

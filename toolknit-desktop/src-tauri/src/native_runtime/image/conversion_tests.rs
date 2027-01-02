@@ -20,6 +20,45 @@ mod image_conversion_tests {
     }
 
     #[test]
+    fn image_crop_resize_circle_preserves_transparency() {
+        let directory = image_test_directory("circle-resize");
+        let input = directory.join("input.png");
+        image::RgbaImage::from_pixel(24, 24, image::Rgba([240, 30, 70, 255])).save(&input).unwrap();
+        let result = crop_image_blocking(ImageCropOptions {
+            input_path: input.to_string_lossy().into_owned(), output_dir: directory.to_string_lossy().into_owned(),
+            output_name: Some("circle".into()), crop_x: 0, crop_y: 0, crop_width: 24, crop_height: 24,
+            rotation: 0, flip_horizontal: true, flip_vertical: false, format: "png".into(), jpeg_quality: 92,
+            background_rgba: "#FFFFFFFF".into(), output_width: Some(64), output_height: Some(64), circle: true,
+        }).unwrap();
+        let output = image::open(result.output_path).unwrap().to_rgba8();
+        assert_eq!(output.dimensions(), (64, 64));
+        assert_eq!(output.get_pixel(0, 0)[3], 0);
+        assert_eq!(output.get_pixel(32, 32).0, [240, 30, 70, 255]);
+        std::fs::remove_dir_all(directory).unwrap();
+    }
+
+    #[cfg(windows)]
+    #[test]
+    #[ignore = "Requires Windows HEIF/AVIF codecs or a compatible FFmpeg runtime"]
+    fn image_extended_input_matrix() {
+        let _conversion_lock = test_conversion_lock();
+        CANCEL_FLAG.store(false, Ordering::SeqCst);
+        let root = std::env::var_os("TOOLKNIT_EXTENDED_IMAGE_FIXTURES").map(std::path::PathBuf::from)
+            .unwrap_or_else(|| std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../scripts/fixtures/image-conversion"));
+        let output = image_test_directory("extended-formats");
+        let inputs = ["sample.heic", "sample.avif", "sample.ai"].into_iter().map(|name| root.join(name).to_string_lossy().into_owned()).collect();
+        let result = convert_image_batch_blocking_with_progress(inputs, output.to_string_lossy().into_owned(), "PNG".into(), |_| {}).unwrap();
+        assert_eq!((result.success_count, result.fail_count), (3, 0), "{:?}", result.errors);
+        for (file_name, size) in [("sample.png", (32, 24)), ("sample_1.png", (32, 24)), ("sample-01.png", (96,64)), ("sample-02.png", (96,64))] {
+            let path = output.join(file_name);
+            assert_eq!(image::open(&path).unwrap().dimensions(), size, "{file_name}");
+        }
+        let artboard = image::open(output.join("sample-01.png")).unwrap().to_rgba8();
+        assert_eq!(artboard.get_pixel(0, 0)[3], 0, "transparent AI background");
+        std::fs::remove_dir_all(output).unwrap();
+    }
+
+    #[test]
     #[ignore = "Requires explicitly supplied local PNG samples; keeps outputs for inspection"]
     fn image_compression_source_file_matrix() {
         let _conversion_lock = test_conversion_lock();

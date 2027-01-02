@@ -44,6 +44,7 @@
   outline-offset: 3px;
 }
 .capture-report button:disabled { opacity: .55; cursor: wait; }
+body:has(> .capture-startup-notice) #recordingModePrompt { display: none; }
 .capture-startup-notice {
   position: fixed;
   z-index: 1200;
@@ -52,12 +53,28 @@
   box-sizing: border-box;
   padding: 16px;
   border: 1px solid var(--tk-border, #777);
-  border-radius: 12px;
-  color: CanvasText;
-  background: Canvas;
+  border-radius: 16px;
+  color: var(--tk-page-ink, CanvasText);
+  background: var(--tk-page-bg, Canvas);
+  box-shadow: 0 8px 28px rgb(0 0 0 / 12%);
+  font-size: 14px;
+  line-height: 1.5;
   color-scheme: var(--tk-color-scheme, light);
 }
 .capture-startup-notice p { margin: 0; }
+.capture-startup-notice .capture-diagnostic-actions { margin: 12px 0 0; }
+.capture-startup-notice button {
+  border: 0;
+  border-radius: 999px;
+  background: var(--tk-home-card-bg, ButtonFace);
+  font-size: 13px;
+}
+.capture-startup-notice button:last-child {
+  margin-inline-start: auto;
+  background: var(--tk-accent, ButtonText);
+  color: var(--tk-on-accent, ButtonFace);
+}
+.capture-startup-notice button:disabled { cursor: wait; opacity: .6; }
 
 .capture-report.rec-report[open] {
   display: flex; flex-direction: column;

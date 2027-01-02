@@ -1,5 +1,6 @@
 import { reportFeatureFailure } from '../platform/feature-diagnostics.js';
 import { createLifecycleScope } from './tool-lifecycle.js';
+import { keepTabInModal } from './modal-runtime.js';
 
 /** Route Settings shortcuts and keep Escape ahead of suspended tool listeners. */
 export function createSettingsNavigationRuntime({
@@ -22,10 +23,14 @@ export function createSettingsNavigationRuntime({
     heading.scrollIntoView({ block: 'start', inline: 'nearest', behavior: reduceMotion ? 'instant' : 'smooth' });
   });
   if (root?.addEventListener) scope.event(root, 'keydown', event => {
-    if (event.key !== 'Escape' || event.defaultPrevented || !settingsOverlay?.classList.contains('visible')
+    if ((event.key !== 'Escape' && event.key !== 'Tab') || event.defaultPrevented || !settingsOverlay?.classList.contains('visible')
       || settingsOverlay.inert || getActivePage() !== settingsOverlay) return;
     const child = settingsOverlay.querySelector('[id$="Overlay"].visible, [id$="Dialog"].visible, [role="dialog"].visible');
-    if (child && !child.inert) return;
+    if ((child && !child.inert) || root.querySelector?.('dialog:modal')) return;
+    if (event.key === 'Tab') {
+      keepTabInModal(event, settingsOverlay, root.activeElement);
+      return;
+    }
     event.preventDefault();
     event.stopImmediatePropagation();
     Promise.resolve().then(onClose).catch(onError);

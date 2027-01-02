@@ -307,7 +307,9 @@ export function createMeetingController({ overlay, isTauri = false, getOutputDir
       const ffmpeg = await ensureFfmpegAvailable(); op.check();
       const model = activeTranscriptionModel();
       if (!engine || !ffmpeg || !model) {
-        if (engine) showDependencyGate({ needsFfmpeg: !ffmpeg, needsModel: !model, openFn: () => {} });
+        if (engine) showDependencyGate({ needsFfmpeg: !ffmpeg, needsModel: !model, openFn: () => {
+          if (currentOwner(token) && source === snapshot && !op.cancelled) return transcribe();
+        } });
         throw meetingError('dependencies');
       }
       unlisten = await listen('meeting-transcription-progress', event => {

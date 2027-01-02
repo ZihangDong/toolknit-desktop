@@ -76,7 +76,9 @@ async function scenario(theme, { savedAppearance = false, reduced = false, failF
       const spinner = node.querySelector('.tk-startup-spinner');
       const ring = spinner.getBoundingClientRect();
       const css = getComputedStyle(node);
-      return { background: css.backgroundColor, opacity: css.opacity, color: getComputedStyle(spinner).color,
+      const mascotStyle = getComputedStyle(spinner);
+      return { background: css.backgroundColor, opacity: css.opacity, color: mascotStyle.color,
+        mascotImage: mascotStyle.backgroundImage, mascotAnimation: mascotStyle.animationName, mascotPosition: mascotStyle.backgroundPosition,
         width: rect.width, height: rect.height, cx: ring.x + ring.width / 2, cy: ring.y + ring.height / 2,
         top: document.elementFromPoint(innerWidth / 2, innerHeight / 2)?.closest('#appStartupMask') === node };
     });
@@ -90,6 +92,9 @@ async function scenario(theme, { savedAppearance = false, reduced = false, failF
     assert.equal(initial.height, height);
     assert.ok(initial.top);
     assert.ok(Math.abs(initial.cx - width / 2) < 1 && Math.abs(initial.cy - height / 2) < 1);
+    assert.match(initial.mascotImage, /spider\.png/);
+    assert.equal(initial.mascotAnimation, reduced ? 'none' : 'tk-startup-spider');
+    if (!reduced) await page.waitForFunction(position => getComputedStyle(document.querySelector('.tk-startup-spinner')).backgroundPosition !== position, initial.mascotPosition);
     // Playwright's screenshot normally waits for fonts, which are deliberately held here.
     const cdp = await context.newCDPSession(page);
     const screenshot = await cdp.send('Page.captureScreenshot', { format: 'png' });

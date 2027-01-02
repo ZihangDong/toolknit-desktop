@@ -1,4 +1,7 @@
 ToolKnit Desktop
+Expanded desktop tools include the ONNX Model Zoo Sub-pixel CNN super-resolution
+model and QRCode, jsQR, exifr and Papa Parse under their original licenses.
+See LICENSES/Expanded-Tools-Dependencies.txt for the model hash and notices.
 File-search file-type SVGs are selected from Material Icon Theme, commit
 f368264282ef14ee7feb012fd54e825181eff9c3, Copyright (c) 2025 Material Extensions.
 They retain the MIT License in LICENSES/Material-Icon-Theme.txt. Source mapping:

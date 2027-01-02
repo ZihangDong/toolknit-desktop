@@ -21,18 +21,18 @@ export async function transformScanCanvas(canvas, settings, pageNumber, worker, 
   } finally { copy.width = 0; copy.height = 0; }
 }
 
-export async function publishScanBytes({ bytes, fileName, count, isTauri, getOutputDir, check, operation, onCommit = () => {}, native = tauriCorePromise }) {
+export async function publishScanBytes({ bytes, fileName, count, isTauri, getOutputDir, check, operation, capacity, onCommit = () => {}, native = tauriCorePromise }) {
   check();
   if (!(bytes instanceof Uint8Array) || bytes.length < 5) throw scanError('output-invalid');
   if (bytes.length > SCAN_LIMITS.outputBytes) throw scanError('output-large');
-  validateScanPages(count);
+  validateScanPages(count, capacity?.heavy);
   if (!isTauri) return '';
   const { invoke } = await native;
   const directory = await getOutputDir('PDF_Scan');
   check();
   let sessionId = null;
   try {
-    sessionId = await invoke('begin_pdf_enhance_write', { directory, fileName, expectedPages: count });
+    sessionId = await invoke('begin_pdf_enhance_write', { directory, fileName, expectedPages: count, pageMode: capacity?.mode });
     check();
     for (let offset = 0; offset < bytes.length; offset += 1024 * 1024) {
       await invoke('append_pdf_enhance_chunk', { sessionId, bytes: Array.from(bytes.subarray(offset, offset + 1024 * 1024)) });
@@ -48,9 +48,9 @@ export async function publishScanBytes({ bytes, fileName, count, isTauri, getOut
   }
 }
 
-export async function exportScannedPdf({ pdf, pages, settings: value, fileName, operation, isTauri, getOutputDir, onProgress = () => {}, onCommit }) {
+export async function exportScannedPdf({ pdf, pages, settings: value, fileName, operation, isTauri, getOutputDir, capacity, onProgress = () => {}, onCommit }) {
   const settings = validateScanSettings(value), started = Date.now();
-  validateScanPages(pages.length);
+  validateScanPages(pages.length, capacity?.heavy);
   if (new Set(pages).size !== pages.length || pages.some(page => !Number.isInteger(page) || page < 1 || page > pdf.numPages)) throw scanError('range');
   const check = () => {
     if (operation.cancelled || !operation.isCurrent()) throw scanError('cancelled');
@@ -67,7 +67,7 @@ export async function exportScannedPdf({ pdf, pages, settings: value, fileName, 
   const worker = createScanWorker(); operation.worker = worker;
   const canvas = document.createElement('canvas');
   try {
-    await worker.request('start', { count: pages.length }); check();
+    await worker.request('start', { count: pages.length, pageLimit: capacity?.heavy }); check();
     for (let i = 0; i < pages.length; i++) {
       check(); onProgress({ key: 'progressPage', current: i + 1, total: pages.length, percent: i / pages.length * 90 });
       const page = await pdf.getPage(pages[i]); check();
@@ -87,7 +87,7 @@ export async function exportScannedPdf({ pdf, pages, settings: value, fileName, 
     const bytes = new Uint8Array(await worker.request('finish')); check();
     const name = scanFileName(fileName);
     onProgress({ key: 'saving', percent: 96 });
-    const path = await publishScanBytes({ bytes, fileName: name, count: pages.length, isTauri, getOutputDir, check, operation, onCommit });
+    const path = await publishScanBytes({ bytes, fileName: name, count: pages.length, isTauri, getOutputDir, check, operation, capacity, onCommit });
     return { bytes, path, name: path ? path.split(/[\\/]/).pop() : name, count: pages.length, settings };
   } finally {
     try { operation.renderTask?.cancel(); } catch {}

@@ -3,6 +3,7 @@ import { createRequire } from 'node:module';
 import { mkdir, mkdtemp, readFile } from 'node:fs/promises';
 import path from 'node:path';
 import { preview } from 'vite';
+import { EXPANDED_TOOLS } from '../src/features/expanded-tools/catalog.js';
 
 const require = createRequire(import.meta.url);
 const releaseSeries = require('../package.json').version.split('.').slice(0, 2).join('.');
@@ -29,7 +30,7 @@ const settle = () => page.waitForFunction(() => {
   return !veil || getComputedStyle(veil).visibility === 'hidden';
 });
 
-async function checkDelayedSettingsNavigation({ link, back, overlay, asset }) {
+async function checkDelayedSettingsNavigation({ link, back, overlay, asset, manager }) {
   const testPage = await browser.newPage({ viewport: { width: 720, height: 480 }, reducedMotion: 'reduce' });
   const requested = Promise.withResolvers();
   const released = Promise.withResolvers();
@@ -52,14 +53,24 @@ async function checkDelayedSettingsNavigation({ link, back, overlay, asset }) {
     const trigger = testPage.locator(link);
     await trigger.click();
     await Promise.race([requested.promise, loading]);
-    await testPage.locator('#settingsBack').click();
-    await testPage.locator('#settingsOverlay.visible').waitFor({ state: 'hidden' });
-    await openSettings();
+    if (manager) {
+      await testPage.locator(manager.trigger).click();
+      await testPage.locator(manager.overlay).waitFor();
+    } else {
+      await testPage.locator('#settingsBack').click();
+      await testPage.locator('#settingsOverlay.visible').waitFor({ state: 'hidden' });
+      await openSettings();
+    }
     released.resolve();
     await loading;
     await testPage.waitForLoadState('networkidle');
-    assert.ok(await testPage.locator('#settingsOverlay.visible').isVisible(), `${overlay} from an earlier Settings session`);
+    assert.ok(await testPage.locator('#settingsOverlay.visible').isVisible(), `${overlay} must not replace Settings after another action`);
     assert.equal(await testPage.locator(`${overlay}.visible`).count(), 0);
+    if (manager) {
+      assert.ok(await testPage.locator(manager.overlay).evaluate(el => el.contains(document.activeElement)));
+      await testPage.keyboard.press('Escape');
+      await testPage.locator(manager.overlay).waitFor({ state: 'hidden' });
+    }
     await trigger.click();
     await testPage.locator(`${overlay}.visible`).waitFor();
     await testPage.locator(back).click();
@@ -70,10 +81,16 @@ async function checkDelayedSettingsNavigation({ link, back, overlay, asset }) {
     await testPage.close();
   }
 }
-const newTools = ['batch-rename','clipboard-history','content-search','disk-space','document-compare','duplicate-file-cleanup','file-search','folder-automation','image-to-pdf','logo-design','meeting-notes','ocr-editor','pdf-object-remove','pdf-redact','pdf-to-excel','pdf-to-ppt','pdf-to-scan','pdf-to-word','quick-launcher','quick-screenshot','screen-recording','subtitle-workbench','table-scan','task-center','tool-workflows','word-to-pdf','xml-tools'];
-const releaseGroups = ['3.5', '3.4', '3.3', '3.2'];
+const newTools = ['batch-rename','clipboard-history','content-search','disk-space','document-compare','document-scan','duplicate-file-cleanup','file-search','folder-automation','image-to-pdf','logo-design','meeting-notes','ocr-editor','pdf-object-remove','pdf-redact','pdf-to-excel','pdf-to-ppt','pdf-to-scan','pdf-to-word','quick-launcher','quick-screenshot','screen-recording','subtitle-workbench','table-scan','task-center','tool-workflows','word-to-pdf','xml-tools',...EXPANDED_TOOLS.map(tool=>tool.id)].sort();
+const releaseGroups = [releaseSeries, '3.5', '3.4', '3.3', '3.2'];
+const currentToolIds = new Set(['document-scan', ...EXPANDED_TOOLS.map(tool=>tool.id)]);
+const expectedCurrentOrder = [...(await readFile(new URL('../index.html',import.meta.url),'utf8')).matchAll(/data-tool="([^"]+)"/g)].map(match=>match[1]).filter(id=>currentToolIds.has(id));
 const releaseHeadings = releaseGroups.map(version => `V${version}`);
-const expandNewFeatures=async()=>{while(!await page.locator('#homeToolLoadMore').evaluate(node=>node.hidden))await page.locator('#homeToolLoadMoreButton').click();};
+const loadAllHomeTools = async () => {
+  while (!await page.locator('#homeToolLoadMore').evaluate(node => node.hidden)) {
+    await page.locator('#homeToolLoadMoreButton').click();
+  }
+};
 const visibleTools = () => page.locator('#homeToolGrid [data-home-tool]').evaluateAll(nodes => nodes.map(node => node.dataset.homeTool).sort());
 const visibleReleaseGroups = () => page.locator('#homeToolGrid [data-release-version]').evaluateAll(nodes => nodes.map(node => node.dataset.releaseVersion));
 const checkSponsorLayout = async () => {
@@ -100,32 +117,34 @@ const checkNewFeatures = async () => {
   const chip = page.locator('[data-home-category="new"]');
   await chip.focus();
   await page.keyboard.press('Enter');
-  await expandNewFeatures();
+  await loadAllHomeTools();
   assert.deepEqual(await visibleTools(), newTools);
   assert.deepEqual(await visibleReleaseGroups(), releaseGroups, 'release groups list newest first');
   assert.equal(await page.locator('#homeToolGrid [data-release-version="3.5"] [data-home-tool="screen-recording"]').count(), 1);
-  assert.deepEqual(await page.locator('#homeToolGrid [data-release-version="3.5"] [data-home-tool]').evaluateAll(nodes => nodes.map(node => node.dataset.homeTool)), ['pdf-to-excel', 'logo-design', 'screen-recording']);
+  assert.deepEqual(await page.locator(`#homeToolGrid [data-release-version="${releaseSeries}"] [data-home-tool]`).evaluateAll(nodes => nodes.map(node => node.dataset.homeTool)), expectedCurrentOrder);
   assert.deepEqual(await page.locator('#homeToolGrid [data-release-version="3.4"] [data-home-tool]').evaluateAll(nodes => nodes.map(node => node.dataset.homeTool)), ['pdf-object-remove','pdf-to-ppt','pdf-redact','ocr-editor','table-scan','subtitle-workbench','meeting-notes','quick-launcher','content-search','document-compare','folder-automation','batch-rename','task-center','tool-workflows','disk-space','xml-tools']);
   assert.deepEqual(await page.locator('#homeToolGrid [data-release-version="3.3"] [data-home-tool]').evaluateAll(nodes => nodes.map(node => node.dataset.homeTool)), ['word-to-pdf', 'file-search']);
   assert.deepEqual(await page.locator('#homeToolGrid [data-release-version="3.2"] [data-home-tool]').evaluateAll(nodes => nodes.map(node => node.dataset.homeTool)),
     ['pdf-to-word', 'image-to-pdf', 'pdf-to-scan', 'quick-screenshot', 'duplicate-file-cleanup', 'clipboard-history']);
   assert.deepEqual(await page.locator('#homeToolGrid .tool-result-release-heading h3').allTextContents(), releaseHeadings);
   const english = (await page.locator('html').getAttribute('lang') || '').startsWith('en');
-  assert.deepEqual(await page.locator('#homeToolGrid .tool-result-release-subtitle').allTextContents(), english
-    ? ['Current version', 'Previous version', 'Previous version', 'Previous version']
-    : ['当前版本', '往期版本', '往期版本', '往期版本']);
-  assert.deepEqual(await page.locator('#homeToolGrid .tool-result-release-count').allTextContents(), english ? ['3 tools', '16 tools', '2 tools', '6 tools'] : ['3 项工具', '16 项工具', '2 项工具', '6 项工具']);
+  const subtitles = releaseGroups.map((version) => version === releaseSeries
+    ? (english ? 'Current version' : '当前版本')
+    : (english ? 'Previous version' : '往期版本'));
+  assert.deepEqual(await page.locator('#homeToolGrid .tool-result-release-subtitle').allTextContents(), subtitles);
+  const counts = [currentToolIds.size, 3, 16, 2, 6].map(count => `${count} ${english ? 'tools' : '项工具'}`);
+  assert.deepEqual(await page.locator('#homeToolGrid .tool-result-release-count').allTextContents(), counts);
   assert.equal(await chip.getAttribute('aria-pressed'), 'true');
   assert.equal(await chip.locator('svg').count(), 1, 'new category uses a rendered icon');
   assert.equal(await page.locator('#homeToolLoadMore').evaluate(node => node.hidden), true);
   const search = page.locator('#homeToolSearch'), clearSearch = page.locator('#homeToolSearchClear');
   assert.equal(await clearSearch.isHidden(), true, 'empty search hides the clear action');
   await search.fill('PDF');
+  await loadAllHomeTools();
   assert.equal(await clearSearch.isVisible(), true, 'query exposes the clear action');
-  assert.deepEqual(await visibleTools(), ['content-search','image-to-pdf', 'pdf-object-remove', 'pdf-redact', 'pdf-to-excel', 'pdf-to-ppt', 'pdf-to-scan', 'pdf-to-word', 'tool-workflows', 'word-to-pdf']);
-  assert.deepEqual(await page.locator('#homeToolGrid .tool-result-release-subtitle').allTextContents(), english
-    ? ['Current version', 'Previous version', 'Previous version', 'Previous version']
-    : ['当前版本', '往期版本', '往期版本', '往期版本']);
+  assert.deepEqual(await visibleTools(), ['content-search', 'document-scan', 'image-to-pdf', 'pdf-object-remove', 'pdf-redact', 'pdf-to-excel', 'pdf-to-ppt', 'pdf-to-scan', 'pdf-to-word', 'tool-workflows', 'word-to-pdf', ...EXPANDED_TOOLS.filter(tool=>tool.category==='pdf').map(tool=>tool.id)].sort());
+  assert.deepEqual(await visibleReleaseGroups(), releaseGroups);
+  assert.deepEqual(await page.locator('#homeToolGrid .tool-result-release-subtitle').allTextContents(), subtitles);
   await search.fill('no-matching-tool-123');
   assert.equal(await page.locator('#homeToolGrid .tool-result-empty').count(), 1);
   await clearSearch.focus(); await page.keyboard.press('Enter');
@@ -135,11 +154,12 @@ const checkNewFeatures = async () => {
   for (const [category, ids] of [['pdf', ['image-to-pdf', 'pdf-to-excel', 'pdf-to-scan', 'pdf-to-word']], ['creative', ['quick-screenshot']],
     ['hardware', ['clipboard-history']], ['clean', ['duplicate-file-cleanup', 'file-search']]]) {
     await page.locator(`[data-home-category="${category}"]`).click();
+    await loadAllHomeTools();
     const actual = await visibleTools();
     for (const id of ids) assert.ok(actual.includes(id), `${id} remains in ${category}`);
   }
   await chip.click();
-  await expandNewFeatures();
+  await loadAllHomeTools();
   const logo = page.locator('#logoDesignOverlay');
   await page.locator('#homeToolGrid [data-home-tool="logo-design"]').click();
   await logo.waitFor(); await settle();
@@ -185,8 +205,8 @@ const checkNewFeatures = async () => {
   await page.locator('#helpNav [data-help-section="update"]').click();
   const headings = await page.locator('#helpContentBody h3').allTextContents();
   assert.deepEqual(headings.slice(0, 2), english
-    ? ['V3.5 Current version', 'V3.4 Previous version']
-    : ['V3.5 当前版本', 'V3.4 往期版本']);
+    ? [`V${releaseSeries} Current version`, 'V3.5 Previous version']
+    : [`V${releaseSeries} 当前版本`, 'V3.5 往期版本']);
   await page.locator('#helpBackBtn').click();
   await page.locator('#settingsOverlay.visible').waitFor();
   await page.locator('#settingsBack').click();
@@ -275,12 +295,16 @@ const checkSupport = async (background, trigger, exit = 'escape') => {
   assert.equal(await page.locator('#donationOverlay').evaluate(n => n.inert && n.style.zIndex === ''), true, 'support session is released');
 };
 try {
-  await checkDelayedSettingsNavigation({
-    link: '#helpLink', back: '#helpBackBtn', overlay: '#helpOverlay', asset: /\/assets\/help-(?!data-)[^/]+\.js$/
-  });
-  await checkDelayedSettingsNavigation({
-    link: '#declarationLink', back: '#legalBackBtn', overlay: '#legalOverlay', asset: /\/assets\/legal-page-template-[^/]+\.js$/
-  });
+  for (const [route, manager] of [
+    [{ link: '#helpLink', back: '#helpBackBtn', overlay: '#helpOverlay', asset: /\/assets\/help-(?!data-)[^/]+\.js$/ },
+      { trigger: '#manageMattingModelsBtn', overlay: '#mattingModelOverlay.visible' }],
+    [{ link: '#declarationLink', back: '#legalBackBtn', overlay: '#legalOverlay', asset: /\/assets\/legal-page-template-[^/]+\.js$/ },
+      { trigger: '#localOcrManage', overlay: '#localOcrOverlay.visible' }]
+  ]) {
+    await checkDelayedSettingsNavigation(route);
+    await checkDelayedSettingsNavigation({ ...route, manager });
+  }
+  console.log('PASS delayed Help and Legal requests after reopening Settings or opening a model manager');
   await page.addInitScript(() => {
     localStorage.setItem('toolknit_favorites', JSON.stringify([{tool:'quick-screenshot',name:'Quick Screenshot',category:'ai',ts:1}]));
     window.__copied = [];
@@ -297,7 +321,7 @@ try {
   assert.equal(await page.locator('#homeToolGrid .tool-result-card').count(), 12);
   assert.deepEqual(await page.locator('#homeCategoryStrip [data-home-category]').evaluateAll(nodes => nodes.map(node => node.dataset.homeCategory)),
     ['all', 'new', 'pdf', 'ppt', 'image', 'media', 'text', 'calc', 'creative', 'ai', 'hardware', 'developer', 'clean']);
-  assert.equal(await page.locator('.content-section[data-category="creative"] [data-tool]').count(), 4);
+  assert.equal(await page.locator('.content-section[data-category="creative"] [data-tool]').count(), 9);
   assert.equal(await page.locator('.content-section[data-category="ai"] [data-tool]').count(), 5);
   assert.equal(await page.locator('.content-section[data-category="creative"] [data-tool="quick-screenshot"]').count(), 1);
   assert.equal(await page.locator('#favoritesContent [data-tool="quick-screenshot"]').getAttribute('data-category'), 'creative', 'existing favorites follow the current category without changing their tool ID');
@@ -420,7 +444,7 @@ try {
       assert.equal(await page.evaluate(() => document.activeElement.id), 'homeCustomTools');
     }
     await page.locator('[data-home-category="new"]').click();
-    await expandNewFeatures();
+    await loadAllHomeTools();
     assert.deepEqual(await visibleReleaseGroups(), releaseGroups, `${theme}: newest release first`);
     assert.deepEqual(await page.locator('#homeToolGrid .tool-result-release-heading h3').allTextContents(), releaseHeadings);
     for (const width of [1440, 1100, 1024, 720, 640]) {

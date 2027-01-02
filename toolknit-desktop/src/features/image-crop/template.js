@@ -72,6 +72,7 @@ export function imageCropTemplate() {
             <button type="button" data-ratio="2:3">2:3</button><button type="button" data-ratio="16:9">16:9</button>
             <button type="button" data-ratio="9:16">9:16</button><button type="button" data-ratio="21:9">21:9</button>
             <button type="button" data-ratio="custom">自定义</button>
+            <button type="button" data-ratio="circle">圆形</button><button type="button" data-ratio="full">全图</button>
           </div>
           <div class="image-crop-custom-ratio" id="imageCropCustomRatio" hidden>
             <label><span>宽</span><input id="imageCropRatioWidth" type="number" min="1" max="999" value="5"></label>
@@ -93,6 +94,7 @@ export function imageCropTemplate() {
           <div class="image-crop-format" id="imageCropFormat">
             <button class="active" type="button" data-format="png">PNG</button><button type="button" data-format="jpg">JPG</button><button type="button" data-format="webp">WebP</button><button type="button" data-format="bmp">BMP</button>
           </div>
+          <div class="image-crop-custom-ratio image-crop-output-size"><label><span>输出宽 px</span><input id="imageCropOutputWidth" type="number" min="1" max="65535" placeholder="自动"></label><label><span>输出高 px</span><input id="imageCropOutputHeight" type="number" min="1" max="65535" placeholder="自动"></label></div>
           <label class="image-crop-field"><span>文件名</span><input id="imageCropOutputName" type="text" maxlength="96" placeholder="自动使用原文件名"></label>
           <label class="image-crop-field image-crop-quality" id="imageCropQualityWrap" hidden><span>JPG 质量 <output id="imageCropQualityValue">92</output></span><input id="imageCropQuality" type="range" min="50" max="100" value="92"></label>
           <label class="image-crop-field image-crop-background" id="imageCropBackgroundWrap" hidden><span>透明背景填充</span><input id="imageCropBackground" type="color" value="#ffffff"></label>

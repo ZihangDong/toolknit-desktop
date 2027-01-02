@@ -1,4 +1,6 @@
 import { readLimitedBinaryFile } from '../../platform/binary-input.js';
+import { readPdfPageMode } from '../../core/limits/pdf-capacity.js';
+import { preparePdfCapacity } from '../../app/pdf-capacity-runtime.js';
 import pdfWorkerUrl from 'pdfjs-dist/legacy/build/pdf.worker.mjs?url';
 import { pdfjsDocumentOptions, destroyPdfDocument } from '../../shared/pdfjs-options.js';
 import { tauriCorePromise } from '../../platform/tauri-runtime.js';
@@ -108,7 +110,7 @@ export function createPdfEnhanceProcessor({
     operation.writeSessionId = await invoke('begin_pdf_enhance_write', {
       directory: outputDir,
       fileName,
-      expectedPages: pageCount
+      expectedPages: pageCount, pageMode: readPdfPageMode()
     });
     assertOperation(operation);
     for (let offset = 0; offset < bytes.length; offset += WRITE_CHUNK_BYTES) {
@@ -158,6 +160,9 @@ export function createPdfEnhanceProcessor({
       assertOperation(operation);
 
       const pageCount = documentHandle.numPages;
+      const decision = await preparePdfCapacity({ tool: 'pdf-enhance', workload: 'heavy', stage: 'export', pages: pageCount });
+      assertOperation(operation);
+      if (!decision.allowed) throw new Error('pdf-enhance:too-many-pages');
       const pageSizes = [];
       for (let index = 1; index <= pageCount; index++) {
         assertOperation(operation);

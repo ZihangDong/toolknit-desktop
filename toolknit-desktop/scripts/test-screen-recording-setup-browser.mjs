@@ -812,6 +812,65 @@ const cases = [
     assert.match(first.operationId, /^op-[a-f0-9]{32}$/);
     assert.equal(first.operationId, second.operationId);
   }],
+  ['startup notice shows an empty interruption once and keeps the next interruption independent', async page => {
+    const first = 'op-' + '1'.repeat(32), next = 'op-' + '2'.repeat(32);
+    await page.evaluate(async id => {
+      qa.tool.close();
+      qa.recoveries = [];
+      qa.interruptions = [id];
+      const { bindCaptureRecovery } = await import('/src/app/capture-recovery-runtime.js');
+      qa.startup = homeReady => bindCaptureRecovery({ homeReady, openRecording: () => { qa.tool.open(); return { raw: qa.tool }; } });
+      qa.startup(new Promise(resolve => { qa.revealHome = resolve; }));
+    }, first);
+    const notice = page.locator('.capture-startup-notice');
+    assert.equal(await notice.count(), 0, 'the release announcement must finish before marking an interruption seen');
+    await page.evaluate(() => qa.revealHome());
+    await notice.waitFor();
+    await notice.getByRole('button', { name: /查看本次诊断|View operation diagnostics/ }).click();
+    assert.equal(await page.locator('.capture-report code').textContent(), first);
+    await page.keyboard.press('Escape');
+    await notice.waitFor({ state: 'detached' });
+    await page.evaluate(() => qa.startup());
+    assert.equal(await notice.count(), 0, 'opening diagnostics does not leave a permanent startup message');
+    await page.evaluate(id => {
+      qa.interruptions.unshift(id);
+      qa.hold('acknowledgeInterruption');
+      qa.startup();
+    }, next);
+    const dismiss = notice.getByRole('button', { name: /清除此提示|Dismiss this notice/ });
+    await dismiss.click();
+    await page.waitForFunction(() => qa.pending('acknowledgeInterruption'));
+    assert(await dismiss.isDisabled());
+    await page.evaluate(() => qa.release('acknowledgeInterruption', 'recoveryFailed', true));
+    await notice.getByRole('status').filter({ hasText: /暂时无法清除|Could not dismiss/ }).waitFor();
+    await dismiss.click();
+    await notice.waitFor({ state: 'detached' });
+    assert.deepEqual(await page.evaluate(() => qa.calls.filter(c => c.action === 'acknowledgeInterruption').map(c => c.operationId)), [next, next]);
+    await page.evaluate(() => {
+      qa.recoveries = [{ id: 'pending', name: 'not-yet-saved.mp4', kind: 'pending-save', operationId: qa.interruptions[1] }];
+      qa.startup();
+    });
+    await notice.getByRole('status').filter({ hasText: /等待重新保存|waiting to be saved/ }).waitFor();
+    await page.evaluate(() => qa.tool.open());
+    await notice.waitFor({ state: 'detached' });
+    await tab(page, 'history');
+    await page.locator('[data-rec-recovery-list]').getByText('not-yet-saved.mp4').waitFor();
+  }],
+  ['startup notice never treats a failed recovery read as an empty recording', async page => {
+    await page.evaluate(async () => {
+      qa.tool.close();
+      qa.interruptions = ['op-' + '3'.repeat(32)];
+      qa.hold('recoveries');
+      const { bindCaptureRecovery } = await import('/src/app/capture-recovery-runtime.js');
+      bindCaptureRecovery({ openRecording: () => { qa.tool.open(); return { raw: qa.tool }; } });
+    });
+    await page.waitForFunction(() => qa.pending('recoveries'));
+    await page.evaluate(() => qa.release('recoveries', 'unavailable', true));
+    const notice = page.locator('.capture-startup-notice');
+    await notice.getByRole('status').filter({ hasText: /暂时无法确认|Could not check/ }).waitFor();
+    await notice.getByRole('button', { name: /稍后|Later/ }).click();
+    assert(!await page.evaluate(() => qa.calls.some(c => c.action === 'acknowledgeInterruption')));
+  }],
   ['legacy recovery and interrupted operation without segments are both shown', async page => {
     const operationId = 'op-00000000000000000000000000000001';
     await page.evaluate(id => { qa.interruptions = [id]; }, operationId);

@@ -669,7 +669,7 @@ export function initBgRemovalTool({
       const bytes = await readLimitedBinaryFile(tauriCore.invoke, { path: imagePath, maxBytes: 500 * 1024 * 1024 });
       if (epoch !== operationEpoch) return;
       const blob = new Blob([bytes], { type: mimeFor(imagePath) });
-      const bitmap = await createImageBitmap(blob, { imageOrientation: 'from-image' });
+      const bitmap = await createImageBitmap(blob);
       if (epoch !== operationEpoch) {
         bitmap.close?.();
         return;

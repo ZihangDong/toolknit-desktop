@@ -1,8 +1,8 @@
 # Windows 安装与 WebView2 验证
 
-## V3.5 验收步骤
+## V3.6 验收步骤
 
-使用 3.5.0 候选安装包执行以下验证。
+使用 3.6.0 候选安装包执行以下验证。
 
 1. 在断网且缺少 WebView2 的 Windows 虚拟机中运行安装包，检查安装完成且应用程序与 `WebView2-Setup-Guide.txt` 一起落盘。
 2. 打开 ToolKnit，确认图形界面启动前出现原生提示，并能打开本地指南。 [WebView2 安装指南](../src-tauri/windows/WebView2-Setup-Guide.txt)

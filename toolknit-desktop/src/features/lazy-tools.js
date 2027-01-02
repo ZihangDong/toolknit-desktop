@@ -1,4 +1,6 @@
+import { EXPANDED_TOOL_SPECS } from './expanded-tools/catalog.js';
 export const LAZY_TOOL_SPECS = Object.freeze({
+  ...EXPANDED_TOOL_SPECS,
   'pdf-redact': Object.freeze({
     overlayId: 'pdfRedactOverlay',
     markup: () => import('./document-capture/redaction-template.js'),
@@ -81,6 +83,12 @@ export const LAZY_TOOL_SPECS = Object.freeze({
     markup: () => import('./pdf-to-image/template.html?raw'),
     load: () => import('./pdf-to-image/tool.js'),
     init: 'initPdfToImageTool'
+  }),
+  'document-scan': Object.freeze({
+    overlayId: 'documentScanOverlay',
+    markup: () => import('./document-scan/template.js'),
+    load: () => import('./document-scan/tool.js'),
+    init: 'initDocumentScanTool'
   }),
   'image-to-pdf': Object.freeze({
     overlayId: 'imagePdfOverlay',

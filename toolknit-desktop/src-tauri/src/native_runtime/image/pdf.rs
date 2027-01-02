@@ -1,3 +1,4 @@
+use crate::native_runtime::pdf_capacity::{pdf_page_limit, PdfPageMode};
 
 pub(crate) fn pdf_to_image_session_root() -> std::path::PathBuf {
     std::env::temp_dir().join(PDF_TO_IMAGE_SESSION_ROOT)
@@ -50,8 +51,9 @@ pub(crate) fn cleanup_pdf_to_image_sessions() {
 }
 
 #[tauri::command]
-pub(crate) fn create_pdf_to_image_session() -> Result<PdfToImageSession, String> {
+pub(crate) fn create_pdf_to_image_session(page_mode: Option<PdfPageMode>) -> Result<PdfToImageSession, String> {
     let root = pdf_to_image_session_root();
+    let page_limit = pdf_page_limit(page_mode, true, PDF_TO_IMAGE_MAX_PAGES).unwrap_or(0);
     std::fs::create_dir_all(&root).map_err(|_| "pdf-to-image:session-create-failed".to_string())?;
     for _ in 0..10_000 {
         let counter = PDF_TO_IMAGE_SESSION_COUNTER.fetch_add(1, Ordering::SeqCst);
@@ -67,6 +69,10 @@ pub(crate) fn create_pdf_to_image_session() -> Result<PdfToImageSession, String>
         let directory = root.join(&session_id);
         match std::fs::create_dir(&directory) {
             Ok(()) => {
+                if std::fs::write(directory.join(".page-limit"), page_limit.to_string()).is_err() {
+                    let _ = std::fs::remove_dir_all(&directory);
+                    return Err("pdf-to-image:session-create-failed".to_string());
+                }
                 return Ok(PdfToImageSession {
                     session_id,
                     directory: cleanup_display_path(&directory),
@@ -79,6 +85,16 @@ pub(crate) fn create_pdf_to_image_session() -> Result<PdfToImageSession, String>
     Err("pdf-to-image:session-create-failed".to_string())
 }
 
+fn pdf_to_image_session_page_limit(directory: &std::path::Path) -> Result<Option<usize>, String> {
+    use std::io::Read;
+    let mut value = String::new();
+    std::fs::File::open(directory.join(".page-limit"))
+        .and_then(|file| file.take(16).read_to_string(&mut value))
+        .map_err(|_| "pdf-to-image:invalid-session".to_string())?;
+    let limit = value.parse::<usize>().map_err(|_| "pdf-to-image:invalid-session".to_string())?;
+    Ok((limit != 0).then_some(limit))
+}
+
 pub(crate) fn pdf_to_image_session_usage(directory: &std::path::Path) -> Result<(usize, u64), String> {
     let mut count = 0usize;
     let mut bytes = 0u64;
@@ -89,7 +105,7 @@ pub(crate) fn pdf_to_image_session_usage(directory: &std::path::Path) -> Result<
         let metadata = entry
             .metadata()
             .map_err(|_| "pdf-to-image:invalid-session".to_string())?;
-        if metadata.is_file() {
+        if metadata.is_file() && entry.file_name() != ".page-limit" {
             count = count.saturating_add(1);
             bytes = bytes.saturating_add(metadata.len());
         }
@@ -99,12 +115,11 @@ pub(crate) fn pdf_to_image_session_usage(directory: &std::path::Path) -> Result<
 
 pub(crate) fn pdf_to_image_page_number_from_file_name(file_name: &str) -> Option<u32> {
     let digits = file_name.strip_prefix("page_")?.strip_suffix(".png")?;
-    if digits.len() != 5 || !digits.bytes().all(|byte| byte.is_ascii_digit()) {
+    if !(5..=10).contains(&digits.len()) || !digits.bytes().all(|byte| byte.is_ascii_digit()) {
         return None;
     }
     let page_number = digits.parse::<u32>().ok()?;
     if page_number == 0
-        || page_number > 10_000
         || file_name != format!("page_{:05}.png", page_number)
     {
         return None;
@@ -133,7 +148,7 @@ pub(crate) fn write_pdf_to_image_page_bytes(
         return Err("pdf-to-image:duplicate-page".to_string());
     }
     let (page_count, session_bytes) = pdf_to_image_session_usage(&directory)?;
-    if page_count >= PDF_TO_IMAGE_MAX_PAGES {
+    if pdf_to_image_session_page_limit(&directory)?.is_some_and(|limit| page_count >= limit) {
         return Err("pdf-to-image:too-many-pages".to_string());
     }
     if session_bytes.saturating_add(bytes.len() as u64) > PDF_TO_IMAGE_MAX_SESSION_BYTES {
@@ -287,7 +302,7 @@ pub(crate) fn load_pdf_to_image_source_pages(
     let mut seen = std::collections::BTreeSet::new();
     let mut pages = Vec::with_capacity(page_numbers.len());
     for page_number in page_numbers {
-        if *page_number == 0 || *page_number > 10_000 || !seen.insert(*page_number) {
+        if *page_number == 0 || !seen.insert(*page_number) {
             return Err("pdf-to-image:invalid-selection".to_string());
         }
         let path = session_directory.join(format!("page_{:05}.png", page_number));
@@ -760,9 +775,7 @@ where
         .copied()
         .collect::<std::collections::BTreeSet<_>>();
     if request.page_count == 0
-        || request.page_count as usize > PDF_TO_IMAGE_MAX_PAGES
         || request.page_numbers.is_empty()
-        || request.page_numbers.len() > PDF_TO_IMAGE_MAX_PAGES
         || unique_page_numbers.len() != request.page_numbers.len()
         || request
             .page_numbers
@@ -800,6 +813,10 @@ where
             .trim()
             .to_string();
     let session_directory = pdf_to_image_session_directory(&request.session_id)?;
+    let page_limit = pdf_to_image_session_page_limit(&session_directory)?;
+    if page_limit.is_some_and(|limit| request.page_numbers.len() > limit) {
+        return Err("pdf-to-image:invalid-selection".to_string());
+    }
     let output_directory = validate_image_output_dir(&request.output_dir)
         .map_err(|_| "pdf-to-image:output-path".to_string())?;
 

@@ -10,6 +10,26 @@ Var ToolKnitFileToCheck
 Var ToolKnitFileError
 Var InstallExitBlocked
 
+; Return the installation path for the active scope in $4.
+Function ReadRegisteredInstallLocation
+  Push $0
+  Push $1
+  ReadRegStr $4 SHCTX "${UNINSTKEY}" "InstallLocation"
+  ${If} $4 == ""
+    ReadRegStr $4 SHCTX "${MANUPRODUCTKEY}" ""
+  ${EndIf}
+  StrCpy $0 $4 1
+  StrCpy $1 $4 1 -1
+  ${If} $0 == '$\"'
+  ${AndIf} $1 == '$\"'
+    StrLen $0 $4
+    IntOp $0 $0 - 2
+    StrCpy $4 $4 $0 1
+  ${EndIf}
+  Pop $1
+  Pop $0
+FunctionEnd
+
 Function PreparePreviousUninstaller
   StrCpy $PreviousUninstallStatus ""
   StrCpy $PreviousUninstallExitCode 0
@@ -52,23 +72,12 @@ Function PreparePreviousUninstaller
     ${EndIf}
     StrCpy $PreviousUninstaller $PreviousUninstallCommand $1
   ${Else}
-    ReadRegStr $0 SHCTX "${UNINSTKEY}" "InstallLocation"
-    ${If} $0 == ""
-      ReadRegStr $0 SHCTX "${MANUPRODUCTKEY}" ""
-    ${EndIf}
-    ${If} $0 == ""
+    Call ReadRegisteredInstallLocation
+    ${If} $4 == ""
       StrCpy $PreviousUninstallStatus "metadata-missing"
       Return
     ${EndIf}
-    StrCpy $1 $0 1
-    StrCpy $2 $0 1 -1
-    ${If} $1 == '$\"'
-    ${AndIf} $2 == '$\"'
-      StrLen $1 $0
-      IntOp $1 $1 - 2
-      StrCpy $0 $0 $1 1
-    ${EndIf}
-    StrCpy $PreviousUninstaller "$0\uninstall.exe"
+    StrCpy $PreviousUninstaller "$4\uninstall.exe"
   ${EndIf}
 
   ${GetFileName} "$PreviousUninstaller" $0

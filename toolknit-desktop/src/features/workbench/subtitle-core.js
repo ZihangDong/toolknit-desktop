@@ -30,10 +30,12 @@ export function parseSubtitles(value) {
   return cues;
 }
 export function subtitleIssues(cues) {
-  return cues.map((cue, index) => {
+  let previousEnd = -1;
+  return cues.map(cue => {
     if (!Number.isSafeInteger(cue.start) || !Number.isSafeInteger(cue.end) || cue.start < 0 || cue.end <= cue.start || cue.end > 359999999 || !cue.text.trim() || /\n\s*\n|-->/.test(cue.text)) return 'invalid';
-    if (index > 0 && cue.start < cues[index - 1].end) return 'overlap';
-    return '';
+    const overlap = cue.start < previousEnd;
+    previousEnd = Math.max(previousEnd, cue.end);
+    return overlap ? 'overlap' : '';
   });
 }
 export function exportSubtitles(cues, format = 'srt') {
@@ -49,6 +51,27 @@ export function shiftSubtitles(cues, offset) {
   const shifted = cues.map(cue => ({ ...cue, start: cue.start + offset, end: cue.end + offset }));
   if (subtitleIssues(shifted).includes('invalid')) throw new Error('偏移后时间超出范围 / Shift would produce invalid timings');
   return shifted;
+}
+export function syncSubtitleRange(cues, firstTarget, lastTarget) {
+  if (cues.length < 2 || subtitleIssues(cues).includes('invalid')) throw new Error('需要至少两条有效字幕 / At least two valid cues are required');
+  const first = Math.min(...cues.map(cue => cue.start));
+  const last = Math.max(...cues.map(cue => cue.start));
+  if (!Number.isSafeInteger(firstTarget) || !Number.isSafeInteger(lastTarget) || firstTarget < 0 || lastTarget <= firstTarget || last <= first) throw new Error('同步时间范围无效 / Invalid synchronization range');
+  const scale = (lastTarget - firstTarget) / (last - first);
+  const transform = time => Math.round(firstTarget + (time - first) * scale);
+  const synced = cues.map(cue => ({ ...cue, start: transform(cue.start), end: transform(cue.end) }));
+  if (subtitleIssues(synced).includes('invalid')) throw new Error('同步后时间超出范围或字幕长度无效 / Sync produces invalid timings');
+  return synced;
+}
+export function repairSubtitleOverlaps(cues) {
+  if (subtitleIssues(cues).includes('invalid')) throw new Error('请先修正无效字幕 / Fix invalid cues first');
+  const sorted = cues.map(cue => ({ ...cue })).sort((a, b) => a.start - b.start || a.end - b.end);
+  for (let i = 0; i < sorted.length - 1; i++) {
+    const cue = sorted[i], next = sorted[i + 1];
+    if (cue.start === next.start) throw new Error('存在开始时间完全相同的字幕，请手动调整 / Cues with identical start times need manual adjustment');
+    cue.end = Math.min(cue.end, next.start);
+  }
+  return sorted;
 }
 export function splitSubtitle(cue, at) {
   if (!Number.isSafeInteger(at) || !Number.isSafeInteger(cue.start) || !Number.isSafeInteger(cue.end) || at <= cue.start || at >= cue.end) throw new Error('播放位置必须位于字幕区间内 / Playhead must be inside the cue');

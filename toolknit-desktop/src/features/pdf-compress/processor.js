@@ -1,3 +1,4 @@
+import { readPdfPageMode } from '../../core/limits/pdf-capacity.js';
 import { appendBinarySessionChunk } from '../../platform/binary-output.js';
 import { readLimitedBinaryFile } from '../../platform/binary-input.js';
 import { tauriCorePromise } from '../../platform/tauri-runtime.js';
@@ -94,7 +95,7 @@ export function createPdfCompressProcessor({
     const invoke = await getInvoke();
     try {
       operation.writeSessionId = await invoke('begin_pdf_compress_write', {
-        inputPath: file.path, directory, expectedBytes: result.bytes.byteLength, targetBytes: result.targetBytes
+        inputPath: file.path, directory, expectedBytes: result.bytes.byteLength, targetBytes: result.targetBytes, pageMode: readPdfPageMode()
       });
       assertCurrent(operation);
       for (let offset = 0; offset < result.bytes.length; offset += 1024 * 1024) {
@@ -155,7 +156,7 @@ export function createPdfCompressProcessor({
           const taskId = operation.nativeTaskId = crypto.randomUUID();
           try {
             normalized = normalizeNativeResult(await invoke('compress_pdf', {
-              inputPath: file.path, level, targetSizeMb: normalizedTarget, targetBytes: options.targetBytes, outputDir: directory, taskId
+              inputPath: file.path, level, targetSizeMb: normalizedTarget, targetBytes: options.targetBytes, outputDir: directory, taskId, pageMode: readPdfPageMode()
             }));
             normalized.arguments = structureCompressionArguments(level);
           } finally { operation.nativeTaskId = null; }

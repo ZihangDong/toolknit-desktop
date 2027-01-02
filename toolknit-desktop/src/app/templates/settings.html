@@ -4,7 +4,7 @@
           <header class="settings-v2-topbar">
             <div class="settings-v2-topbar-left">
               <button class="settings-v2-back" id="settingsBack" type="button" data-i18n-title="settings.back"><i data-lucide="arrow-left"></i><span data-i18n="settings.back">返回首页</span></button>
-              <span class="settings-v2-top-tag">ToolKnit 3.5 Settings</span>
+              <span class="settings-v2-top-tag">ToolKnit 3.6 Settings</span>
             </div>
             <div class="home-v2-top-actions settings-v2-top-actions">
               <button class="home-v2-nav-link" type="button" data-home-link="website"><i data-lucide="globe-2"></i><span>网页版本</span></button>
@@ -22,7 +22,7 @@
           <main class="settings-v2-layout" data-settings-main>
             <aside class="settings-v2-poster">
               <div class="settings-v2-poster-kicker">TOOLKNIT SETTINGS</div><h1 id="settingsCenterTitle" data-i18n="settings.centerTitle">设置中心</h1><p data-i18n="settings.centerDesc">管理 AI 密钥、依赖、存储和窗口外观。所有设置只保存在本机。</p>
-              <div class="settings-v2-poster-meta"><div><span data-i18n="settings.versionInfo">版本信息</span><strong id="settings-version">v3.5.0</strong></div><div><span data-i18n="settings.storageMeta">保存位置</span><strong>LOCAL</strong></div><div><span data-i18n="settings.visualMeta">视觉方向</span><strong id="settingsPaletteSummary">经典灰</strong></div></div>
+              <div class="settings-v2-poster-meta"><div><span data-i18n="settings.versionInfo">版本信息</span><strong id="settings-version">v3.6.0</strong></div><div><span data-i18n="settings.storageMeta">保存位置</span><strong>LOCAL</strong></div><div><span data-i18n="settings.visualMeta">视觉方向</span><strong id="settingsPaletteSummary">经典灰</strong></div></div>
               <nav class="settings-v2-poster-list" aria-labelledby="settingsCenterTitle">
                 <button type="button" aria-controls="settings-section-language-theme"><i data-lucide="languages" aria-hidden="true"></i><span data-i18n="settings.languageAndTheme">语言和主题</span></button>
                 <button type="button" aria-controls="settings-section-background"><i data-lucide="image" aria-hidden="true"></i><span data-i18n="settings.customBackground">自定义背景</span></button>
@@ -86,6 +86,22 @@
               <article class="settings-v2-card span-12"><div class="settings-v2-head"><div><h3 id="settings-section-window" tabindex="-1" data-i18n="settings.windowAppearance">窗口外观</h3></div></div><div class="settings-v2-toggle-row"><div class="settings-v2-toggle-copy"><strong data-i18n="settings.windowResize">允许窗口拉伸</strong><span data-i18n="settings.windowResizeDesc">开启后可拖拽边缘调整窗口大小，最小不会低于当前设计尺寸。</span></div><button class="settings-v2-switch" id="windowResizeToggle" type="button" aria-pressed="false" data-i18n-title="settings.windowResize"></button></div><div class="settings-v2-radius-grid" role="group" data-i18n-aria-label="settings.windowRadius"><button class="settings-v2-choice settings-radius-option" type="button" data-window-radius-mode="none" data-i18n="settings.radiusNone">无圆角</button><button class="settings-v2-choice settings-radius-option" type="button" data-window-radius-mode="small" data-i18n="settings.radiusSmall">小圆角</button><button class="settings-v2-choice settings-radius-option" type="button" data-window-radius-mode="large" data-i18n="settings.radiusLarge">大圆角</button><button class="settings-v2-choice settings-radius-option" type="button" data-window-radius-mode="custom" data-i18n="settings.radiusCustom">自定义</button></div><div class="settings-v2-radius-input-row settings-radius-custom" id="windowRadiusCustomWrap"><span class="settings-v2-radius-value" data-i18n="settings.radiusValue">圆角值</span><input class="settings-v2-radius-input" id="windowRadiusCustomInput" type="number" min="0" max="32" step="1" value="10" disabled><span class="settings-v2-radius-value" id="windowRadiusValue">18px</span></div><p class="settings-v2-hint" data-i18n="settings.windowRadiusHint">首次进入 3.0 默认使用大圆角；之后会保留你的选择。自定义范围 0–32px。</p></article>
               <h2 class="settings-v2-section-heading" data-i18n="settings.generalSection">常规设置</h2>
               <article class="settings-v2-card span-6 settings-v2-storage-card"><div class="settings-v2-head"><div><h3 id="settings-section-storage" tabindex="-1" data-i18n="settings.storagePath">默认存储位置</h3></div></div><div class="settings-v2-row"><div class="settings-v2-path" id="storagePathDisplay">--</div><button class="settings-v2-btn" id="chooseStorageFolder" type="button"><i data-lucide="folder-symlink"></i><span data-i18n="settings.customStorageFolder">自定义位置</span></button><button class="settings-v2-btn" id="openStorageFolder" type="button"><i data-lucide="folder-open"></i><span data-i18n="settings.openFolder">打开文件夹</span></button></div><p class="settings-v2-hint" data-i18n="settings.storageHint">输出会自动按 PDF、图像、音频、视频、AI 文档等功能分类保存。</p></article>
+              <article class="settings-v2-card span-6" aria-labelledby="settings-section-pdf-capacity">
+                  <div class="settings-v2-head"><h3 id="settings-section-pdf-capacity" tabindex="-1" data-i18n="pdfCapacity.title">PDF 页数上限</h3><span id="pdfPageProfileValue" class="settings-v2-pdf-profile-value" aria-hidden="true"></span></div>
+                  <div class="settings-v2-pdf-profile">
+                    <input type="range" id="pdfPageProfile" min="0" max="5" step="1" value="0" aria-labelledby="settings-section-pdf-capacity" aria-describedby="pdfPageProfileSummary">
+                    <div class="settings-v2-pdf-profile-labels" aria-hidden="true">
+                      <span data-i18n="pdfCapacity.sliderLabels.auto">自动</span>
+                      <span data-i18n="pdfCapacity.sliderLabels.conservative">保守</span>
+                      <span data-i18n="pdfCapacity.sliderLabels.standard">标准</span>
+                      <span data-i18n="pdfCapacity.sliderLabels.high">高性能</span>
+                      <span data-i18n="pdfCapacity.sliderLabels.batch">大批量</span>
+                      <span data-i18n="pdfCapacity.sliderLabels.unlimited">无限页数</span>
+                    </div>
+                </div>
+                <p class="settings-v2-hint" id="pdfPageProfileSummary" role="status"></p>
+                <p class="settings-v2-hint" data-i18n="pdfCapacity.hint">自动按内存余量和 CPU 选择档位。输入大小、输出大小和单页像素的检查仍会生效。</p>
+              </article>
               <article class="settings-v2-card span-6" aria-labelledby="settings-section-shortcuts">
                 <div class="settings-v2-head"><h3 id="settings-section-shortcuts" tabindex="-1" data-i18n="settings.shortcuts.title">键盘快捷键</h3></div>
                 <div class="settings-v2-row">

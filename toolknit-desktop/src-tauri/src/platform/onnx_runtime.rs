@@ -4,7 +4,7 @@ use std::{
     sync::{Mutex, OnceLock},
 };
 
-fn runtime_path() -> Result<PathBuf, String> {
+pub(crate) fn runtime_path() -> Result<PathBuf, String> {
     let executable = std::env::current_exe().map_err(|_| "onnxruntime-dll-missing")?;
     let bundled = executable
         .parent()

@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import { TOOL_DEFINITIONS } from '../cli/lib/tool-definitions.mjs';
 import { LAZY_TOOL_SPECS } from '../src/features/lazy-tools.js';
+import { EXPANDED_TOOLS } from '../src/features/expanded-tools/catalog.js';
 
 const memoryStorage = new Map();
 globalThis.localStorage = {
@@ -29,7 +30,7 @@ for (const [content, leadName] of [[LEGAL_CONTENT_ZH, '董子航（Zihang Dong�
       ['https://github.com/ZihangDong', leadName],
       ['https://github.com/hqyx2025', 'hqyx2025']
     ], `Developer links are missing from ${content[section].title}`);
-    assert.match(footer, /<time datetime="2026-11-27">/);
+    assert.match(footer, /<time datetime="2027-01-02">/);
   }
 }
 
@@ -189,7 +190,9 @@ const toolToHelp = new Map([
   ['ai-table', 'ai-table'],
 ]);
 
+toolToHelp.set('document-scan', 'document-scan');
 toolToHelp.set('image-to-pdf', 'image-to-pdf');
+for (const tool of EXPANDED_TOOLS) toolToHelp.set(tool.id, 'expanded-tools');
 const desktopTools = unique(valuesForAttribute(indexHtml, 'data-tool'));
 assert.deepEqual(desktopTools.toSorted(), Object.keys(LAZY_TOOL_SPECS).sort(), 'Desktop tool cards must match the lazy registry.');
 for (const tool of desktopTools) {
@@ -217,7 +220,7 @@ for (const [locale, section] of [
 ]) {
   const text = `${section.title}\n${section.html}`;
   assert.match(text, /150\s*MB/i, `${locale} PDF-to-image help must state the 150 MB input limit.`);
-  assert.match(text, /200\s*(?:页|pages?)/i, `${locale} PDF-to-image help must state the 200-page limit.`);
+  assert.match(text, /PDF\s*档位|PDF profile in Settings/i, `${locale} PDF-to-image help must point to the configurable PDF profile.`);
   for (const dpi of [144, 200, 300]) {
     assert.match(text, new RegExp(`${dpi}\\s*DPI`, 'i'), `${locale} PDF-to-image help must explain the ${dpi} DPI preset.`);
   }

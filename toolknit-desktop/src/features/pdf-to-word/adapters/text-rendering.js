@@ -4,7 +4,7 @@
 import { leafBlocks } from '../core/layout.js';
 import { ocrFrameLayout } from '../core/ocr-frame-layout.js';
 import { compressedPunctuationChunks } from '../core/text-chunks.js';
-import { runOptions, positionedTextRuns } from './text-layout.js';
+import { runOptions, positionedTextRuns, floatingLineOffset } from './text-layout.js';
 
 function drawRun(context, text, item, x, baseline, spacing = 0) {
   const options = runOptions(item);
@@ -28,6 +28,12 @@ export function drawResultText(page, context) {
   const leaves = leafBlocks([...page.header, ...page.blocks, ...page.footer]);
   const frames = ocrFrameLayout(page);
   for (const block of leaves) for (const line of block.lines || []) {
+    if (block.layer && line.items.every(item => item.preciseInk)) {
+      const runs = positionedTextRuns(line, context), { dx, dy } = floatingLineOffset(runs, page);
+      for (const run of runs) if (run.kind === 'text')
+        drawRun(context, run.item.text, run.item, run.x + dx, run.baseline + dy, run.spacing);
+      continue;
+    }
     if (frames.has(line.id)) {
       for (const single of frames.get(line.id)) for (const run of positionedTextRuns(single, context))
         if (run.kind === 'text') drawRun(context, run.item.text, run.item, run.x, run.baseline, run.spacing);

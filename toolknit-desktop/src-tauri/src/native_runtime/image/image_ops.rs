@@ -136,12 +136,39 @@ pub(crate) fn crop_image_blocking(options: ImageCropOptions) -> Result<ImageCrop
         options.flip_horizontal,
         options.flip_vertical,
     )?;
-    let cropped = transformed.crop_imm(
+    let mut cropped = transformed.crop_imm(
         options.crop_x,
         options.crop_y,
         options.crop_width,
         options.crop_height,
     );
+    let width = options.output_width.unwrap_or(cropped.width());
+    let height = options.output_height.unwrap_or(cropped.height());
+    if width == 0 || height == 0 || width > 65_535 || height > 65_535
+        || u64::from(width) * u64::from(height) > MAX_IMAGE_PIXELS
+        || (options.circle && (width != height || cropped.width() != cropped.height()))
+    {
+        return Err("image-crop:invalid-output-size".to_string());
+    }
+    if width != cropped.width() || height != cropped.height() {
+        cropped = cropped.resize_exact(width, height, image::imageops::FilterType::Lanczos3);
+    }
+    if options.circle {
+        let mut rgba = cropped.to_rgba8();
+        let radius = f64::from(width) / 2.0;
+        for (x, y, pixel) in rgba.enumerate_pixels_mut() {
+            let dx = f64::from(x) + 0.5 - radius;
+            let dy = f64::from(y) + 0.5 - radius;
+            let coverage = (radius + 0.5 - (dx * dx + dy * dy).sqrt()).clamp(0.0, 1.0);
+            pixel[3] = (f64::from(pixel[3]) * coverage).round() as u8;
+        }
+        cropped = image::DynamicImage::ImageRgba8(rgba);
+        if format == image::ImageFormat::Bmp {
+            cropped = image::DynamicImage::ImageRgb8(flatten_image_to_rgb(
+                &cropped, image::Rgb([background[0], background[1], background[2]]),
+            ));
+        }
+    }
 
     let source_stem = input
         .file_stem()
@@ -194,6 +221,9 @@ pub(crate) async fn crop_image(
     format: String,
     jpeg_quality: u8,
     background_rgba: String,
+    output_width: Option<u32>,
+    output_height: Option<u32>,
+    circle: Option<bool>,
 ) -> Result<ImageCropResult, String> {
     tokio::task::spawn_blocking(move || {
         crop_image_blocking(ImageCropOptions {
@@ -210,6 +240,9 @@ pub(crate) async fn crop_image(
             format,
             jpeg_quality,
             background_rgba,
+            output_width,
+            output_height,
+            circle: circle.unwrap_or(false),
         })
     })
     .await

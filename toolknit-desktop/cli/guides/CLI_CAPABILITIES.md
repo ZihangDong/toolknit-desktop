@@ -1,6 +1,6 @@
-# V3.5 CLI / MCP 能力清单
+# V3.6 CLI / MCP 能力清单
 
-版本 3.5.0，78 项 MCP 能力；CLI 可通过对应命令或通用 run 入口调用同一能力。本文由 scripts/sync-cli-catalog.mjs 从注册表生成。CLI 与桌面端独立安装和发布。
+版本 3.6.0，78 项 MCP 能力；CLI 可通过对应命令或通用 run 入口调用同一能力。本文由 scripts/sync-cli-catalog.mjs 从注册表生成。CLI 与桌面端独立安装和发布。
 
 需要 Node.js >=22.13.0。本地工具不要求 AI Key；标有 AI 的操作仅在主动调用或明确开启 AI 模式时请求外部服务。
 
@@ -91,10 +91,38 @@
 
 ## 桌面覆盖
 
-95 个桌面工具：61 项支持、6 项按明确范围部分支持、28 项保留桌面。MCP 另有 PDF 检查、模型管理和工程编辑等辅助接口，因此数量与桌面卡片数不同。
+124 个桌面工具：61 项支持、6 项按明确范围部分支持、57 项保留桌面。MCP 另有 PDF 检查、模型管理和工程编辑等辅助接口，因此数量与桌面卡片数不同。
 
 | 桌面工具 ID | 覆盖 | MCP 接口 / 说明 |
 | --- | --- | --- |
+| `invoice-print` | 保留桌面 |  Interactive desktop tool. |
+| `id-card-copy` | 保留桌面 |  Interactive desktop tool. |
+| `pdf-translate` | 保留桌面 |  Interactive desktop tool. |
+| `archive-files` | 保留桌面 |  Interactive desktop tool. |
+| `image-editor` | 保留桌面 |  Interactive desktop tool. |
+| `image-watermark` | 保留桌面 |  Interactive desktop tool. |
+| `image-upscale` | 保留桌面 |  Interactive desktop tool. |
+| `id-photo` | 保留桌面 |  Interactive desktop tool. |
+| `video-compress` | 保留桌面 |  Interactive desktop tool. |
+| `video-watermark` | 保留桌面 |  Interactive desktop tool. |
+| `qr-tool` | 保留桌面 |  Interactive desktop tool. |
+| `text-to-speech` | 保留桌面 |  Interactive desktop tool. |
+| `pdf-text-outlines` | 保留桌面 |  Interactive desktop tool. |
+| `djvu-to-pdf` | 保留桌面 |  Interactive desktop tool. |
+| `image-remove-watermark` | 保留桌面 |  Interactive desktop tool. |
+| `image-grid-split` | 保留桌面 |  Interactive desktop tool. |
+| `image-metadata` | 保留桌面 |  Interactive desktop tool. |
+| `csv-chart` | 保留桌面 |  Interactive desktop tool. |
+| `signature-maker` | 保留桌面 |  Interactive desktop tool. |
+| `whiteboard` | 保留桌面 |  Interactive desktop tool. |
+| `gradient-maker` | 保留桌面 |  Interactive desktop tool. |
+| `screen-measure` | 保留桌面 |  Interactive desktop tool. |
+| `unit-converter` | 保留桌面 |  Interactive desktop tool. |
+| `number-to-words` | 保留桌面 |  Interactive desktop tool. |
+| `percentage-calculator` | 保留桌面 |  Interactive desktop tool. |
+| `focus-timer` | 保留桌面 |  Interactive desktop tool. |
+| `daily-planner` | 保留桌面 |  Interactive desktop tool. |
+| `device-test` | 保留桌面 |  Interactive desktop tool. |
 | `word-to-pdf` | 支持 | `toolknit_word_to_pdf` DOC/DOCX single input or DOC/DOCX/ZIP batch, with bounded expansion and per-entry origins; interactive queue and PDF editing remain on desktop. |
 | `batch-rename` | 保留桌面 |  Interactive rename preview and confirmation have no CLI/MCP entry. |
 | `content-search` | 保留桌面 |  Personal local content index and search UI have no standalone CLI/MCP entry. |
@@ -105,6 +133,7 @@
 | `ocr-editor` | 保留桌面 |  Visual OCR boxes, pixel replacement and export require the desktop editor. |
 | `pdf-redact` | 保留桌面 |  PDF page selection, visual redaction and verification require the desktop editor. |
 | `pdf-to-excel` | 保留桌面 |  PDF OCR, table review and spreadsheet export require the desktop workbench; no CLI/MCP entry exists. |
+| `document-scan` | 保留桌面 |  Scanner selection, acquisition and page review require an interactive Windows session. |
 | `table-scan` | 保留桌面 |  Local OCR and interactive table review require the desktop workbench. |
 | `pdf-object-remove` | 保留桌面 |  Per-object review and mandatory before/after preview have no CLI/MCP entry. |
 | `pdf-to-ppt` | 保留桌面 |  The new page-selection and image-slide workflow currently has no CLI/MCP entry. |

@@ -163,8 +163,10 @@
   .tool-page-v2-rail { padding: 22px; }
   .tool-page-v2-rail h1 { font-size: 40px; }
 }
+@media (max-width: 780px) {
+  .tool-page-v2-shell { grid-template-rows: auto minmax(0,1fr); overflow: auto; }
+}
 @media (max-width: 760px) {
-  .tool-page-v2-shell { grid-template-rows: 60px minmax(0,1fr); overflow: auto; }
   .tool-page-v2-body { display: flex !important; flex-direction: column; overflow: visible; padding: 12px; }
   .tool-page-v2-rail { min-height: auto; }
   .tool-page-v2-rail h1 { font-size: 38px; }

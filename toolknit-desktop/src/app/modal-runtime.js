@@ -3,6 +3,20 @@ import { moveFocusOutOfHiddenRegion } from '../shared/tool-page-shell.js';
 
 const explicitInteractivity = new WeakMap();
 
+const canFocus = node => node && !node.disabled && !node.hidden
+  && !node.closest?.('[inert], [hidden]') && (!node.getClientRects || node.getClientRects().length > 0);
+const focusableItems = root => Array.from(root.querySelectorAll('button, input, select, textarea, a[href], [tabindex]'))
+  .filter(node => node.tabIndex >= 0 && canFocus(node));
+
+export function keepTabInModal(event, root, activeElement) {
+  const items = focusableItems(root);
+  const index = items.indexOf(activeElement);
+  if (!items.length || !root.contains(activeElement) || (event.shiftKey ? index <= 0 : index === items.length - 1)) {
+    event.preventDefault();
+    (event.shiftKey ? items.at(-1) : items[0])?.focus({ preventScroll: true });
+  }
+}
+
 /** A visible background can be suspended while a sibling modal owns input. */
 export function setModalInteractivity(root, interactive) {
   if (!root) return;
@@ -21,10 +35,6 @@ export function createModalSession({ root, background, initialFocus, onClose, ca
   let scope = null;
   let returnFocus = null;
   let backgroundInteractive = false;
-  const canFocus = node => node && !node.disabled && !node.hidden
-    && !node.closest?.('[inert], [hidden]') && (!node.getClientRects || node.getClientRects().length > 0);
-  const focusableItems = () => Array.from(root.querySelectorAll('button, input, select, textarea, a[href], [tabindex]'))
-    .filter(node => node.tabIndex >= 0 && canFocus(node));
 
   function close({ restore = true } = {}) {
     if (!scope) return;
@@ -49,7 +59,7 @@ export function createModalSession({ root, background, initialFocus, onClose, ca
     setModalInteractivity(root, true);
     // A disabled initial command cannot receive focus (for example, install
     // while downloading). Keep keyboard ownership inside the visible modal.
-    const focus = canFocus(initialFocus) ? initialFocus : focusableItems()[0];
+    const focus = canFocus(initialFocus) ? initialFocus : focusableItems(root)[0];
     if (focus) focus.focus({ preventScroll: true });
     else {
       if (!root.hasAttribute?.('tabindex')) {
@@ -65,12 +75,7 @@ export function createModalSession({ root, background, initialFocus, onClose, ca
         event.stopPropagation();
         if (canClose()) onClose?.();
       } else if (event.key === 'Tab') {
-        const items = focusableItems();
-        const index = items.indexOf(documentRef.activeElement);
-        if (!items.length || (event.shiftKey ? index <= 0 : index === items.length - 1)) {
-          event.preventDefault();
-          (event.shiftKey ? items.at(-1) : items[0])?.focus({ preventScroll: true });
-        }
+        keepTabInModal(event, root, documentRef.activeElement);
       }
     }, true);
   }

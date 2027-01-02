@@ -220,6 +220,12 @@ try{
     await page.keyboard.press('ArrowDown');
     const nudged = await page.locator('#shotToolbar').boundingBox();
     assert.equal(nudged.y, moved.y + 16);
+    await page.locator('[data-shot-action="ocr"]').click();
+    await page.locator('#shotDialog textarea').waitFor();
+    const result = await page.locator('.shot-dialog-panel').boundingBox();
+    assert(result.x >= 700 && result.x + result.width <= 1400 && result.y >= 70 && result.y + result.height <= 820,
+      'OCR follows the crop on the right display even when the toolbar was dragged to the left display');
+    await page.locator('#shotDialogOk').click();
     await page.locator('[data-shot-action="rectangle"]').click();
     assert.equal(await page.locator('[data-shot-action="rectangle"]').getAttribute('aria-pressed'), 'true');
     assert.deepEqual(await page.locator('#shotToolbar').boundingBox(), nudged);
@@ -254,7 +260,7 @@ try{
     assert(pixelReads<=2,'one burst of high-frequency hover input samples at most once per frame');
     await page.mouse.move(width*.2,height*.2);await page.mouse.click(width*.2,height*.2);
     await page.locator('#shotToolbar').waitFor({state:'visible'});
-    await page.waitForFunction(()=>{const r=document.getElementById('shotToolbar').getBoundingClientRect();return r.right<=innerWidth+1&&r.bottom<=innerHeight+1;});
+    await page.waitForFunction(()=>{const r=document.getElementById('shotToolbar').getBoundingClientRect();return r.right<=innerWidth-7&&r.bottom<=innerHeight-7;});
     const box=await page.locator('#shotToolbar').boundingBox();
     assert.ok(box.x>=8&&box.y>=8&&box.x+box.width<=width-7&&box.y+box.height<=height-7,JSON.stringify(box));
     if(width===1400)assert.ok(box.width<1000,'toolbar must fit its contents instead of stretching to the screen edge');

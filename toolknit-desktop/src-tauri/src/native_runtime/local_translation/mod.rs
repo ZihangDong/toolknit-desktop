@@ -291,7 +291,7 @@ pub(super) async fn local_translation(
             }
             Ok(serde_json::Value::Null)
         }
-        "translate" if !main => {
+        "translate" => {
             let texts = request
                 .texts
                 .as_deref()
@@ -335,10 +335,12 @@ pub(super) async fn local_translation(
                     }
                 };
             });
-            quick_screenshot::require_session(
-                &app.state::<quick_screenshot::ScreenshotState>(),
-                &serde_json::json!({"session":request.session}),
-            )?;
+            if !main {
+                quick_screenshot::require_session(
+                    &app.state::<quick_screenshot::ScreenshotState>(),
+                    &serde_json::json!({"session":request.session}),
+                )?;
+            }
             result.map(|texts| serde_json::json!({"results":texts}))
         }
         _ => Err("translation:forbidden".into()),

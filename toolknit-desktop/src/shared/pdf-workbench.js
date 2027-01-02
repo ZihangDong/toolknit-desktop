@@ -81,6 +81,7 @@ export function createPdfWorkbench({ root, pageStrip, back, actions, tag, labels
     }, render: renderMain });
   scope.use(viewport.dispose);
   const thumbTasks = new Set();
+  const renderedThumbs = new Map();
   const thumbnailVersions = new Map();
   let queue = [], activeThumbs = 0;
 
@@ -212,6 +213,14 @@ export function createPdfWorkbench({ root, pageStrip, back, actions, tag, labels
       tile.classList.remove('has-error');
       frame.appendChild(thumbnail); frame.classList.add('is-ready');
       updateThumbRotation(index, thumbnail);
+      renderedThumbs.set(tile, thumbnail);
+      if (renderedThumbs.size > 48) {
+        const [oldest, oldCanvas] = renderedThumbs.entries().next().value;
+        renderedThumbs.delete(oldest);
+        oldCanvas.width = 0; oldCanvas.height = 0; oldCanvas.remove();
+        oldest.querySelector('.pdf-editor-tile-frame').classList.remove('is-ready');
+        observer?.observe(oldest);
+      }
     } catch {
       if (isCurrent()) tile.classList.add('has-error');
     } finally {
@@ -246,6 +255,7 @@ export function createPdfWorkbench({ root, pageStrip, back, actions, tag, labels
     viewport.reset();
     generation++; previewRevision++; queue = []; activeThumbs = 0; draggedIndex = -1; thumbnailVersions.clear();
     observer?.disconnect(); observer = null; renderScope?.dispose(); renderScope = null;
+    renderedThumbs.clear();
     if (frame) cancelAnimationFrame(frame); frame = 0;
     try { mainTask?.cancel(); } catch {} mainTask = null;
     for (const task of thumbTasks) { try { task.cancel(); } catch {} } thumbTasks.clear();

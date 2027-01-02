@@ -43,7 +43,7 @@ try {
           if (command === 'request_private_ai_completion') { if (qa.blockAI) throw 'Translation must not call AI'; return { content: 'Synthetic AI extraction' }; }
           if (command === 'cancel_private_ai_completion') return;
           if (command === 'quick_screenshot') {
-            if (r.action === 'boot') return { session: 7, operationId: 'op-0123456789abcdef0123456789abcdef', recordingRegion: qa.recordingRegion, context, desktop: { bounds: { x: 0, y: 0, width: 1200, height: 800 }, windows: [], monitors: [] } };
+            if (r.action === 'boot') return { session: 7, operationId: 'op-0123456789abcdef0123456789abcdef', recordingRegion: qa.recordingRegion, context, desktop: qa.desktop ?? { bounds: { x: 0, y: 0, width: 1200, height: 800 }, windows: [], monitors: [] } };
             if (r.action === 'metadata') return { context };
             if (r.action === 'confirm-recording-region' && qa.crossesDisplays) throw 'regionSingleDisplay';
             if (['cancel', 'confirm-recording-region'].includes(r.action)) qa.emit('screenshot-ended');
@@ -72,7 +72,7 @@ try {
             if (r.action === 'status') return { ready: qa.translationReady, targetLanguage: 'zh-Hans' };
             if (r.action === 'translate') {
               if (qa.deferTranslation) await new Promise(resolve => { qa.releaseTranslation = resolve; });
-              return { results: r.texts.map(() => '你好，世界') };
+              return { results: r.texts.map(() => '你好，世界'.repeat(qa.longTranslation ? 300 : 1)) };
             }
             if (r.action === 'cancel') return;
           }
@@ -169,13 +169,27 @@ try {
     }
     await page.evaluate(() => __qa.emit('screenshot-ended'));
     await page.waitForFunction(() => document.getElementById('shotDesktop').getAttribute('src') === null);
+    // In the second layout the centre (400, 275) is in the gap above the right display.
+    const layout = theme === 'light' ? { leftWidth: 620, leftY: 80, rightY: 0 } : { leftWidth: 380, leftY: 0, rightY: 360 };
+    await page.evaluate(({ leftWidth, leftY, rightY }) => {
+      __qa.desktop = { bounds: { x: -leftWidth, y: 0, width: 1200, height: 800 }, windows: [], monitors: [
+        { x: 0, y: rightY, width: 1200 - leftWidth, height: 800 - rightY }, { x: -leftWidth, y: leftY, width: leftWidth, height: 800 - leftY }
+      ] };
+    }, layout);
+    const onLeftDisplay = async selector => {
+      const box = await page.locator(selector).boundingBox();
+      assert(box && box.x >= 0 && box.x + box.width <= layout.leftWidth && box.y >= layout.leftY && box.y + box.height <= 800,
+        `${selector} must stay on the selected display: ${JSON.stringify(box)}`);
+    };
     await reopen();
     await button('ocr').click();
     await page.locator('#shotDialog textarea').waitFor({ state: 'visible' });
+    await onLeftDisplay('.shot-dialog-panel');
     assert.equal(await page.locator('#shotDialog textarea').inputValue(), 'Hello world');
     assert.equal(await calls('local_ocr', 'recognize'), 1);
     await page.locator('#shotDialogOk').click(); await idle();
     await button('ai-translate').click(); await idle();
+    await onLeftDisplay('#toastContainer');
     assert.equal(await calls('local_translation', 'translate'), 1, 'configured AI cannot gate local translation');
     assert.equal(await calls('local_ocr', 'recognize'), 1, 'unchanged crop reuses successful OCR');
     assert.equal(await calls('request_private_ai_completion', undefined), 0, 'local actions never upload an image');
@@ -188,13 +202,20 @@ try {
     await page.waitForTimeout(100);
     assert.equal(await calls('local_translation', 'cancel'), translationCancels, 'AI settings changes cannot cancel local translation');
     assert.equal(await page.locator('#shotBusy').isVisible(), true);
-    await page.evaluate(() => { __qa.deferTranslation = false; __qa.releaseTranslation(); }); await idle();
+    await onLeftDisplay('#shotAbort');
+    await page.evaluate(() => { __qa.deferTranslation = false; __qa.longTranslation = true; __qa.releaseTranslation(); }); await idle();
+    await page.locator('#shotDialog textarea').waitFor({ state: 'visible' });
+    await onLeftDisplay('.shot-dialog-panel');
+    assert.equal(await page.locator('#shotDialog textarea').inputValue(), '你好，世界'.repeat(300));
+    await page.locator('#shotDialogOk').click();
     assert.equal(await calls('request_private_ai_completion', undefined), 0);
     await page.evaluate(() => { __qa.blockAI = false; });
     await button('ai-extract').click();
     await page.locator('#shotDialog textarea').waitFor({ state: 'visible' });
     assert.equal(await page.locator('#shotDialog textarea').inputValue(), 'Synthetic AI extraction');
+    await onLeftDisplay('.shot-dialog-panel');
     await page.locator('#shotDialogOk').click(); await idle();
+    await page.evaluate(() => { delete __qa.desktop; delete __qa.longTranslation; });
     await button('cancel').click(); await reopen();
     const translationCount = await calls('local_translation', 'translate');
     await page.evaluate(() => { __qa.translationReady = false; });
@@ -208,6 +229,8 @@ try {
     await page.locator('.app-toast .capture-diagnostic-actions button').click();
     const report = page.locator('.capture-report');
     await report.getByText('ocr:model-load', { exact: true }).waitFor();
+    const reportBox = await report.boundingBox();
+    assert.equal(reportBox.x + reportBox.width / 2, 600, 'a new single-screen session clears the previous monitor offset');
     assert.equal(await report.locator('code').textContent(), 'op-0123456789abcdef0123456789abcdef');
     assert.match(await report.locator('ul').textContent(), /重新安装模型/);
     await page.keyboard.press('Escape');

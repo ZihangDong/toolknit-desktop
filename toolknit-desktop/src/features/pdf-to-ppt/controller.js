@@ -1,3 +1,4 @@
+import { preparePdfCapacity, reportPdfCapacityOutcome } from '../../app/pdf-capacity-runtime.js';
 import { createPdfFilePicker } from '../../shared/pdf-file-picker.js';
 import pdfWorkerUrl from 'pdfjs-dist/legacy/build/pdf.worker.mjs?url';
 import { readLimitedBinaryFile } from '../../platform/binary-input.js';
@@ -19,14 +20,14 @@ export function createPdfPptController({ overlay, isTauri = false, getOutputDir,
   const invoke = async (...args) => (invokeNative || (await tauriCorePromise).invoke)(...args);
   const upload = q('Upload'), input = q('FileInput'), back = q('Back'), mobileBar = q('MobileBar');
   let session = null, operation = null, pdf = null, file = null, result = null, disposed = false, dpi = 200;
-  let status = null, progress = { key: 'loading', percent: 0 }, workbench = null;
+  let status = null, progress = { key: 'loading', percent: 0 }, workbench = null, documentPageLimit;
   const ownerCurrent = owner => owner && session === owner && !owner.disposed;
   const current = op => operation === op && ownerCurrent(op?.owner) && !op.cancelled;
   const processModal = createModalSession({ root: q('Process'), background: overlay, initialFocus: q('Cancel'),
     onClose: cancel, canClose: () => !operation?.committing });
   const successModal = createModalSession({ root: q('Success'), background: overlay, initialFocus: q('Done'), onClose: () => successModal.close() });
   scope.use(processModal.dispose); scope.use(successModal.dispose);
-  workbench = createPdfWorkbench({ root: overlay, pageStrip: q('Pages'), back, actions: q('Actions'), tag: 'PDF TO PPT · TOOL PAGE 3.5',
+  workbench = createPdfWorkbench({ root: overlay, pageStrip: q('Pages'), back, actions: q('Actions'), tag: 'PDF TO PPT · TOOL PAGE 3.6',
     labels: { back: 'settings.back', selectedCount: 'home.pdfPpt.selected', sourcePage: 'home.pdfPpt.sourcePage' },
     onChange: () => { if (workbench) updateControls(); }, refreshIcons });
   const body = overlay.querySelector('.pdf-workbench-body'), shell = overlay.querySelector('.pdf-workbench-shell');
@@ -68,7 +69,7 @@ export function createPdfPptController({ overlay, isTauri = false, getOutputDir,
     overlay.setAttribute('aria-label', tr('title')); updateControls(); renderStatus(); renderProgress(); renderResult();
   }
   function begin(kind) {
-    const op = { owner: session, kind, cancelled: false, timedOut: false, committing: false, loadingTask: null, worker: null, renderTask: null };
+    const op = { owner: session, kind, startedAt: performance.now(), cancelled: false, timedOut: false, committing: false, loadingTask: null, worker: null, renderTask: null };
     op.check = () => { if (!current(op)) throw pptError(op.timedOut ? 'timeout' : 'cancelled'); };
     operation = op;
     const timer = setTimeout(() => { if (current(op) && !op.committing) { op.timedOut = true; cancel(); setStatus('error.timeout', {}, true); } }, kind === 'load' ? 60000 : PDF_PPT_LIMITS.timeoutMs);
@@ -85,6 +86,7 @@ export function createPdfPptController({ overlay, isTauri = false, getOutputDir,
     try { op.renderTask?.cancel(); } catch {}
     op.worker?.dispose(); void op.loadingTask?.destroy().catch(() => {});
     op.task?.fail(pptError(op.timedOut ? 'timeout' : 'cancelled'));
+    outcome(op, op.timedOut ? 'timeout' : 'cancelled');
     end(op);
     setStatus(op.timedOut ? 'error.timeout' : 'cancelled', {}, op.timedOut);
   }
@@ -98,9 +100,26 @@ export function createPdfPptController({ overlay, isTauri = false, getOutputDir,
     workbench.clear(); const previous = pdf; pdf = null; file = null;
     if (previous) void Promise.resolve(destroyPdfDocument(previous)).catch(() => {});
   }
-  function report(error) {
+  function outcome(op, result) {
+    if (!op?.capacity) return;
+    reportPdfCapacityOutcome(op.capacity, { tool: 'pdf-to-ppt', stage: op.stage || op.kind, result,
+      pages: op.pageCount, limit: op.capacity.heavy, dpi, elapsedMs: Math.round(performance.now() - op.startedAt),
+      processedPages: result === 'completed' ? op.pageCount : op.processedPages });
+  }
+  function report(error, op) {
     const code = pptErrorCode(error);
-    setStatus(code === 'cancelled' ? 'cancelled' : `error.${code}`, {}, code !== 'cancelled');
+    setStatus(code === 'cancelled' ? 'cancelled' : `error.${code}`, { count: op?.capacity?.heavy ?? PDF_PPT_LIMITS.pages }, code !== 'cancelled');
+    if (!['cancelled', 'capacity', 'pages-large'].includes(code)) {
+      outcome(op, code === 'output-large' ? 'output_large' : op?.stage === 'publish' ? 'write_failed'
+        : op?.kind === 'export' ? 'render_failed' : 'import_failed');
+    }
+  }
+  async function admit(op, pages, stage) {
+    const { capacity, allowed } = await preparePdfCapacity({ tool: 'pdf-to-ppt', workload: 'heavy', stage, pages, dpi });
+    op.check();
+    op.capacity = capacity; op.pageCount = pages; op.stage = stage;
+    if (!allowed) throw pptError(Number.isFinite(capacity.heavy) && pages > capacity.heavy ? 'pages-large' : 'capacity');
+    return capacity.heavy;
   }
   async function loadFile(candidate) {
     if (!session || operation || disposed) return;
@@ -117,14 +136,17 @@ export function createPdfPptController({ overlay, isTauri = false, getOutputDir,
       pdfjs.GlobalWorkerOptions.workerSrc = pdfWorkerUrl;
       task = pdfjs.getDocument(pdfjsDocumentOptions({ data: bytes, isEvalSupported: false })); op.loadingTask = task;
       task.onPassword = () => { password = true; void task.destroy().catch(() => {}); };
-      loaded = await task.promise; op.check(); validatePptPages(loaded.numPages);
+      loaded = await task.promise; op.check();
+      const pageLimit = await admit(op, loaded.numPages, 'import');
+      validatePptPages(loaded.numPages, pageLimit);
       releaseDocument(); pdf = loaded; loaded = null; adopted = true; file = candidate; op.loadingTask = null;
+      documentPageLimit = pageLimit;
       moveFocusOutOfHiddenRegion(upload); upload.hidden = true; body.hidden = false;
       q('TitleSlot').prepend(q('Title'));
       const snapshot = pdf;
       workbench.setPages(Array.from({ length: pdf.numPages }, (_, i) => ({ pageIndex: i + 1, selected: true, fileName: candidate.name })), entry => snapshot.getPage(entry.pageIndex));
       setStatus('fileMeta', { count: pdf.numPages });
-    } catch (error) { if (ownerCurrent(op.owner) && !op.cancelled) report(password ? pptError('password') : error); }
+    } catch (error) { if (ownerCurrent(op.owner) && !op.cancelled) report(password ? pptError('password') : error, op); }
     finally {
       if (loaded) void Promise.resolve(destroyPdfDocument(loaded)).catch(() => {});
       if (task && !adopted) void task.destroy().catch(() => {});
@@ -156,10 +178,17 @@ export function createPdfPptController({ overlay, isTauri = false, getOutputDir,
     if (!pages.length) return;
     const op = begin('export');
     try {
-      const output = await exportPdfPresentation({ pdf, pages, dpi, fileName: file.name, operation: op,
-        onProgress: value => { if (current(op)) setProgress(value); } });
+      const pageLimit = await admit(op, pages.length, 'export');
+      outcome(op, 'started');
+      const output = await exportPdfPresentation({ pdf, pages, dpi, fileName: file.name, operation: op, pageLimit,
+        onProgress: value => {
+          if (value.key === 'rendering') op.processedPages = value.current - 1;
+          if (value.key === 'assembling') op.processedPages = pages.length;
+          if (current(op)) setProgress(value);
+        } });
       op.check(); let path = '';
       if (isTauri) {
+        op.stage = 'publish';
         setProgress({ key: 'saving', percent: 97 });
         path = await publishPdfPresentation({ output, invoke, getOutputDir, operation: op,
           onCommit: () => { q('Cancel').disabled = true; op.task.disableCancellation(); op.clearTimer(); } });
@@ -170,13 +199,14 @@ export function createPdfPptController({ overlay, isTauri = false, getOutputDir,
         document.body.append(anchor); anchor.click(); anchor.remove();
       }
       op.task.finish({ outputs: path ? [path] : [], message: tr('resultMeta', { count: output.count, dpi: output.dpi, size: (output.bytes.length / 1024 / 1024).toFixed(2) }) });
+      outcome(op, 'completed');
       if (!ownerCurrent(op.owner)) return;
       result = { name: path ? path.split(/[\\/]/).pop() : output.name, path, count: output.count, dpi: output.dpi, size: output.bytes.length };
       renderResult(); setStatus('success'); end(op); successModal.open();
     } catch (error) {
       const actual = op.cancelled ? pptError(op.timedOut ? 'timeout' : 'cancelled') : error;
       op.task.fail(actual);
-      if (current(op)) report(actual);
+      if (current(op)) report(actual, op);
     } finally { end(op); }
   }
   scope.event(q('Pick'), 'click', () => { void pick(); }); scope.event(back, 'click', close);
@@ -193,7 +223,7 @@ export function createPdfPptController({ overlay, isTauri = false, getOutputDir,
   function applyRange() {
     if (!pdf || operation) return;
     try {
-      const pages = new Set(pptPageRange(q('Range').value, pdf.numPages));
+      const pages = new Set(pptPageRange(q('Range').value, pdf.numPages, documentPageLimit));
       workbench.getPages().forEach(page => { page.selected = pages.has(page.pageIndex); }); workbench.refresh();
       setStatus('selected', { count: pages.size });
     } catch (error) { report(error); }

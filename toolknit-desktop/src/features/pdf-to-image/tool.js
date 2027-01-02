@@ -1,10 +1,10 @@
+import { preparePdfCapacity, reportPdfCapacityOutcome } from '../../app/pdf-capacity-runtime.js';
 import { createPdfFilePicker } from '../../shared/pdf-file-picker.js';
 import { reportFeatureFailure } from '../../platform/feature-diagnostics.js';
 import {
   PDF_TO_IMAGE_LIMITS,
   assertPdfToImageInput,
-  assertPdfToImagePageCount,
-  planPdfToImageExport
+  assertPdfToImagePageCount
 } from '../../pdf-to-image-core.js';
 import { createLifecycleScope } from '../../app/tool-lifecycle.js';
 import { onLangChange, t } from '../../i18n.js';
@@ -609,6 +609,12 @@ export function initPdfToImageTool({
       const bytes = await readPdfBytes(file);
       assertOperation(operation);
       const loadedDocument = await preview.loadDocument(bytes, () => assertOperation(operation));
+      const decision = await preparePdfCapacity({ tool: 'pdf-to-image', workload: 'heavy', stage: 'import', pages: loadedDocument.numPages });
+      assertOperation(operation);
+      if (!decision.allowed) {
+        operation.silent = true;
+        throw new Error('pdf-to-image:capacity');
+      }
       assertPdfToImagePageCount(loadedDocument.numPages);
       currentFile = { ...file, name, size };
       setLocalizedProgress(
@@ -670,21 +676,19 @@ export function initPdfToImageTool({
     }
 
     const operation = beginOperation('export');
+    const startedAt = performance.now();
     preview.stop(false);
     updateControls();
     showProcess('preparing', 2);
     try {
-      const pageMetrics = await exporter.collectPageMetrics(operation, selectedPages);
-      assertOperation(operation);
-      const plan = planPdfToImageExport({
-        sourceName: currentFile.name,
-        pageCount: pdfDocument.numPages,
-        pages: selectedPages.map(pageState => pageState.pageNumber),
-        pageMetrics,
+      const clarity = selectedOption(clarityOptions, 'high');
+      const plan = await exporter.preparePlan(operation, selectedPages, {
         mode,
         format: selectedOption(formatOptions, 'png'),
-        clarity: selectedOption(clarityOptions, 'high')
+        clarity
       });
+      assertOperation(operation);
+      if (!plan) return;
       setLocalizedProgress(
         10,
         ['long', 'long-horizontal', 'grid'].includes(mode)
@@ -693,6 +697,8 @@ export function initPdfToImageTool({
       );
       const result = await exporter.run(operation, plan, mode);
       assertOperation(operation);
+      reportPdfCapacityOutcome(operation.capacity, { tool: 'pdf-to-image', stage: 'export', result: 'completed',
+        pages: selectedPages.length, limit: operation.capacity.heavy, elapsedMs: Math.round(performance.now() - startedAt) });
       setLocalizedProgress(100, 'writingOutput');
       showSuccess(
         result,
@@ -705,6 +711,12 @@ export function initPdfToImageTool({
         || error instanceof PdfToImageCancelledError
         || isPdfRenderCancellation(error)
         || errorCode(error) === 'cancelled';
+      if (operation.capacity) {
+        reportPdfCapacityOutcome(operation.capacity, { tool: 'pdf-to-image', stage: operation.nativeExportStarted ? 'publish' : 'render',
+          result: cancelled ? 'cancelled' : operation.nativeExportStarted ? 'write_failed' : 'render_failed',
+          toast: false,
+          pages: selectedPages.length, limit: operation.capacity.heavy, elapsedMs: Math.round(performance.now() - startedAt) });
+      }
       if (!operation.silent && overlay.classList.contains('visible')) {
         showToast(
           cancelled ? t('home.pdfToImageTool.cancelled') : messageForError(error, 'export'),

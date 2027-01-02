@@ -21,10 +21,12 @@ export function createImageInputs({ isTauri = false, native = createImagePdfRunt
     const size = readRasterDimensions(bytes, extension);
     if (!size) throw imagePdfError('decode');
     validateDimensions(size.width, size.height);
-    const bitmap = await createImageBitmap(file, { imageOrientation: 'from-image' });
+    // Keep the validated bytes for preview and export even if the source file changes.
+    const snapshot = new File([bytes], file.name, { type: file.type, lastModified: file.lastModified });
+    const bitmap = await createImageBitmap(snapshot);
     try {
       check(); validateDimensions(bitmap.width, bitmap.height);
-      return { file, size: file.size, firstFrame: /\.(gif|webp)$/i.test(file.name),
+      return { file: snapshot, size: snapshot.size, firstFrame: /\.(gif|webp)$/i.test(file.name),
         frames: [{ index: 0, width: bitmap.width, height: bitmap.height, ...readImageResolution(bytes, extension) }] };
     } finally { bitmap.close(); }
   }
@@ -34,7 +36,7 @@ export function createImageInputs({ isTauri = false, native = createImagePdfRunt
     if (isTauri && entry.source.file.path) {
       const bytes = await serialize(() => { check(); return native.read({ path: entry.source.file.path, digest: entry.source.digest, index: entry.index, maxWidth, maxHeight }); });
       check(); result = await createImageBitmap(new Blob([bytes], { type: 'image/png' }));
-    } else result = await createImageBitmap(entry.source.file, { imageOrientation: 'from-image' });
+    } else result = await createImageBitmap(entry.source.file);
     try { check(); } catch (error) { result.close(); throw error; }
     return result;
   }

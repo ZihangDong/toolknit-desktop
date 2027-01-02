@@ -1,5 +1,12 @@
 export const DEVELOPER_TOOL_MAX_TEXT = 2 * 1024 * 1024;
 
+export function convertCssLength(value, root, direction) {
+  if (value === '' || root === '' || !Number.isFinite(Number(value)) || !Number.isFinite(Number(root)) || Number(root) <= 0 || !['px-to-rem','rem-to-px'].includes(direction)) throw new Error('invalid-length');
+  const result = direction === 'rem-to-px' ? Number(value) * Number(root) : Number(value) / Number(root);
+  if (!Number.isFinite(result)) throw new Error('invalid-length');
+  return String(Number(result.toPrecision(12)));
+}
+
 function assertText(value) {
   const text = String(value ?? '');
   if (text.length > DEVELOPER_TOOL_MAX_TEXT) throw new Error('developer-tool:input-too-large');

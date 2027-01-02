@@ -8,7 +8,8 @@ param(
   [Parameter(Mandatory)][string]$BaselineVersion,
   [string]$ParentVmName = 'ToolKnit Release Acceptance Offline',
   [Parameter(Mandatory)][string]$CredentialPath,
-  [string]$CandidateBuildBinary
+  [string]$CandidateBuildBinary,
+  [switch]$CurrentUserUpdateAsset
 )
 $ErrorActionPreference = 'Stop'
 function Assert([bool]$condition,[string]$message) { if (-not $condition) { throw $message } }
@@ -74,12 +75,13 @@ try {
   # non-interactive session 0. UI Automation must observe the real main window.
   $taskName="ToolKnit-Release-Gate-$runId"
   Invoke-Command -Session $session -ScriptBlock {
-    param($root,$task,$candidateHash,$binaryHash,$version,$baselineHash,$baselineVersion)
+    param($root,$task,$candidateHash,$binaryHash,$version,$baselineHash,$baselineVersion,$currentUserUpdateAsset)
     $desktop=Get-CimInstance Win32_Process -Filter "Name='explorer.exe'" | Where-Object SessionId -GT 0 | Select-Object -First 1
     if (-not $desktop) { throw 'QA clone has no logged-in interactive desktop; log into the disposable clone before acceptance' }
     $owner=Invoke-CimMethod -InputObject $desktop -MethodName GetOwner
     $account="$($owner.Domain)\$($owner.User)"
     $arguments=@{Environment='disposable-vm';CandidateInstaller="$root\candidate.exe";CandidateSha256=$candidateHash;CandidateBinarySha256=$binaryHash;CandidateVersion=$version;BaselineInstaller="$root\baseline.exe";BaselineSha256=$baselineHash;BaselineVersion=$baselineVersion;Output="$root\tmp\test-runs";IsolationManifest="$root\isolation.json"}
+    if ($currentUserUpdateAsset) { $arguments.CurrentUserUpdateAsset=$true }
     $arguments | ConvertTo-Json | Set-Content -LiteralPath "$root\arguments.json" -Encoding UTF8
     $entry=@'
 $ErrorActionPreference='Stop'
@@ -112,7 +114,7 @@ finally {
     $scheduler=New-Object -ComObject Schedule.Service
     $scheduler.Connect()
     $null=$scheduler.GetFolder('\').GetTask($task).RunEx($null,6,[int]$desktop.SessionId,$null)
-  } -ArgumentList $guestRoot,$taskName,$CandidateSha256,$CandidateBinarySha256,$CandidateVersion,$BaselineSha256,$BaselineVersion
+  } -ArgumentList $guestRoot,$taskName,$CandidateSha256,$CandidateBinarySha256,$CandidateVersion,$BaselineSha256,$BaselineVersion,$CurrentUserUpdateAsset.IsPresent
   $watch.Restart();$done=$false
   while ($watch.Elapsed.TotalSeconds -lt 900 -and -not $done) {
     Start-Sleep -Seconds 3

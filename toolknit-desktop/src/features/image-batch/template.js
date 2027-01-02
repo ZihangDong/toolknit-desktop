@@ -15,10 +15,10 @@ const PAGE_COPY = Object.freeze({
     ],
     uploadLabel: '上传图片文件',
     uploadTitle: '把需要转换的图片放到这里',
-    uploadDescription: '支持拖拽或点击上传，上传后会进入队列，按选择的格式批量导出。',
+    uploadDescription: '支持拖拽或点击上传。可导入 HEIC / HEIF、AVIF 及 PDF 兼容的 AI 文件。',
     optionLabel: '目标格式',
     options: [['format', 'PNG', 'PNG'], ['format', 'JPG', 'JPG'], ['format', 'WEBP', 'WebP'], ['format', 'BMP', 'BMP'], ['format', 'GIF', 'GIF'], ['format', 'SVG', 'SVG']],
-    optionHint: 'SVG 更适合矢量素材，GIF 更适合动图输出，其余格式保持原始分辨率。',
+    optionHint: 'AI 文件按画板导出（最多 20 页）；HEIC / AVIF 使用系统解码器或 FFmpeg。',
     queueKicker: 'CONVERT QUEUE',
     queueTitle: '待转换文件',
     queueDescription: '支持拖拽排序，按队列顺序统一输出结果。',
@@ -81,7 +81,7 @@ export function imageBatchPageTemplate(mode) {
     <header class="pdf-merge-v2-topbar ${config.className}-topbar">
       <div class="pdf-merge-v2-topbar-left ${config.className}-topbar-left">
         <button class="settings-v2-back settings-back pdf-merge-v2-back" id="${root}Back" type="button" data-i18n-title="settings.back" title="返回首页"><i data-lucide="arrow-left"></i><span data-i18n="settings.back">返回首页</span></button>
-        <span class="pdf-merge-v2-top-tag ${config.className}-top-tag">IMAGE TOOLS · TOOL PAGE 3.5</span>
+        <span class="pdf-merge-v2-top-tag ${config.className}-top-tag">IMAGE TOOLS · TOOL PAGE 3.6</span>
       </div>
       <div class="home-v2-top-actions pdf-merge-v2-top-actions">
         <button class="home-v2-nav-link" type="button" data-home-link="website"><i data-lucide="globe-2"></i><span>网页版本</span></button>

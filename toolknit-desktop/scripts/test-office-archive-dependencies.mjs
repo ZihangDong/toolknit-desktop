@@ -14,7 +14,7 @@ const { ZipArchive } = officeRequire('archiver');
 const JSZip = officeRequire('jszip');
 const archiverRequire = createRequire(officeRequire.resolve('archiver'));
 const globRequire = createRequire(archiverRequire.resolve('readdir-glob'));
-assert.equal(globRequire('minimatch/package.json').version, '11.0.10');
+assert.equal(globRequire('minimatch/package.json').version, '11.0.33');
 assert.equal(officeRequire('unzipper/package.json').version, '0.12.5');
 const root = await mkdtemp(path.join(testTempDir(), 'toolknit-archive-qa-'));
 try {

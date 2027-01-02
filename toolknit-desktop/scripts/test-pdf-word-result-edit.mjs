@@ -63,6 +63,23 @@ assert.equal(layoutEditedText(fractional, first.text + '123', measure, { page: o
   'editing does not quantize the source size before Word serialization');
 assert.equal(layoutEditedText({ ...first, size: 3 }, 'small', measure).size, 3, 'already-small source text is not enlarged to a UI minimum');
 const short = { ...first, rect: { ...first.rect, width: 24 }, container: { x: 40, y: 40, width: 100, height: 50 } };
+// A moved label has left its original column. Fit from the new origin
+// without translating the source runs twice or pushing the label left.
+const movedPage = structuredClone(original.pages[0]);
+const movedBlock = movedPage.blocks.find(block => block.id === first.key.slice(2));
+movedBlock.rect.width = movedBlock.lines[0].rect.width = movedBlock.lines[0].items[0].rect.width = 24;
+const label = resultTargets(movedPage).find(t => t.key === first.key);
+const position = { x: 553, y: 300 };
+const movedEdits = { [first.key]: { type: 'layout', position } };
+const wrapped = layoutEditedText(label, '123456789012', measure, { page: movedPage, edits: movedEdits });
+assert.equal(wrapped.lines.length, 2);
+const placedDoc = applyResultEdits({ ...original, pages: [movedPage] }, { [first.key]: { ...wrapped, position } });
+const placed = placedDoc.pages[0].blocks.find(block => block.layer === 1);
+assert.equal(placed.rect.x, position.x);
+assert.equal(placed.rect.y, position.y);
+assert(placed.rect.x + placed.rect.width <= movedPage.width);
+assert.equal(placed.lines.map(line => line.text).join(''), '123456789012');
+assert.equal(movedBlock.rect.x, 40);
 assert(availableTextRect(short, original.pages[0]).width > short.rect.width);
 const extended = layoutEditedText(short, '123456789012', measure, { page: original.pages[0] });
 assert.equal(extended.size, 12);
@@ -97,6 +114,34 @@ assert(availableTextRect(inferredTarget, inferredPage).y + availableTextRect(inf
 inferredTable.aiInferred = false;
 assert.equal(resultTargets(inferredPage).find(target => target.text === '1234').container.width, 24,
   'actual locally measured table borders remain strict editing boundaries');
+const nested = structuredClone(inferredPage);
+const table = nested.blocks[0];
+table.cells[0].sourceIds = ['a'];
+nested.blocks[0] = { type: 'columns', sourceIds: ['a'], rect: table.rect, columns: [{ rect: table.rect, blocks: [table] }] };
+for (const edit of [{ type: 'layout', position: { x: 60, y: 300 } }, { type: 'delete' }]) {
+  const result = applyResultEdits({ ...original, pages: [nested] }, { [inferredTarget.key]: edit });
+  const columns = result.pages[0].blocks[0], container = columns.columns[0].blocks[0];
+  assert.deepEqual(columns.sourceIds, []);
+  assert.deepEqual(container.sourceIds, []);
+  assert.deepEqual(container.cells[0].sourceIds, []);
+  assert.deepEqual(container.cells[0].blocks, []);
+  assert.equal(result.pages[0].blocks.filter(block => block.sourceIds.includes('a')).length, edit.position ? 1 : 0);
+}
+assert.deepEqual(table.cells[0].sourceIds, ['a']);
+const mixed = structuredClone(original.pages[0]);
+const mixedBlock = mixed.blocks[0], inlineImage = mixed.blocks.pop();
+mixedBlock.lines[0].items.push(inlineImage);
+const inline = resultTargets(mixed).find(t => t.inline);
+const split = 'First line\nSecond line';
+assert.throws(() => layoutEditedText(inline, split, measure, { page: mixed }), /edit-fit/);
+const detached = { type: 'layout', position: { x: 45, y: 310 } };
+const multiline = layoutEditedText(inline, split, measure, { page: mixed, edits: { [inline.key]: detached } });
+const combined = applyResultEdits({ ...original, pages: [mixed] }, {
+  [inline.key]: { ...multiline, position: detached.position }, '1/image': { type: 'layout', layer: -2 }
+});
+assert.deepEqual(combined.pages[0].blocks.find(b => b.layer === 1).lines.map(l => l.text), split.split('\n'));
+assert.equal(combined.pages[0].blocks.filter(b => b.type === 'image').length, 1);
+assert.equal(validateCoverage(combined).editableCharacters, 'FirstlineSecondlineKeepme'.length);
 const capsItem = { ...text('caps', 'AB', 40), baseline: 52, size: 12, rect: { x: 40, y: 43, width: 12, height: 9 } };
 const caps = { ...first, key: '1/caps', text: 'AB', size: 12, rect: capsItem.rect, container: { x: 40, y: 43, width: 100, height: 9 },
   items: [capsItem], lines: [{ baseline: 52, items: [capsItem], rect: capsItem.rect }] };

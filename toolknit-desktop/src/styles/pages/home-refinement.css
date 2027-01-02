@@ -386,7 +386,6 @@
 .app.is-v2-home .favorites-content.is-managing .favorite-remove-btn {
   opacity: 1;
   pointer-events: auto;
-  animation: none;
   transform: translateY(0) scale(1);
 }
 
@@ -425,6 +424,7 @@
 @media (prefers-reduced-motion: reduce) {
   .app.is-v2-home .favorite-item,
   .app.is-v2-home .favorite-remove-btn { transition: none; }
+  .app.is-v2-home .favorites-content.is-managing .favorite-remove-btn { animation: none; }
 }
 
 /* Keep homepage copy readable over user-provided wallpaper. */
@@ -489,6 +489,7 @@
   pointer-events: none;
   opacity: 0;
   contain: paint;
+  --water-ripple-ink: var(--tk-ink);
   transition: opacity 260ms ease;
 }
 
@@ -507,12 +508,8 @@
   aspect-ratio: 1;
   border-radius: 50%;
   background:
-    radial-gradient(ellipse at 38% 31%, rgba(255, 255, 255, 0.13), transparent 27%),
-    radial-gradient(circle, transparent 0 40%, rgba(255, 255, 255, 0.055) 46%, transparent 55%);
-  filter: blur(1.1px) saturate(116%);
-  -webkit-backdrop-filter: blur(1.8px) saturate(124%) brightness(1.035);
-  backdrop-filter: blur(1.8px) saturate(124%) brightness(1.035);
-  mix-blend-mode: screen;
+    radial-gradient(ellipse at 38% 31%, color-mix(in srgb, var(--water-ripple-ink) 9%, transparent), transparent 27%),
+    radial-gradient(circle, transparent 0 40%, color-mix(in srgb, var(--water-ripple-ink) 7%, transparent) 46%, transparent 55%);
   opacity: 0.62;
   transform: translate(-50%, -50%) rotate(var(--water-angle, 0deg)) scaleX(var(--water-stretch, 1));
   transform-origin: center;
@@ -528,17 +525,21 @@
   position: absolute;
   inset: 14%;
   border-radius: 50%;
-  background: radial-gradient(ellipse, transparent 51%, rgba(255, 255, 255, 0.15) 54%, transparent 59%);
+  background: radial-gradient(ellipse, transparent 51%, color-mix(in srgb, var(--water-ripple-ink) 15%, transparent) 54%, transparent 59%);
   filter: blur(1.4px);
   opacity: 0;
   transform: scale(0.56);
   transform-origin: center;
   animation: toolKnitWaterRing 2.35s cubic-bezier(0.16, 0.72, 0.32, 1) infinite;
+  animation-play-state: paused;
 }
+
+.app.is-v2-home [data-water-active="true"] .card-water-ripple::before,
+.app.is-v2-home [data-water-active="true"] .card-water-ripple::after { animation-play-state: running; }
 
 .app.is-v2-home .card-water-ripple::after {
   inset: 30%;
-  background: radial-gradient(ellipse, transparent 49%, rgba(255, 255, 255, 0.11) 53%, transparent 60%);
+  background: radial-gradient(ellipse, transparent 49%, color-mix(in srgb, var(--water-ripple-ink) 11%, transparent) 53%, transparent 60%);
   filter: blur(1.8px);
   animation-delay: -1.08s;
 }
@@ -641,6 +642,7 @@
 }
 
 @media (prefers-reduced-motion: reduce) {
+  .app.is-v2-home .card-water-layer { display: none; }
   .app.is-v2-home .card-water-layer,
   .app.is-v2-home .card-water-ripple,
   .app.is-v2-home .card-water-ripple::before,

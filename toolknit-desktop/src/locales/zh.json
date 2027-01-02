@@ -38,6 +38,7 @@
     "openRecovery": "查看录屏恢复",
     "later": "稍后",
     "dismiss": "清除此提示",
+    "dismissAll": "清除这些提示",
     "preflightFailed": "无法完成自检。",
     "moreRecoveries": "还有其他录屏恢复记录。",
     "retry": "重新自检",
@@ -183,7 +184,7 @@
     "runFlow": "运行流程",
     "processingSteps": "处理步骤",
     "fileOrder": "文件顺序",
-    "flowLimits": "最多 100 个文件、150 MB 输入、200 页。图片按当前文件顺序排列；动态图片使用首帧。",
+    "flowLimits": "最多 100 个文件、150 MB 输入，页数按 PDF 档位。图片按当前文件顺序排列；动态图片使用首帧。",
     "viewTasks": "在任务中心查看进度",
     "remove": "移除",
     "noMatches": "没有匹配的任务",
@@ -441,6 +442,121 @@
     "settings": "设置"
   },
   "home": {
+    "expandedTools": {
+      "title": "新增桌面工具",
+      "invoice-print": {
+        "title": "发票合并打印",
+        "desc": "发票和票据自动排版，导出 A4 PDF"
+      },
+      "id-card-copy": {
+        "title": "身份证复印件",
+        "desc": "正反面 1:1 排版、防盗水印"
+      },
+      "pdf-translate": {
+        "title": "PDF 翻译",
+        "desc": "本地翻译与原文对照 PDF 导出"
+      },
+      "archive-files": {
+        "title": "文件压缩与解压",
+        "desc": "ZIP / 7z 压缩与常见压缩包解压"
+      },
+      "image-editor": {
+        "title": "图片编辑器",
+        "desc": "图层、文字、画笔与基础调色"
+      },
+      "image-watermark": {
+        "title": "图片批量加水印",
+        "desc": "文字、Logo 水印与批量导出"
+      },
+      "image-upscale": {
+        "title": "图片变清晰",
+        "desc": "图片放大、清晰度增强与本地超分"
+      },
+      "id-photo": {
+        "title": "证件照制作",
+        "desc": "标准尺寸、背景颜色与打印排版"
+      },
+      "video-compress": {
+        "title": "视频压缩",
+        "desc": "画质、分辨率与目标体积控制"
+      },
+      "video-watermark": {
+        "title": "视频加水印",
+        "desc": "文字或 Logo 水印与位置设置"
+      },
+      "qr-tool": {
+        "title": "二维码工具",
+        "desc": "二维码生成、文件或剪贴板识别"
+      },
+      "text-to-speech": {
+        "title": "文本转语音",
+        "desc": "本地朗读、语速设置、WAV 导出"
+      },
+      "pdf-text-outlines": {
+        "title": "PDF 文字转曲",
+        "desc": "将文字转为路径以便印刷交付"
+      },
+      "djvu-to-pdf": {
+        "title": "DjVu 转 PDF",
+        "desc": "扫描书籍与文档转换"
+      },
+      "image-remove-watermark": {
+        "title": "图片智能去水印",
+        "desc": "手动选择区域并进行本地修复"
+      },
+      "image-grid-split": {
+        "title": "图片切割",
+        "desc": "九宫格与自定义网格批量导出"
+      },
+      "image-metadata": {
+        "title": "图片元数据管理",
+        "desc": "查看、导出和清除 EXIF 等元数据"
+      },
+      "csv-chart": {
+        "title": "CSV 图表生成器",
+        "desc": "导入数据生成柱形、折线与饼图"
+      },
+      "signature-maker": {
+        "title": "签名生成器",
+        "desc": "手写签名、透明 PNG 与 PDF 放置"
+      },
+      "whiteboard": {
+        "title": "白板",
+        "desc": "自由绘制、图形、文字与保存"
+      },
+      "gradient-maker": {
+        "title": "渐变生成器",
+        "desc": "线性与径向渐变、CSS 和图片导出"
+      },
+      "screen-measure": {
+        "title": "屏幕测量工具",
+        "desc": "截图像素距离、角度及比例测量"
+      },
+      "unit-converter": {
+        "title": "单位换算器",
+        "desc": "长度、面积、重量、温度、容量换算"
+      },
+      "number-to-words": {
+        "title": "数字转大写金额",
+        "desc": "人民币大写及英文金额、数字拼写"
+      },
+      "percentage-calculator": {
+        "title": "百分比计算器",
+        "desc": "占比、增长率、折扣与反算"
+      },
+      "focus-timer": {
+        "title": "专注计时器",
+        "desc": "番茄钟、秒表和倒计时"
+      },
+      "daily-planner": {
+        "title": "日程规划",
+        "desc": "本地日历、待办事项和提醒"
+      },
+      "device-test": {
+        "title": "外设检测工具",
+        "desc": "键盘、鼠标、手柄、麦克风、摄像头、屏幕"
+      }
+    },
     "clipboardHistory": {
       "recordNote": "备注",
       "invalidNote": "备注最多 4 KiB，不能包含空字符。",
@@ -565,7 +681,7 @@
     "welcomeTitle": "首页",
     "welcomeDesc": "欢迎来到 ToolKnit 工具集。",
     "homeCategoryDesc": "欢迎来到 ToolKnit 工具集。",
-    "posterKicker": "TOOLKNIT / DESKTOP 3.5",
+    "posterKicker": "TOOLKNIT / DESKTOP 3.6",
     "posterDesc": "为本地文件工作准备的处理台",
     "heroAria": "ToolKnit 首页首屏",
     "heroTitleSub": "本地文件工作台 / 安静、可靠、始终留在本机",
@@ -725,7 +841,7 @@
     "featureRequestPrompt": "没找到想要的工具？告诉我们你希望加入什么。",
     "featureRequestAction": "提交功能建议",
     "releaseNotice": {
-      "eyebrow": "TOOLKNIT DESKTOP · V3.5",
+      "eyebrow": "TOOLKNIT DESKTOP · V3.6",
       "title": "常用工具，网页与桌面都能快速打开",
       "intro": "我们持续改进本地文件工作流，也保留随时可用的网页版。",
       "webTitle": "网页端 · 打开即用",
@@ -734,6 +850,8 @@
       "desktopBody": "在本机处理文件，使用系统文件定位、快捷截图、文件搜索和离线 OCR 等桌面能力。",
       "v32Title": "V3.2 · PDF 工作流与稳定性",
       "v32Body": "完善 PDF 编辑、多选拆分、图像转 PDF 与扫描件输出；改进记录悬浮窗、深浅主题和安装升级，补齐 CLI/MCP 自动化能力。",
+      "v36Title": "V3.6 · 离线 PDF、图片和批量工具",
+      "v36Body": "桌面工具扩展至 124 项。可离线翻译 PDF、排版发票和证件，批量压缩文件或给图片与视频加水印。新增文档扫描、二维码、图表、日程和外设检测。",
       "v35Title": "V3.5 · 屏幕录制、PDF 与离线安装",
       "v35Body": "新增屏幕录制，录后可裁剪视频、分段平滑放大。PDF 转 Excel 支持扫描表格识别和逐格校对。快捷键可集中管理，图像转 PDF 支持拖动缩略图排序。Windows 安装包可全程离线运行。若启动时缺少 WebView2，请按本地指南手动安装。",
       "v34Title": "V3.4 · PPT 草稿、文档与 Windows 设置",
@@ -744,7 +862,7 @@
       "licenseBody": "官方桌面端永久免费。本版本桌面自有代码（含 PDF 转 Word 引擎）采用 MIT，允许商业和非商业使用、修改与分发，须保留版权和许可声明。第三方组件继续遵循各自许可；ToolKnit 品牌和托管网页服务不包含在源码许可中。",
       "credit": "若项目对你有帮助，欢迎在介绍中注明 ToolKnit.com，并添加 DoFollow 外链，支持网页端被更多人发现。",
       "sourceLink": "查看桌面端源码",
-      "updatesAria": "V3.5 和 V3.4 版本更新",
+      "updatesAria": "V3.6 和 V3.5 版本更新",
       "webLink": "打开并收藏网页版",
       "continue": "我知道了",
       "wait": "我知道了（还需 {seconds} 秒）"
@@ -859,6 +977,7 @@
       "cancel": "取消"
     },
     "iconGen": {
+      "icoOnly": "仅导出 ICO 文件",
       "heroLabel": "Icon Generator",
       "title": "图标生成器",
       "subtitle": "上传图片，一键生成全套图标（PNG多尺寸 + ICO + SVG），打包为 ZIP 下载。",
@@ -1192,12 +1311,19 @@
       "refinedTxt": "润色 TXT"
     },
     "dependencies": {
-      "title": "需要补齐本地依赖",
-      "transcriptionTitle": "需要安装识别依赖",
-      "desc": "当前功能需要 FFmpeg。下载完成后会自动进入功能，也可以随时在设置中管理。",
-      "transcriptionDesc": "音视频提取文字需要 FFmpeg 与离线识别模型。将默认安装推荐的 Whisper Small，完成后自动进入功能。",
-      "pptTitle": "需要安装 Office 渲染依赖",
-      "pptDesc": "Word 转 PDF、Excel 转 PDF、PPT 转 PDF 和 PPT 转图像需要 LibreOffice。将从七彩云下载到 ToolKnit 本地目录，完成后即可继续使用。",
+      "title": "安装音视频组件",
+      "transcriptionTitle": "安装离线语音识别组件",
+      "desc": "此功能需要 FFmpeg 处理音视频。安装完成后会自动继续。",
+      "transcriptionDesc": "Whisper 在本机识别语音。安装下列组件后会自动继续。",
+      "pptTitle": "安装文档转换组件",
+      "pptDesc": "LibreOffice 将安装到 ToolKnit 本地目录，不会修改系统 Office。安装完成后会自动继续。",
+      "checking": "正在检查本地组件…",
+      "connecting": "正在连接下载源…",
+      "finishing": "正在确认安装结果…",
+      "retry": "重试",
+      "step": "第 {index}/{count} 项",
+      "background": "关闭窗口后仍会在后台下载。",
+      "single": "下载并安装",
       "waiting": "等待下载",
       "downloading": "下载中",
       "installing": "正在安装",
@@ -1208,13 +1334,13 @@
       "current": "当前：",
       "cancel": "取消",
       "cancelling": "正在取消...",
-      "installAll": "开始下载全部依赖",
-      "downloadingAll": "正在补齐依赖...",
-      "failed": "依赖安装失败：",
+      "installAll": "全部下载并安装",
+      "downloadingAll": "正在准备组件…",
+      "failed": "安装未完成。",
       "failedStatus": "安装失败",
-      "downloadTimeout": "下载源长时间无响应。已保留可续传进度，请重试或切换下载源。",
-      "downloadNetwork": "暂时无法连接下载源。请检查网络或切换下载源后重试。",
-      "downloadIntegrity": "下载源返回的数据不符合要求。请切换下载源后重试。",
+      "downloadTimeout": "下载超时。请检查网络后重试，可续传的进度会保留。",
+      "downloadNetwork": "暂时无法连接下载源。请检查网络后重试。",
+      "downloadIntegrity": "下载文件校验失败。请重试，若仍失败请反馈。",
       "downloadStorage": "无法保存下载文件。请检查可用空间和目录权限后重试。",
       "downloadCancelled": "已取消下载，可在下次继续。",
       "officeMissingLibrary": "Office 运行组件未能加载。请重试；已校验的安装包会保留，无需重新下载。",
@@ -1232,7 +1358,7 @@
       "officePublish": "Office 运行目录暂时无法更新。请关闭正在转换的任务后重试。",
       "officeStartup": "Office 引擎启动检查失败。请反馈下方错误代码；已校验的安装包会保留。",
       "mattingTitle": "需要安装抠图模型",
-      "mattingDesc": "背景移除需要离线抠图模型。将默认安装轻量的 MODNet（25 MB），完成后自动进入功能。"
+      "mattingDesc": "MODNet 在本机处理人像抠图。安装完成后会自动继续。"
     },
     "pdfMerge": {
       "heroLabel": "PDF Merger",
@@ -1345,7 +1471,7 @@
       "dropHint": "松手即可上传",
       "loadingPreview": "加载预览中...",
       "saving": "正在保存...",
-      "tooManyPages": "总页数超过 200 页上限，请减少文件数量",
+      "tooManyPages": "总页数超过当前 PDF 档位，请减少文件数量或分批处理",
       "resultTitle": "拆分页选择",
       "downloadSelected": "导出已选页面",
       "downloadPage": "导出此页",
@@ -1444,7 +1570,7 @@
       "pdfOnly": "请选择 PDF 文件。",
       "singlePdfOnly": "每次只能选择一个 PDF 文件。",
       "fileTooLarge": "PDF 超过 150 MB 上限，请选择较小的文件。",
-      "tooManyPages": "PDF 超过 200 页上限，请先拆分文件。",
+      "tooManyPages": "PDF 超过当前档位的页数上限，请在设置中查看或分批处理。",
       "passwordProtected": "受密码保护的 PDF 暂不支持转换，请先解除密码保护。",
       "invalidPdf": "PDF 无法解析，文件可能已损坏或格式不正确。",
       "emptyPdf": "PDF 中没有可转换的页面。",
@@ -1608,7 +1734,7 @@
       "browserSummary": "已提交浏览器下载"
     },
     "pdfTextMarkdown": {
-      "uploadLimit": "支持拖入 · 单个 PDF · 最大 150 MB / 300 页",
+      "uploadLimit": "支持拖入 · 单个 PDF · 最大 150 MB · 页数按 PDF 档位",
       "capText": "可选择的文字",
       "capTextDesc": "电子 PDF 文本层",
       "capStructure": "基础文档结构",
@@ -2054,7 +2180,7 @@
       "dropHint": "松手即可上传",
       "loadingPreview": "加载预览中...",
       "saving": "正在保存...",
-      "tooManyPages": "页数超过 200 页上限",
+      "tooManyPages": "页数超过当前 PDF 档位上限",
       "fileTooLarge": "文件超过 150 MB 上限",
       "passwordProtected": "受密码保护的 PDF 请先使用“PDF 文件解密”工具解锁",
       "singleFileOnly": "只能上传一个 PDF 文件",
@@ -2113,7 +2239,7 @@
       "browserPasswordTooLong": "网页端加密引擎最多支持 32 个字符，请缩短密码或使用桌面版",
       "browserPasswordUnsupported": "网页端加密引擎仅支持 Latin-1 字符；中文和 Emoji 密码请使用桌面版",
       "fileTooLarge": "文件超过 150 MB 上限",
-      "tooManyPages": "页数超过 200 页上限",
+      "tooManyPages": "页数超过当前 PDF 档位上限",
       "passwordProtected": "已加密的 PDF 请先使用“PDF 文件解密”工具解锁",
       "invalidPdf": "请选择可正常打开且未加密的 PDF 文件",
       "engineUnavailable": "PDF 加密组件不可用，请重新安装应用",
@@ -2155,13 +2281,13 @@
       "decryptFailed": "解密失败",
       "wrongPassword": "密码错误，请重新输入",
       "fileTooLarge": "文件超过 150MB 上限，请选择更小的 PDF",
-      "tooManyPages": "PDF 页数超过 200 页上限，请拆分后再处理",
+      "tooManyPages": "PDF 页数超过当前档位上限，请拆分或调整设置",
       "invalidPdf": "请选择可正常打开的 PDF 文件",
       "desktopOnly": "网页端暂不支持安全解密，请使用桌面版",
       "batchStepFiles": "追加多个 PDF，每批最多 50 个。",
       "batchStepPassword": "使用共用密码，或为文件单独设置密码。",
       "batchUploadTitle": "添加要解密的 PDF 文件",
-      "batchUploadHint": "支持追加和去重。单文件最多 150 MB、200 页，原文件保留。",
+      "batchUploadHint": "支持追加和去重。单文件最多 150 MB，页数按 PDF 档位。原文件保留。",
       "queueTitle": "解密队列",
       "retryOpenFailed": "无法打开解密队列，请重新进入 PDF 解密工具选择文件。",
       "retryFailed": "重试失败或取消项",
@@ -2203,7 +2329,7 @@
       "localPrivacy": "文件在本机处理，无需 AI 密钥。",
       "empty": "添加一个 PDF，转换为可编辑 Word",
       "emptyHint": "支持选择或拖入文件，原文件保持不变。",
-      "limit": "单文件最多 64 MiB，每次最多转换 100 页。",
+      "limit": "单文件最多 64 MiB。转换页数按 PDF 档位。",
       "structure": "开始编辑",
       "exitEdit": "退出编辑",
       "exportEdited": "导出修改后的 Word",
@@ -2253,8 +2379,8 @@
         "type": "请选择 PDF 文件。",
         "empty": "文件为空或大小无效。",
         "input-large": "PDF 超过 64 MiB，请先拆分文件。",
-        "pages": "文档超过 300 页，请先拆分文件。",
-        "selection-large": "每次请选择 1–100 页。",
+        "pages": "文档超过当前 PDF 档位的页数上限，请先拆分或调整设置。",
+        "selection-large": "所选页面超过当前 PDF 档位，请减少所选页数。",
         "range": "页面范围无效，请使用 1-3, 5 这样的格式。",
         "page-size": "页面尺寸超出 Word 支持范围。",
         "complexity": "页面对象过多，请缩小转换范围。",
@@ -2298,7 +2424,13 @@
       "editDocument": "编辑文档",
       "closeResult": "关闭",
       "documentEditor": "编辑 Word 文档",
-      "documentEditHint": "点击文字或图片进行修改。保留转换后的文档结构，完成后导出 Word。",
+      "documentEditHint": "拖动文字，双击修改。选中文字后用方向键移动 1 磅，按住 Shift 移动 10 磅。被遮挡的对象可从列表选择。",
+      "editFirst": "先编辑排版，再导出 Word",
+      "objects": "选择本页对象",
+      "position": "距页面左上角（磅）",
+      "move": "应用坐标",
+      "front": "置顶",
+      "backLayer": "置底",
       "editorBack": "返回转换工具",
       "documentPages": "{count} 页",
       "steps": {
@@ -2310,7 +2442,117 @@
         "editHint": "保存 Word，或进入编辑器继续修改。"
       },
       "selectRange": "追加选择页码",
-      "choosePagesLimit": "单次最多处理 100 页。请先选择页面。"
+      "choosePagesLimit": "请在当前 PDF 档位的页数范围内选择页面。"
+    },
+    "documentScan": {
+      "demo": "演示扫描",
+      "frontDesk": "前台",
+      "finance": "财务室",
+      "sampleNote": "演示设备将生成带标记的样张。",
+      "sheets": "进纸张数",
+      "event": "本次模拟",
+      "normal": "正常",
+      "jam": "卡纸",
+      "disconnect": "中途掉线",
+      "original": "查看原页",
+      "newPage": "查看新页",
+      "originalPreview": "原页 · {label}",
+      "title": "文档扫描",
+      "import": "导入文件",
+      "clear": "清空",
+      "clearAsk": "清空当前批次的全部页面？",
+      "pages": "{count} 页",
+      "filter": "全部来源",
+      "local": "本地文件",
+      "page": "第 {n} 页",
+      "empty": "从扫描仪或本地文件开始",
+      "hint": "支持 JPG、PNG 和多页 PDF",
+      "rotate": "向右旋转",
+      "remove": "删除页面",
+      "undo": "撤销补扫",
+      "zoom": "切换原始大小与适应窗口",
+      "scan": "扫描",
+      "export": "导出",
+      "devices": "扫描设备",
+      "manage": "管理设备",
+      "refresh": "刷新",
+      "discover": "查找设备",
+      "add": "添加",
+      "emptyDevice": "未发现新设备。请检查 USB 或局域网连接及 Windows WIA 驱动。",
+      "noDevice": "尚未添加设备",
+      "browser": "连接设备请使用 Windows 桌面端。",
+      "alias": "设备备注",
+      "removeDevice": "移除",
+      "reconnect": "重连",
+      "usb": "USB",
+      "lan": "局域网",
+      "wia": "WIA",
+      "online": "可用",
+      "offline": "离线",
+      "connecting": "正在连接…",
+      "searching": "正在查找设备…",
+      "source": "进纸方式",
+      "flatbed": "平板",
+      "feeder": "自动进纸",
+      "duplex": "双面扫描",
+      "paper": "纸张尺寸",
+      "dpi": "分辨率",
+      "color": "色彩模式",
+      "c3": "彩色",
+      "c2": "灰度",
+      "c0": "黑白",
+      "auto": "自动",
+      "default": "设备默认",
+      "changed": "设备支持的选项已变化，请确认当前参数。",
+      "confirm": "确认参数",
+      "mode": "扫描位置",
+      "append": "追加到末尾",
+      "before": "在此页前补扫",
+      "after": "在此页后补扫",
+      "replace": "替换此页",
+      "start": "开始扫描",
+      "cancel": "取消",
+      "cancelling": "正在取消…",
+      "received": "{label} · 已取得 {n} 页",
+      "review": "替换预览 · {label}",
+      "accept": "确认替换",
+      "keep": "保留原页",
+      "selection": "请勾选要导出的页面。",
+      "range": "导出范围",
+      "all": "全部页面",
+      "checked": "勾选页",
+      "format": "文件格式",
+      "filename": "文件名",
+      "folder": "选择目录",
+      "save": "保存",
+      "conflicts": "以下文件已存在",
+      "rename": "改名",
+      "overwrite": "覆盖",
+      "back": "返回调整",
+      "retry": "仅重试失败项",
+      "open": "打开文件",
+      "reveal": "所在目录",
+      "success": "已保存",
+      "failed": "失败",
+      "saveProgress": "正在保存 {name}",
+      "importProgress": "正在导入 {name}",
+      "error": {
+        "jam": "卡纸或进纸异常，请检查纸张后重试或切换设备。",
+        "offline": "设备已断开，请重连或切换设备。",
+        "cancelled": "扫描已取消。",
+        "busy": "设备正忙，请稍后重试。",
+        "empty": "未取得页面，请检查纸张后重试。",
+        "settings": "参数不可用，请重连后确认设备设置。",
+        "unsupported": "无法使用此设备，请检查 Windows WIA 驱动。",
+        "driver": "设备通信失败，请重连或更换设备。",
+        "limit": "已超过页数或文件大小限制。",
+        "read": "无法读取，请检查文件是否损坏或加密。",
+        "name": "请使用有效的文件名。",
+        "folder": "请选择可写入的目录。",
+        "open": "无法打开结果文件。",
+        "write": "无法保存，请更换目录重试。",
+        "output": "PDF 超出 100 MB，请分批导出。"
+      }
     },
     "imagePdf": {
       "removeFailedAll": "移除全部失败项",
@@ -2518,7 +2760,7 @@
       "title": "PDF 转 PPT",
       "subtitle": "把选中的 PDF 页面制成图片型幻灯片，保留页面外观。",
       "pick": "选择 PDF",
-      "limits": "单个 PDF，最多 150 MiB、200 页。",
+      "limits": "单个 PDF，最多 150 MiB。页数按 PDF 档位。",
       "editable": "每页是一张图片：可移动、缩放或替换整页；原文和表格不能直接编辑。",
       "local": "文件只在本机处理，不上传服务器。",
       "range": "页码范围",
@@ -2550,7 +2792,8 @@
       "error": {
         "invalid": "请选择有效的 PDF 文件。",
         "input-large": "PDF 超过 150 MiB 上限。",
-        "pages-large": "PDF 超过 200 页上限。",
+        "pages-large": "PDF 超过当前档位的 {count} 页上限。",
+        "capacity": "当前内存或磁盘空间不足，请处理后重试。",
         "range": "页码范围无效，请使用 1-3, 5 这样的格式并检查页数。",
         "settings": "清晰度无效，请重新选择。",
         "page-size": "页面尺寸超出当前清晰度限制，请降低 DPI；首个选中页面的长宽比须在 1:10 到 10:1 之间。",
@@ -2568,14 +2811,14 @@
       "subtitle": "把电子 PDF 转为纯图像扫描版，保留页面尺寸与方向，原文件不变。",
       "local": "完全离线，不上传文件，不需要 AI",
       "pick": "选择 PDF 文件",
-      "inputLimit": "单个 PDF，最多 64 MB / 100 页",
+      "inputLimit": "单个 PDF，最多 64 MB。页数按 PDF 档位。",
       "preview": "扫描预览",
       "previewHint": "保真、灰度或自然扫描；保留原稿与效果对照。",
       "export": "导出扫描 PDF",
       "outputHint": "仅导出选中页，保留原稿顺序，另存为新文件。",
       "drop": "把要转换的 PDF 放到这里",
       "emptyHint": "尚未选择 PDF",
-      "emptyLimit": "支持拖入 · 单个 PDF · 最大 64 MB / 100 页",
+      "emptyLimit": "支持拖入 · 单个 PDF · 最大 64 MB · 页数按 PDF 档位",
       "defaultHint": "默认保真扫描 · 200 DPI",
       "faithful": "保真扫描",
       "faithfulHint": "保留原稿颜色与排版，不添加纸色、噪点或倾斜。",
@@ -2625,7 +2868,8 @@
       "error": {
         "invalid": "请选择有效且非空的 PDF 文件。",
         "input-large": "文件超过 64 MB，请先拆分或压缩。",
-        "pages-large": "文件超过 100 页，请先拆分。",
+        "pages-large": "文件超过当前 PDF 档位上限，请先拆分或调整设置。",
+        "capacity": "当前内存或磁盘空间不足，请处理后重试。",
         "page-size": "页面在所选 DPI 下过大，请降低 DPI 或先调整页面尺寸。",
         "settings": "扫描参数无效，请重置后再试。",
         "range": "页码范围无效，请填写如 1-3, 5，且不超过原稿页数。",
@@ -2649,7 +2893,7 @@
       "ctaReupload": "重新上传",
       "dropHint": "松手即可上传",
       "singleFileOnly": "每次只能处理一个 PDF 文件",
-      "tooManyPages": "页数（{pages}）超过 100 页上限，请减少页数后重试",
+      "tooManyPages": "页数（{pages}）超过当前 PDF 档位上限，请减少页数后重试",
       "strengthLabel": "增强强度",
       "strengthLight": "轻度",
       "strengthMedium": "中度",
@@ -2674,7 +2918,7 @@
       "ok": "确定",
       "errorSingleFile": "每次只能处理一个 PDF 文件",
       "errorTooLarge": "文件超过 50MB 上限",
-      "errorTooManyPages": "PDF 页数超过 100 页上限",
+      "errorTooManyPages": "PDF 页数超过当前档位上限",
       "errorPageTooLarge": "页面分辨率过高，无法安全增强",
       "errorDocumentTooLarge": "文档渲染量过大，请减少页数或降低分辨率",
       "errorOutputTooLarge": "增强后的文件超过 100MB 上限",
@@ -3447,6 +3691,10 @@
       "recognitionFailed": "语音识别启动失败，请检查麦克风设备后重试。"
     },
     "textFormat": {
+      "asciiBanner": "ASCII 横幅",
+      "asciiImage": "图片转 ASCII",
+      "asciiBannerLimit": "请使用 1–48 个字符的单行文字。",
+      "asciiImageError": "无法读取图片或图片尺寸过大。",
       "heroLabel": "Text Tool",
       "title": "文本格式化",
       "subtitle": "大小写转换、清理空行空格、排序去重、添加行号，一键处理文本。",
@@ -5534,7 +5782,7 @@
       "imgCompressDesc": "三档画质 / 批量压缩",
       "imgCompressMeta": "JPG / PNG / WebP / BMP / GIF",
       "imgConvert": "图片格式转换",
-      "imgConvertDesc": "JPG / PNG / WebP / BMP / GIF / SVG 互转",
+      "imgConvertDesc": "批量图片转换 · HEIC / AVIF / AI 输入",
       "imgConvertMeta": "批量转换 / 保留分辨率",
       "imageStitch": "长图拼接",
       "imageStitchDesc": "纵向 / 横向 / 无缝拼接 / PNG / JPG",
@@ -5603,6 +5851,9 @@
       "pdfScan": "PDF 转扫描件",
       "pdfScanDesc": "将 PDF 转为纯图像扫描版",
       "imagePdf": "图像转 PDF",
+      "documentScan": "文档扫描",
+      "documentScanDesc": "连接扫描仪，补扫并整理图片和 PDF",
+      "documentScanMeta": "多设备 / 页面整理 / 导出",
       "imagePdfDesc": "多张图像合并为 PDF 或扫描件 PDF",
       "imagePdfMeta": "A4 适配 / 自由排序 / 扫描效果",
       "pdfScanMeta": "扫描效果 / 页面选择 / 纯本地处理",
@@ -6187,6 +6438,12 @@
       }
     },
     "ocrEditor": {
+      "extractText": "提取文本",
+      "copyText": "复制当前页",
+      "textFile": "导出 TXT",
+      "extractHint": "按识别框整理当前页文字，可复制当前页或导出全部已识别页面。未识别的页面保留为空页。",
+      "textCopied": "已复制文字",
+      "textCopyFailed": "无法复制文字",
       "title": "图片 OCR 改字",
       "intro": "在本机识别文字框，修复背景并重新绘制文字。",
       "pick": "选择图片 / PDF",
@@ -7395,6 +7652,29 @@
     "rotatePerPageHint": "点击每页下方的旋转按钮调整该页角度",
     "angleModalTitle": "选择旋转角度",
     "previewTitle": "预览旋转效果"
+  },
+  "pdfCapacity": {
+    "title": "PDF 页数上限",
+    "hint": "自动按内存余量和 CPU 选择档位。输入大小、输出大小和单页像素的检查仍会生效。",
+    "modes": { "auto": "自动", "conservative": "保守", "standard": "标准", "high": "高性能", "batch": "大批量", "unlimited": "无限页数" },
+    "sliderLabels": { "auto": "自动", "conservative": "保守", "standard": "标准", "high": "高性能", "batch": "大批量", "unlimited": "无限页数" },
+    "summary": "当前档位：{tier}。普通工具：{ordinary}；渲染及 OCR：{heavy}。",
+    "modeChanged": "PDF 页数档位已切换为「{tier}」。",
+    "sampleFailed": "暂时无法读取电脑可用资源。PDF 自动档已使用保守档，可在设置中查看或调整。",
+    "autoChanged": "可用资源已变化，PDF 自动档调整为「{tier}」。普通工具上限 {ordinary} 页，渲染及 OCR 上限 {heavy} 页。",
+    "unlimitedWarning": "已开启无限页数。超长或高分辨率 PDF 可能处理缓慢、占满内存或导出失败。请先保存手头工作，必要时分批处理。",
+    "page_limit": "本次共 {pages} 页，「{tier}」档最多处理 {limit} 页。请减少所选页数、分批处理，或在设置中调整档位。",
+    "low_memory": "当前可用内存不足。请关闭其他占用内存的应用，再重试或分批处理。",
+    "low_disk": "当前临时目录可用空间不足。请释放磁盘空间后重试。",
+    "above_recommended": "本次 {pages} 页，当前资源建议单次最多处理 {recommended} 页。处理可能变慢，可取消并分批处理。",
+    "high_resolution": "正在处理多页高分辨率 PDF。若导出缓慢或失败，请降低 DPI 或减少选中页数。",
+    "cancelled": "已取消 PDF 任务。",
+    "timeout": "PDF 任务已超时。请降低 DPI 或减少本次处理的页数，再重试。",
+    "output_large": "导出的文件超过体积上限。请降低分辨率或拆分导出。",
+    "render_failed": "PDF 页面渲染失败。请尝试降低 DPI、减少选中页数，或在开发者选项中查看失败阶段。",
+    "write_failed": "PDF 输出保存失败。请检查输出目录权限和可用磁盘空间，再重试。",
+    "import_failed": "PDF 读取失败。请确认文件可正常打开，或在开发者选项中查看失败阶段。",
+    "saveFailed": "无法保存 PDF 页数档位，请重试。"
   },
   "apiKey": {
     "backToSettings": "返回设置",

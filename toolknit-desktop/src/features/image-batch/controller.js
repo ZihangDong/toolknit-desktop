@@ -17,7 +17,7 @@ const CONFIGS = Object.freeze({
   convert: Object.freeze({
     root: 'imageConvert',
     translationRoot: 'home.imageConvert',
-    extensions: ['jpg', 'jpeg', 'png', 'webp', 'bmp', 'gif'],
+    extensions: ['jpg', 'jpeg', 'png', 'webp', 'bmp', 'gif', 'heic', 'heif', 'avif', 'ai'],
     defaultOption: 'PNG',
     optionAttribute: 'format',
     optionContainerId: 'imageConvertFormatOptions',

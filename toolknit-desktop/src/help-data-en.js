@@ -1,3 +1,4 @@
+import { expandedHelp } from './features/expanded-tools/help.js';
 import { seriesHeading } from './app/release-series.js';
 import { t } from './i18n.js';
 
@@ -6,12 +7,12 @@ export const HELP_CONTENT_EN = {
 
   'disk-space': { title: "Disk space analyzer", html: `<div class="help-doc"><h2>Disk space analyzer</h2><p>In the desktop app, choose a local fixed/removable drive or folder. The background scan reads directory and file metadata. Drive roots are supported; UNC paths, mapped network drives, linked roots and offline roots are rejected. Browsers show the desktop requirement.</p><ol><li>Progress shows observed file paths, directories, logical bytes, current directory and elapsed time. The full workload is unknown, so no percentage is invented.</li><li>After completion or stopping, the treemap uses child sizes in the current directory. The list is descending by counted size with 100 entries per page. Up to 60 positive sizes are drawn individually; remaining positive entries are grouped. All zero-size, hard-link alias and skipped entries stay in the list.</li><li>Select a tile or row for its path and counted size. Enter or double-click a folder to browse it, use Up or breadcrumbs to return, and reveal paths in Explorer.</li><li>Stopping retains partial results. Permission failures, disappearing paths and scan limits are marked incomplete. Closing stops the scan and releases results. The tree is not persisted in task history.</li></ol><h3>Measurement</h3><p>Logical file length is deduplicated by identity. A hard-linked file counts once at the first discovered path in lexical order; aliases show 0 B and their original logical length. Directory metadata, compression, sparse allocation, filesystem overhead, alternate streams and free capacity are outside this measurement. It differs from allocated space. Rescan when files change; this is not a filesystem snapshot.</p><p>Limits: 200,000 entries, 64 levels, 10 minutes, 64 MiB of path text. Symlinks, junctions/reparse points, offline placeholders and files without confirmable identity are skipped. No file contents are read or cloud file contents recalled. Up to 100 issue details are retained alongside their total count. Analysis is read-only with no deletion or cleanup action.</p></div>` },
 
-  'ocr-editor': { title: "Image OCR text editor", html: `<div class="help-doc"><h2>Image OCR text editor</h2><p>Import PNG, JPG, WebP, BMP or a scanned PDF with up to 20 pages. Recognize the current page using the desktop local OCR model. The model manager handles installation. Browsers support manual text boxes.</p><ol><li>Select a preview box and check source pixel coordinates and the cover color, estimated from the boundary and adjustable manually.</li><li>Edit text, font, size, color, angle or coverage and click Apply. Text overflow blocks applying. Empty text erases the original pixels.</li><li>Per-page undo and redo, restoring original pixels, page rotation and original comparison are supported. Applied edits survive page changes. Apply draft fields first.</li><li>PNG exports the current page and PDF exports every page. Enable Searchable PDF text to search and copy existing OCR boxes and applied text. Unrecognized areas remain images. The text layer omits erased or covered text. Desktop files use unique names under OCR_Edits with reveal support. Cancellation retains edits.</li></ol><p>Limits: 24 MiB input, 20 pages, 12 million pixels per page, 48 million total, 12000 px per side, 1000 boxes per page, 2000 characters per box, 128 MiB output. PDF rendering and export use 144 DPI. The searchable layer supports 200,000 characters using bundled Noto Sans SC. Copy order can vary for complex columns and vertical text. Choose a solid cover, smooth edge repair or a clean source patch of the same size. Optional protection retains saturated color pixels and thin dark rules spanning the selection; inspect complex stamps and lines manually. Vertical columns and local TTF / OTF fonts are supported, up to 8 fonts of 16 MiB each per session. Missing glyphs block applying; the original font is not guessed. Each repair region is limited to 2 million pixels and each page to 12 million. Empty replacement text can repair a scanned watermark but cannot reconstruct obscured body text. Processing is local. Closing clears session edits.</p></div>` },
+  'ocr-editor': { title: "Image OCR text editor", html: `<div class="help-doc"><h2>Image OCR text editor</h2><p>Import PNG, JPG, WebP, BMP or a scanned PDF with up to 20 pages. Recognize the current page using the desktop local OCR model. The model manager handles installation. Browsers support manual text boxes.</p><ol><li>Select a preview box and check source pixel coordinates and the cover color, estimated from the boundary and adjustable manually.</li><li>Edit text, font, size, color, angle or coverage and click Apply. Text overflow blocks applying. Empty text erases the original pixels.</li><li>Per-page undo and redo, restoring original pixels, page rotation and original comparison are supported. Applied edits survive page changes. Apply draft fields first.</li><li>PNG exports the current page and PDF exports every page. Expand Extract text to preview or copy the current page and export a TXT file containing recognized pages. Enable Searchable PDF text to search and copy existing OCR boxes and applied text. Unrecognized areas remain images. The text layer omits erased or covered text. Desktop files use unique names under OCR_Edits with reveal support. Cancellation retains edits.</li></ol><p>Limits: 24 MiB input, 20 pages, 12 million pixels per page, 48 million total, 12000 px per side, 1000 boxes per page, 2000 characters per box, 128 MiB output. PDF rendering and export use 144 DPI. The searchable layer supports 200,000 characters using bundled Noto Sans SC. Copy order can vary for complex columns and vertical text. Choose a solid cover, smooth edge repair or a clean source patch of the same size. Optional protection retains saturated color pixels and thin dark rules spanning the selection; inspect complex stamps and lines manually. Vertical columns and local TTF / OTF fonts are supported, up to 8 fonts of 16 MiB each per session. Missing glyphs block applying; the original font is not guessed. Each repair region is limited to 2 million pixels and each page to 12 million. Empty replacement text can repair a scanned watermark but cannot reconstruct obscured body text. Processing is local. Closing clears session edits.</p></div>` },
 
   'quick-launcher': {title:'Quick launcher',html:`<div class="help-doc"><h2>Quick launcher</h2><p>Press Ctrl+Alt+Shift+F6 while the desktop app is running, or Ctrl+K inside the app. Expand Global shortcut to change or disable it; registration conflicts are reported.</p><ol class="help-steps"><li>Search names, descriptions or tool IDs. Use arrow keys, Enter to open and Escape to close.</li><li>Paste a filename or path for extension-based suggestions. Select the actual input in the opened tool; pasted paths are not read automatically.</li><li>Recent tool choices are saved locally.</li></ol><p>The global shortcut requires the app or tray process. Browser mode supports Ctrl+K only.</p></div>`},
   'content-search': {title:'Document content search',html:`<div class="help-doc"><h2>Document content search</h2><p>Index extractable text from PDF, DOCX, TXT, Markdown, CSV, TSV, JSON and HTML. Select a folder or individual documents, then search at least two characters. Results show literal text snippets and file locations.</p><p>Changed documents are re-extracted when indexed again. Unchanged documents reuse the local index. Clear index removes extracted contents without deleting source files. The database is local plaintext; browser mode keeps selected documents in the current session only.</p><h3>Limits</h3><p>Up to 2,000 documents and 20,000 directory entries per scan, depth 16, skipping links and common dependency folders. Index capacity: 5,000 documents. Per file: 64 MB, up to 300 PDF pages, first 200,000 characters indexed. Scanned PDFs need OCR first. File changes require re-indexing; this is not an automatic full-text watcher.</p></div>`},
   'document-compare': {title:'Document comparison',html:`<div class="help-doc"><h2>Document comparison</h2><p>Import two PDF, DOCX or text documents, or paste their text. Inspect added and removed lines, ignore whitespace, show only changes, jump between changes and export a difference report.</p><p>Compares extracted text, not page appearance, images or layout. Each input supports up to 10,000 lines and one million characters. Large edits use an explicitly labeled replaced block. Scanned PDFs need OCR. All processing is local.</p></div>`},
-  'subtitle-workbench': {title:'Subtitle workbench',html:`<div class="help-doc"><h2>Subtitle workbench</h2><p>Import SRT / VTT, edit cue timings and text, shift all timings, split at the playhead, add or delete cues, and export SRT / VTT. Drafts are saved locally.</p><ol class="help-steps"><li>Import subtitles or choose media and transcribe locally using FFmpeg, Whisper and an installed model. No AI key is required.</li><li>Edit a selected cue. Choose media for cue playback and caption preview; preview reads at most 64 MB. Unsupported preview codecs may still be transcribed.</li><li>Shift in milliseconds: negative advances, positive delays. Invalid times, empty text or blank text blocks block export; overlaps are marked.</li><li>Desktop outputs use the Subtitles output subfolder; browser mode downloads files.</li></ol><p>Maximum 5,000 cues. Import replaces the current draft. Translation and burning subtitles into video are outside this first version.</p></div>`},
+  'subtitle-workbench': {title:'Subtitle workbench',html:`<div class="help-doc"><h2>Subtitle workbench</h2><p>Import SRT / VTT, edit cue timings and text, shift all timings, split at the playhead, add or delete cues, and export SRT / VTT. Drafts are saved locally.</p><ol class="help-steps"><li>Import subtitles or choose media and transcribe locally using FFmpeg, Whisper and an installed model. No AI key is required.</li><li>Edit a selected cue. Choose media for cue playback and caption preview; preview reads at most 64 MB. Unsupported preview codecs may still be transcribed.</li><li>Shift in milliseconds: negative advances, positive delays. Invalid times, empty text or blank text blocks block export; overlaps are marked. Two-point sync maps the first and last cue start times. Sort and trim overlaps shortens earlier overlapping cues and supports undo.</li><li>Desktop outputs use the Subtitles output subfolder; browser mode downloads files.</li></ol><p>Maximum 5,000 cues. Import replaces the current draft. Translation and burning subtitles into video are outside this first version.</p></div>`},
   'folder-automation': {title:'Folder automation',html:`<div class="help-doc"><h2>Folder automation</h2><p>While the desktop app runs or stays in the tray, check top-level new files and convert images, compress images, or copy into extension subfolders. Originals remain unchanged and existing outputs are not overwritten.</p><ol class="help-steps"><li>Select existing, separate input and output folders and configure the action.</li><li>Saving an enabled rule establishes a baseline and skips existing files. New or changed files run after size and modification time remain stable across checks.</li><li>Pause, edit or delete rules. Enabling or editing re-establishes the baseline. Up to 8 rules and 5,000 directory entries, without recursion.</li><li>View persistent history, retry failures or reveal outputs; Task Center also receives current-session events.</li></ol><p>Maximum 200 MB per file. Empty files, links, hidden files and temporary downloads are skipped. Busy conversions defer work. Exiting stops the monitor; enabled rules resume on restart. Pausing stops new jobs while an active file finishes.</p></div>`},
   'batch-rename': {
     title: 'Batch rename',
@@ -31,6 +32,10 @@ export const HELP_CONTENT_EN = {
       <ol class="help-steps"><li>Choose Enable quick search and approve the initial administrator request. Accessible disks, connected mapped drives and conservative exclusions are managed automatically. Available results remain searchable while indexing continues.</li><li>Type keywords or select an extension. Space-separated terms are combined. Images show local thumbnails, including static SVG graphics. Unreadable or oversized images and other files keep colored type icons. Loading more and refreshing preserve the loaded range and scroll position. The single row action reveals and selects the file in Explorer without executing it.</li><li>Enable the desktop capsule for quick access. Escape or an outside click collapses it. Its context menu opens the tool page, hides the capsule until restart, or disables it.</li></ol>
       <p>Supported NTFS volumes use acceleration automatically; other locations use standard indexing. Routine restarts normally need no new elevation, while service upgrades, repairs or a different account may need approval. Indexing continues in the tray, stops when ToolKnit fully exits, and catches up next launch. The more menu pauses, resumes or rebuilds the index without deleting source files.</p>
       <p>The index stores file metadata locally. Visible images are read on demand to create small previews; files are not uploaded or modified, and cloud placeholders are not downloaded. Internal system data and known caches are excluded, while ordinary documents and project deliverables remain searchable. Disconnected locations do not block other drives. Network neighbours are not discovered automatically. This feature is desktop-only.</p></div>`
+  },
+  'document-scan': {
+    title: 'Document scanner',
+    html: `<div class="help-doc"><h2>Document scanner</h2><p>Sample scan starts with two ready scanners when no devices have been added. Try feeding multiple sheets, a paper jam or a disconnect. Switch off Sample scan to use a USB or network scanner with a Windows WIA driver. Set a nickname to distinguish identical models. A change of scanner during a scan takes effect on the next job.</p><p>Import JPG, PNG and PDF files or scan directly. Select a page and choose an insertion point or replacement. Review the new page before confirming. Drag thumbnails with the source filter cleared.</p><p>Choose all pages or checked pages, a name and a folder. PDF pages are rasterized. Retry failed images without rewriting successful ones. Pages remain in memory until cleared or the app exits.</p></div>`
   },
   'image-to-pdf': {
     title: 'Images to PDF',
@@ -73,7 +78,7 @@ export const HELP_CONTENT_EN = {
   },
   'pdf-to-scan': {
     title: 'PDF to Scanned PDF',
-    html: `<div class="help-doc"><h2>PDF to Scanned PDF</h2><p>Render PDF pages into images and assemble a new scanned PDF entirely on your computer. No AI or API key is required, and the source stays unchanged.</p><h3>Select and preview</h3><ol class="help-steps"><li>Select or drop one PDF; unlock encrypted documents in the temporary password dialog</li><li>Select pages or apply ranges such as 1-3, 5; export keeps source order</li><li>Choose faithful, grayscale or natural scanning; compare original and effect previews or expand the preview</li><li>Choose 150, 200 or 300 DPI; natural mode offers grain, paper warmth and slight skew</li><li>Export, then inspect file details in the result dialog; desktop users can reveal and select the result in its folder</li></ol><h3>Limits and content changes</h3><p>Up to 64 MB and 100 pages per input, 16 million pixels and 8192 pixels per side per page, and 100 MB per output. Lower DPI, select fewer pages or split oversized inputs.</p><p>Conversion removes selectable text, interactive links, forms and existing digital signatures. A visible signature image does not retain signature validity. OCR can still recognize images; conversion is not redaction or copy protection. Faithful mode also rasterizes and JPEG-compresses content.</p><p>Visible page dimensions and orientation are preserved. Desktop results use unique names in the configured output directory under PDF_Scan; browsers download locally. Processing can be cancelled until final atomic publication; closing the tool during that final stage may still save a valid file.</p></div>`
+    html: `<div class="help-doc"><h2>PDF to Scanned PDF</h2><p>Render PDF pages into images and assemble a new scanned PDF entirely on your computer. No AI or API key is required, and the source stays unchanged.</p><h3>Select and preview</h3><ol class="help-steps"><li>Select or drop one PDF; unlock encrypted documents in the temporary password dialog</li><li>Select pages or apply ranges such as 1-3, 5; export keeps source order</li><li>Choose faithful, grayscale or natural scanning; compare original and effect previews or expand the preview</li><li>Choose 150, 200 or 300 DPI; natural mode offers grain, paper warmth and slight skew</li><li>Export, then inspect file details in the result dialog; desktop users can reveal and select the result in its folder</li></ol><h3>Limits and content changes</h3><p>Up to 64 MB, with pages limited by the PDF profile in Settings per input, 16 million pixels and 8192 pixels per side per page, and 100 MB per output. Lower DPI, select fewer pages or split oversized inputs.</p><p>Conversion removes selectable text, interactive links, forms and existing digital signatures. A visible signature image does not retain signature validity. OCR can still recognize images; conversion is not redaction or copy protection. Faithful mode also rasterizes and JPEG-compresses content.</p><p>Visible page dimensions and orientation are preserved. Desktop results use unique names in the configured output directory under PDF_Scan; browsers download locally. Processing can be cancelled until final atomic publication; closing the tool during that final stage may still save a valid file.</p></div>`
   },
   'clipboard-history': {
     title: 'Clipboard History',
@@ -83,8 +88,8 @@ export const HELP_CONTENT_EN = {
     title: 'Overview',
     html: `<div class="help-doc">
       <h2>ToolKnit Overview</h2>
-      <p>ToolKnit 3.5 is a <strong>local-first</strong> Windows toolbox with 95 desktop tools across 12 categories and 78 CLI / MCP capabilities for IDE agents. Basic file processing stays local. AI tools send the necessary content to your selected provider when you invoke them.</p>
-      <p>V3.5 for Windows x64 adds screen recording, shortcut management, and diagnostics. It also improves page reordering in Images to PDF. The CLI and MCP are distributed separately through npm.</p>
+      <p>ToolKnit 3.6 is a <strong>local-first</strong> Windows toolbox with 124 desktop tools across 12 categories and 78 CLI / MCP capabilities for IDE agents. Basic file processing stays local. AI tools send the necessary content to your selected provider when you invoke them.</p>
+      <p>This unreleased V3.6 development version adds offline PDF translation, document scanning, invoice and ID layouts, batch image tools, and video compression. The CLI and MCP are distributed separately through npm.</p>
 
       <h3>Tool Categories</h3>
       <div class="help-tool-grid">
@@ -131,7 +136,7 @@ export const HELP_CONTENT_EN = {
       </ul>
 
       <h3>Installation Steps</h3>
-      <p>The V3.5 installer runs entirely offline.</p>
+      <p>Windows setup runs offline. The desktop app requires WebView2 at launch.</p>
       <ol class="help-steps">
         <li>Download the ToolKnit installer (<code>.exe</code> setup program)</li>
         <li>Double-click the installer and choose the installation path</li>
@@ -203,6 +208,12 @@ export const HELP_CONTENT_EN = {
     title: 'Version Updates',
     get html() { return `<div class="help-doc">
       <h2>Version Updates</h2>
+      <h3>${seriesHeading('3.6', t)}</h3>
+      <ul>
+        <li>PDF and office tools add offline Chinese–English translation, OCR for scanned pages, document scanning, invoice layouts, and ID copies. Long translations can continue onto extra pages or be exported as full text.</li>
+        <li>File and media tools add archiving, image editing, batch watermarking, upscaling, ID photos, video compression and watermarking, and local speech synthesis. Some tools need additional local components.</li>
+        <li>Everyday tools add QR codes, CSV charts, signature images, a whiteboard, screen measurement, a timer, a planner, and peripheral testing.</li>
+      </ul>
       <h3>${seriesHeading('3.5', t)}</h3>
       <ul>
         <li><strong>Screen recording.</strong> Record a display, window, or custom area with optional system sound, microphone, and camera. Pause, preview, trim, and export recordings, revisit recording history, and recover interrupted captures.</li>
@@ -277,7 +288,7 @@ export const HELP_CONTENT_EN = {
       <p>Expand one multi-page PDF or several PDFs into one page sequence, preview the final numbering, then export one merged PDF or a ZIP containing one PDF per page.</p>
       <h3>Manage Pages</h3>
       <ol class="help-steps">
-        <li>Click “Add PDFs” or drag files onto the tool. One session accepts up to 25 files, 150 MB, and 200 pages</li>
+        <li>Click “Add PDFs” or drag files onto the tool. One session accepts up to 25 files and 150 MB, with pages limited by the PDF profile in Settings</li>
         <li>Click a page to preview it and use checkboxes, Ctrl, or Shift to select multiple pages</li>
         <li>Drag the handle on a page to set final order, or remove individual and selected pages; at least one page always remains</li>
         <li>Use “Undo deletion” to restore the page sequence from immediately before the latest deletion</li>
@@ -347,7 +358,7 @@ export const HELP_CONTENT_EN = {
       <p>A long-image export accepts up to 20 selected pages and prefers groups of five. For example, 16 selected pages normally produce four files containing pages 1-5, 6-10, 11-15, and page 16. If a group would exceed the safe dimension or memory limit at the chosen clarity, ToolKnit automatically uses smaller groups instead of shrinking the original pages simply to force them into one image.</p>
 
       <div class="help-note">
-        <p>Each run accepts one PDF up to 150 MB and 200 pages. Use PDF Decrypt first for password-protected files. You can cancel an export while it is running; ToolKnit removes unfinished temporary files.</p>
+        <p>Each run accepts one PDF up to 150 MB. The PDF profile in Settings sets the page limit. Use PDF Decrypt first for password-protected files. You can cancel an export while it is running; ToolKnit removes unfinished temporary files.</p>
       </div>
     </div>`
   },
@@ -371,7 +382,7 @@ export const HELP_CONTENT_EN = {
         <li>Each page keeps a source-page comment so you can trace content back to the original PDF</li>
         <li>Switch source pages in the result preview, showing up to 2,000 characters per page. The editor receives the complete document. Reset clears the current result.</li>
         <li>Two-column layouts, rotated pages, and complex tables are reconstructed on a best-effort basis from PDF text coordinates</li>
-        <li>Each run accepts one PDF up to 150 MB, 300 pages, and 2 million extracted characters</li>
+        <li>Each run accepts one PDF up to 150 MB and 2 million extracted characters. The PDF profile in Settings sets the page limit</li>
       </ul>
 
       <div class="help-note">
@@ -415,7 +426,7 @@ export const HELP_CONTENT_EN = {
       </ol>
 
       <div class="help-note">
-        <p>Each run accepts one PDF up to 150 MB and 200 pages. Keep the password safe because lost passwords cannot be recovered; unlock an already encrypted PDF with PDF Decrypt first.</p>
+        <p>Each run accepts one PDF up to 150 MB. The PDF profile in Settings sets the page limit. Keep the password safe because lost passwords cannot be recovered; unlock an already encrypted PDF with PDF Decrypt first.</p>
       </div>
     </div>`
   },
@@ -424,7 +435,7 @@ export const HELP_CONTENT_EN = {
     title: 'PDF Decrypt',
     html: `<div class="help-doc"><h2>Batch PDF Decryption</h2>
       <p>Remove PDF passwords and permission restrictions locally. Originals stay unchanged and each output has a unique name.</p>
-      <ol class="help-steps"><li>Select or drop up to 50 PDFs. Append more files without duplicating the same path. Each file supports up to 150 MB and 200 pages.</li>
+      <ol class="help-steps"><li>Select or drop up to 50 PDFs. Append more files without duplicating the same path. Each file supports up to 150 MB. The PDF profile in Settings sets the page limit.</li>
       <li>Use the shared password, or select an individual password for a file. A blank individual password means no open password.</li>
       <li>Click Decrypt pending files, enter the shared password for this run, then confirm. View each result and locate successful outputs.</li>
       <li>Stop remaining files waits for the current file to finish, then cancels pending files. Completed outputs remain available. Adding, removing and closing are disabled while processing.</li>
@@ -645,7 +656,7 @@ toolknit ppt draft --outline-file outline.json --output-dir out --theme minimal-
     title: 'Image Format Convert',
     html: `<div class="help-doc">
       <h2>Image Format Convert</h2>
-      <p>Exports JPG, PNG, WebP, BMP, GIF, and SVG images with batch processing.</p>
+      <p>Exports JPG, PNG, WebP, BMP, GIF, and SVG images with batch processing. Accepts HEIC/HEIF, AVIF and PDF-compatible Illustrator files. HEIF/AVIF uses Windows image codecs or a compatible installed FFmpeg. AI artboards are exported separately, up to 20 pages.</p>
 
       <h3>How to Use</h3>
       <ol class="help-steps">
@@ -657,7 +668,7 @@ toolknit ppt draft --outline-file outline.json --output-dir out --theme minimal-
       </ol>
 
       <div class="help-note">
-        <p>Conversion preserves the original resolution — image dimensions are not changed.</p>
+        <p>Regular images keep their original resolution. AI artboards use the default render dimensions. A missing compatible codec is reported.</p>
       </div>
     </div>`
   },
@@ -734,7 +745,7 @@ toolknit ppt draft --outline-file outline.json --output-dir out --theme minimal-
     title: 'Icon Generator',
     html: `<div class="help-doc">
       <h2>Icon Generator</h2>
-      <p>Upload an image and generate a complete icon set (multi-size PNG + ICO + SVG), packaged as a ZIP download.</p>
+      <p>Upload an image and generate a complete icon set (multi-size PNG + ICO + SVG), packaged as a ZIP download. Select Export ICO only to save just a multi-size ICO.</p>
 
       <h3>Generated Content</h3>
       <ul>
@@ -889,7 +900,7 @@ toolknit ppt draft --outline-file outline.json --output-dir out --theme minimal-
 
   'text-format': {
     title: 'Text Format',
-    html: `<div class="help-doc"><h2>Text Format</h2><p>Transform text with common casing, whitespace, line-order, and full-width/half-width actions. The result stays on the page until you choose to copy or reuse it.</p><h3>Available actions</h3><ul><li>Uppercase, lowercase, title case, sentence capitalization</li><li>Trim extra spaces, line edges, empty lines, and duplicate lines</li><li>Sort lines, add or remove line numbers, reverse lines or characters</li><li>Convert full-width and half-width characters</li></ul><h3>How to use it</h3><ol class="help-steps"><li>Type or paste text</li><li>Select one action and inspect the result</li><li>Copy the result or use it as input for the next action</li></ol><div class="help-note"><p>This visual tool is desktop-only for now, because reviewing each transformation is part of the workflow.</p></div></div>`
+    html: `<div class="help-doc"><h2>Text Format</h2><p>Transform text with common casing, whitespace, line-order, and full-width/half-width actions. The result stays on the page until you choose to copy or reuse it.</p><h3>Available actions</h3><ul><li>Uppercase, lowercase, title case, sentence capitalization</li><li>Trim extra spaces, line edges, empty lines, and duplicate lines</li><li>Sort lines, add or remove line numbers, reverse lines or characters</li><li>Convert full-width and half-width characters</li><li>Create ASCII banners from a single line (1–48 characters) and ASCII art from images.</li></ul><h3>How to use it</h3><ol class="help-steps"><li>Type or paste text</li><li>Select one action and inspect the result</li><li>Copy the result or use it as input for the next action</li></ol><div class="help-note"><p>This visual tool is desktop-only for now, because reviewing each transformation is part of the workflow.</p></div></div>`
   },
 
   'bmi-calc': {
@@ -1080,7 +1091,7 @@ toolknit ppt draft --outline-file outline.json --output-dir out --theme minimal-
       <p>After connecting ToolKnit CLI to an MCP-capable IDE, you can ask an Agent in plain language to process local files from the project. The Agent calls real ToolKnit tools; it does not need the desktop app to stay open and should not claim a result without a tool call.</p>
 
       <h3>Current scope</h3>
-      <div class="help-agent-scope"><p>V3.5 development source exposes <strong>78 capabilities</strong>, retaining Word to PDF and the V3.3 baseline. Source version 3.5.0 is unreleased; the current stable npm version is 3.3.0. The CLI runs independently of the desktop app.</p><ul>
+      <div class="help-agent-scope"><p>V3.6 development source exposes <strong>78 capabilities</strong>. The CLI runs independently of the desktop app. Install it through npm and use the parameter reference for your installed version.</p><ul>
         <li><strong>PDF and Office</strong>: inspect, merge, split, rotate, encrypt/decrypt, compress, enhance, export images, convert to Word, extract text/Markdown, crop, number pages, create scan effects or blank PDFs, and render XLSX to PDF. Word defaults to local analysis; complex regions may remain images. Excel rendering needs LibreOffice.</li>
         <li><strong>PPT</strong>: PDF/image export, asset/text extraction, compression, AI outlines and editable drafts.</li>
         <li><strong>Images</strong>: PDF creation, format conversion, compression, crop/rotate/flip, color replacement, icon archives, palette extraction, stitching and color-space conversion.</li>
@@ -1418,7 +1429,7 @@ toolknit ppt draft --outline-file outline.json --output-dir out --theme minimal-
 
   'developer-tools': {
     title: 'Developer Tools',
-    html: `<div class="help-doc"><h2>Developer Tools in 3.5</h2><p>These local-first tools load on demand and release Workers, canvases, and temporary jobs when closed.</p><h3>Markdown Document Editor</h3><p>GFM, task lists, Mermaid, math, outline navigation, draft recovery, and offline Markdown/HTML export are supported. Local images are organized into an assets folder during export.</p><h3>Smart Color Replacement</h3><p>Sample source and target colors, tune perceptual tolerance, feathering, luminance preservation, and 8-connected smart protection. Preview work runs in a Worker; Rust exports at original resolution.</p><h3>Hash &amp; Crypto</h3><p>Includes common hashes, HMAC, SM algorithms, AES file encryption, RSA, and SM2. Legacy algorithms are compatibility-only, and sensitive inputs are not persisted.</p></div>`
+    html: `<div class="help-doc"><h2>Developer Tools in 3.6</h2><p>These local-first tools load on demand and release Workers, canvases, and temporary jobs when closed.</p><h3>Markdown Document Editor</h3><p>GFM, task lists, Mermaid, math, outline navigation, draft recovery, and offline Markdown/HTML export are supported. Local images are organized into an assets folder during export.</p><h3>Smart Color Replacement</h3><p>Sample source and target colors, tune perceptual tolerance, feathering, luminance preservation, and 8-connected smart protection. Preview work runs in a Worker; Rust exports at original resolution.</p><h3>Hash &amp; Crypto</h3><p>Includes common hashes, HMAC, SM algorithms, AES file encryption, RSA, and SM2. Legacy algorithms are compatibility-only, and sensitive inputs are not persisted.</p></div>`
   },
   'taskbar-appearance': {
     title: 'Taskbar appearance',
@@ -1485,6 +1496,8 @@ toolknit ppt draft --outline-file outline.json --output-dir out --theme minimal-
   }
 };
 
-HELP_CONTENT_EN['developer-tools'].html += `<h3>Common Developer Utilities</h3><ul><li>JSON formatter: validate, pretty-print, and minify.</li><li>XML formatter: locally validate, indent and minify XML while preserving mixed text, CDATA, entity references and xml:space content. Only layout whitespace between elements is changed; external resources are not loaded. Closing the tool clears input.</li><li>Base64 codec: UTF-8 safe text encoding and decoding.</li><li>URL codec: encode and decode query parameters and path fragments.</li><li>UUID generator: batch RFC 4122 UUID v4 generation.</li><li>JWT viewer: decode Header and Payload locally without signature verification.</li></ul>`;
+HELP_CONTENT_EN['developer-tools'].html += `<h3>Common Developer Utilities</h3><ul><li>JSON formatter: validate, pretty-print, and minify.</li><li>XML formatter: locally validate, indent and minify XML while preserving mixed text, CDATA, entity references and xml:space content. Only layout whitespace between elements is changed; external resources are not loaded. Closing the tool clears input.</li><li>Base64 codec: UTF-8 text encoding and decoding. Image Base64 accepts files or raw Base64 / Data URLs, provides previews and saves the image (10 MB per file).</li><li>PX / REM: Convert CSS lengths in both directions with a configurable root font size.</li><li>URL codec: encode and decode query parameters and path fragments.</li><li>UUID generator: batch RFC 4122 UUID v4 generation.</li><li>JWT viewer: decode Header and Payload locally without signature verification.</li></ul>`;
 
 export default HELP_CONTENT_EN;
+
+HELP_CONTENT_EN['expanded-tools'] = expandedHelp('en');

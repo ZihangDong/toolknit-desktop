@@ -2,7 +2,7 @@ import { IMAGE_BATCH_LIMITS } from './core/limits/image.js';
 
 export { IMAGE_BATCH_LIMITS };
 
-const SUPPORTED_EXTENSIONS = new Set(['jpg', 'jpeg', 'png', 'webp', 'bmp', 'gif']);
+const SUPPORTED_EXTENSIONS = new Set(['jpg', 'jpeg', 'png', 'webp', 'bmp', 'gif', 'heic', 'heif', 'avif', 'ai']);
 const TARGET_FORMATS = new Set(['JPG', 'PNG', 'WEBP', 'BMP', 'GIF', 'SVG']);
 const COMPRESSIBLE_EXTENSIONS = new Set(['jpg', 'jpeg', 'png', 'webp']);
 const COMPRESSION_QUALITIES = new Set(['high', 'medium', 'low']);

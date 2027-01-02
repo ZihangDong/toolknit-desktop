@@ -1385,9 +1385,7 @@
  * scoped to the sibling relationship so normal home/tool overlay ordering is
  * unchanged.
  */
-.settings-overlay.visible ~ .transcription-model-overlay.visible,
 .settings-overlay.visible ~ .transcription-gate-overlay.visible,
-.settings-overlay.visible ~ .dependency-gate-overlay.visible,
 .settings-overlay.visible ~ .ffmpeg-overlay.visible,
 .settings-overlay.visible ~ .help-overlay.visible,
 .settings-overlay.visible ~ .feedback-overlay.visible,

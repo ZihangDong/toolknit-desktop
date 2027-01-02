@@ -137,7 +137,10 @@ try {
   const errors = [];
   page.on('pageerror', error => errors.push(error.message));
   await page.waitForFunction(() => !document.querySelector('#appStartupMask') && window.__TAURI_INTERNALS__);
-  await page.evaluate(() => localStorage.setItem('toolkit_release_notice_acknowledged_version', '3.5.0'));
+  await page.evaluate(async () => {
+    const version = await window.__TAURI_INTERNALS__.invoke('plugin:app|version');
+    localStorage.setItem('toolknit_release_notice_acknowledged_version', version);
+  });
   await page.reload();
   await page.waitForFunction(() => !document.querySelector('#appStartupMask') && window.__TAURI_INTERNALS__);
   const releaseNotice = page.locator('#releaseNoticeAcknowledge');

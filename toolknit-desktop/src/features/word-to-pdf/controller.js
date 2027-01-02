@@ -257,22 +257,26 @@ export function createWordPdfController({
     q('ProgressBar').style.width = '0%';
     // Show feedback before any native dependency, directory or listener awaits.
     processModal.open();
-    let unlisten, completed = null, encryption = null;
+    let unlisten, completed = null, encryption = null, waitingForOffice = false;
     const live = () => current(owner) && !active.cancelled;
     try {
-      encryption = encryptionView.prepare();
-      const watermark = await watermarkView.prepare();
-      if (!live()) return;
       if (checkLibreOfficeAvailable || ensureLibreOfficeAvailable) {
-        const ready = checkLibreOfficeAvailable ? await checkLibreOfficeAvailable() : await ensureLibreOfficeAvailable();
+        const ready = checkLibreOfficeAvailable ? await checkLibreOfficeAvailable({ force: true }) : await ensureLibreOfficeAvailable();
         if (!live()) return;
         if (!ready) {
           processModal.close();
           setStatus('failure', { error: tr('errors.runtime-missing') });
-          requestLibreOfficeRuntime?.(() => {});
+          waitingForOffice = requestLibreOfficeRuntime?.(() => {
+            if (live() && rows === queue) return convert(retry);
+          });
           return;
         }
       }
+      // Preparing encryption consumes the password fields. Only do it once
+      // the runtime is available, including after first-use installation.
+      encryption = encryptionView.prepare();
+      const watermark = await watermarkView.prepare();
+      if (!live()) return;
       const outputDir = await getOutputDir();
       if (!live()) return;
       const completedIndices = new Set();
@@ -321,7 +325,7 @@ export function createWordPdfController({
         processModal.close({ restore: false });
         render();
         if (completed) showResult(completed);
-        else (!q('Retry').hidden ? q('Retry') : q('Pick')).focus({ preventScroll: true });
+        else if (!waitingForOffice) (!q('Retry').hidden ? q('Retry') : q('Pick')).focus({ preventScroll: true });
       } else if (visible()) render();
     }
   }

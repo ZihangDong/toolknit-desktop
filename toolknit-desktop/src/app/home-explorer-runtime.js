@@ -3,6 +3,7 @@ import { reportFeatureFailure } from '../platform/feature-diagnostics.js';
 import { createLifecycleScope } from './tool-lifecycle.js';
 import { createSettingsController } from './settings-controller.js';
 import { releaseLabelKey } from './release-series.js';
+import { EXPANDED_TOOLS } from '../features/expanded-tools/catalog.js';
 
 const FAVORITES_KEY = 'toolknit_favorites';
 const MAX_FAVORITES = 6;
@@ -10,6 +11,8 @@ const PAGE_SIZE = 12;
 // Keep the release attached to each card so new-feature discovery remains
 // browsable after the current release is no longer the newest one.
 const NEW_FEATURE_VERSIONS = new Map([
+  ...EXPANDED_TOOLS.map(tool => [tool.id, '3.6']),
+  ['document-scan', '3.6'],
   ['screen-recording', '3.5'],
   ['logo-design', '3.5'],
   ['pdf-redact', '3.4'],

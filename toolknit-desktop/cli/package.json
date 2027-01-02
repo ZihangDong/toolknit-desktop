@@ -1,6 +1,6 @@
 {
   "name": "@toolknit/cli",
-  "version": "3.5.0",
+  "version": "3.6.0",
   "license": "MIT",
   "description": "Local-first file processing CLI and MCP server for ToolKnit",
   "type": "module",
@@ -86,7 +86,8 @@
       "unzipper": "0.12.5"
     },
     "readdir-glob": {
-      "minimatch": "11.0.10"
+      ".": "3.0.1",
+      "minimatch": "11.0.33"
     }
   }
 }

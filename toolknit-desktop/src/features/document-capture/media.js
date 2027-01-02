@@ -92,7 +92,7 @@ export async function openCapture(file, invoke, operation, inputOptions) {
   const dimensions = readRasterDimensions(bytes, file.name.split('.').pop().toLowerCase());
   if (!dimensions) throw captureError('type');
   validateDimensions(dimensions.width, dimensions.height);
-  const bitmap = await createImageBitmap(new Blob([bytes]), { imageOrientation: 'from-image' });
+  const bitmap = await createImageBitmap(new Blob([bytes]));
   try {
     operation.check();
     validateDimensions(bitmap.width, bitmap.height);

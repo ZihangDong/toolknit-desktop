@@ -232,7 +232,7 @@ fn valid_api_key(value: &str) -> bool {
 
 fn provider_client(timeout_ms: u64) -> Result<reqwest::Client, String> {
     reqwest::Client::builder()
-        .user_agent("ToolKnit/3.5.0 local-ai-provider")
+        .user_agent("ToolKnit/3.6.0 local-ai-provider")
         .connect_timeout(std::time::Duration::from_secs(8))
         .timeout(std::time::Duration::from_millis(timeout_ms))
         .redirect(reqwest::redirect::Policy::none())

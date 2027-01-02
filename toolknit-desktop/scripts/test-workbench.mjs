@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import {compareDocuments,exportComparison} from '../src/features/workbench/diff-core.js';
-import {parseSubtitles,parseSubtitleTime,subtitleTime,subtitleIssues,exportSubtitles,shiftSubtitles,splitSubtitle} from '../src/features/workbench/subtitle-core.js';
+import {parseSubtitles,parseSubtitleTime,subtitleTime,subtitleIssues,exportSubtitles,shiftSubtitles,splitSubtitle,syncSubtitleRange,repairSubtitleOverlaps} from '../src/features/workbench/subtitle-core.js';
 import {rankLauncherTools,toolsForFilename} from '../src/features/workbench/launcher-core.js';
 import {searchTextRecords,highlightedParts} from '../src/features/workbench/search-core.js';
 
@@ -30,6 +30,15 @@ assert.equal(shiftSubtitles(cues,250)[0].start,1500);assert.throws(()=>shiftSubt
 assert.throws(()=>shiftSubtitles([{...cues[0],start:null}],250));assert.throws(()=>exportSubtitles([{...cues[0],text:'a\n\nb'}]));
 assert.equal(splitSubtitle(cues[0],2000)[0].end,2000);assert.throws(()=>splitSubtitle(cues[0],4000));
 assert.equal(subtitleIssues([{...cues[0]},{...cues[1],start:3000}])[1],'overlap');
+const synced = syncSubtitleRange(cues, 2000, 7500);
+assert.deepEqual(synced.map(cue => cue.start), [2000, 7500]);
+assert.equal(synced[0].end, 6500);
+const overlapping = [{...cues[0],end:6000},{...cues[1],end:8000}];
+const fixed = repairSubtitleOverlaps([...overlapping].reverse());
+assert.deepEqual(subtitleIssues(fixed), ['', '']);
+assert.equal(fixed[0].end, 4000);
+assert.equal(overlapping[0].end, 6000);
+assert.throws(() => repairSubtitleOverlaps([{...cues[0]},{...cues[1],start:cues[0].start}]), /identical start times/);
 const positioned=parseSubtitles('WEBVTT\n\nNOTE metadata\nignore\n\ncue-1\n00:01.000 --> 00:02.000 align:start position:10%\nHello');
 assert.equal(positioned[0].settings,'align:start position:10%');assert.match(exportSubtitles(positioned,'vtt'),/align:start position:10%/);
 assert.deepEqual(toolsForFilename('"C:\\docs\\test.srt"'),['subtitle-workbench']);

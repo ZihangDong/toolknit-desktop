@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: MIT
 // Copyright 2026 Zihang Dong.
 // Licensed under the MIT License; see LICENSE and NOTICE.
+import { setAppPdfCapacity } from '../../core/limits/pdf-capacity.js';
 import { prepareWordScene, prepareOcrWordScene } from './adapters/scene.js';
 import { inferDocument, validateCoverage } from './core/layout.js';
 import { createWordBytes } from './adapters/docx.js';
@@ -24,7 +25,10 @@ self.onmessage = async ({ data }) => {
   const { id, type } = data;
   try {
     let result;
-    if (type === 'source-fonts') {
+    if (type === 'page-profile') {
+      setAppPdfCapacity({ heavy: data.pageLimit });
+      result = true;
+    } else if (type === 'source-fonts') {
       await sourceFonts.prepare(data.bytes, data.pages); result = true;
     } else if (type === 'scene') {
       operations += data.snapshot.operations.length;

@@ -1,3 +1,4 @@
+import { preparePdfCapacity } from '../../app/pdf-capacity-runtime.js';
 import { readLimitedBinaryFile } from '../../platform/binary-input.js';
 import { reportFeatureFailure } from '../../platform/feature-diagnostics.js';
 import pdfWorkerUrl from 'pdfjs-dist/legacy/build/pdf.worker.mjs?url';
@@ -385,7 +386,8 @@ export function initPdfPageNumberTool({
         }
         assertOperation(operation);
         stagedPages += pdfDoc.numPages;
-        assertPdfPageNumberPageCount(model.pages.length + stagedPages);
+        const pageTotal = model.pages.length + stagedPages;
+        const decision = await preparePdfCapacity({ tool: 'pdf-page-number', workload: 'ordinary', stage: 'import', pages: pageTotal });
         staged.push({
           name: sourceName(files[index]),
           size: sizes[index],
@@ -393,6 +395,8 @@ export function initPdfPageNumberTool({
           pdfDoc,
           loadingTask
         });
+        assertOperation(operation);
+        assertPdfPageNumberPageCount(pageTotal, { ...PDF_PAGE_NUMBER_LIMITS, maxPages: decision.capacity.ordinary });
       }
       const { newPages } = workspace.appendSources(staged);
       transferred = true;
@@ -524,6 +528,9 @@ export function initPdfPageNumberTool({
     if (processCancel) processCancel.disabled = false;
     view.setProgress(2, t('home.pdfPageNumber.preparingExport'));
     try {
+      const decision = await preparePdfCapacity({ tool: 'pdf-page-number', workload: 'ordinary', stage: 'export', pages: model.pages.length });
+      assertOperation(operation);
+      if (!decision.allowed) return;
       const result = await exporter.run({
         active: operation,
         ...workspace.getData(),

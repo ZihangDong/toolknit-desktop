@@ -23,6 +23,7 @@
     "security": {
       "capabilities": [
         "default",
+        "main-window-drag",
         "screenshot-windows",
         "desktop-feedback",
         "file-search-windows",

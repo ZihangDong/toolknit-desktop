@@ -1,8 +1,9 @@
 import { MEBIBYTE } from './bytes.js';
+import { appPdfPageLimit } from './pdf-capacity.js';
 
 export const PDF_EDITOR_LIMITS = Object.freeze({
   maxInputBytes: 150 * MEBIBYTE,
-  maxPages: 500,
+  get maxPages() { return appPdfPageLimit('ordinary', 500); },
   maxMergeFiles: 25,
   maxImageAssetBytes: 128 * MEBIBYTE,
   maxMergeTotalBytes: 150 * MEBIBYTE
@@ -11,7 +12,7 @@ export const PDF_EDITOR_LIMITS = Object.freeze({
 export const PDF_TO_IMAGE_LIMITS = Object.freeze({
   maxFiles: 1,
   maxInputBytes: 150 * MEBIBYTE,
-  maxPages: 200,
+  get maxPages() { return appPdfPageLimit('heavy', 200); },
   maxLongPages: 20,
   maxPagesPerLongImage: 5,
   minGridPages: 4,
@@ -26,7 +27,7 @@ export const PDF_TO_IMAGE_LIMITS = Object.freeze({
 
 export const PDF_ENHANCE_LIMITS = Object.freeze({
   maxInputBytes: 50 * MEBIBYTE,
-  maxPages: 100,
+  get maxPages() { return appPdfPageLimit('heavy', 100); },
   maxRenderPixelsPerPage: 8_000_000,
   maxTotalRenderPixels: 240_000_000,
   maxRenderDimension: 8_192,
@@ -35,7 +36,7 @@ export const PDF_ENHANCE_LIMITS = Object.freeze({
 
 export const PDF_TEXT_LIMITS = Object.freeze({
   maxDocumentBytes: 150 * MEBIBYTE,
-  maxPages: 300,
+  get maxPages() { return appPdfPageLimit('ordinary', 300); },
   maxItemsPerPage: 100_000,
   maxCharacters: 2_000_000
 });
@@ -43,7 +44,7 @@ export const PDF_TEXT_LIMITS = Object.freeze({
 export const PDF_SCAN_LIMITS = Object.freeze({
   inputBytes: 64 * MEBIBYTE,
   outputBytes: 100 * MEBIBYTE,
-  pages: 100,
+  get pages() { return appPdfPageLimit('heavy', 100); },
   pixels: 16_000_000,
   side: 8_192,
   timeoutMs: 10 * 60 * 1000
@@ -64,8 +65,8 @@ export const IMAGE_PDF_LIMITS = Object.freeze({
 export const PDF_TO_WORD_LIMITS = Object.freeze({
   inputBytes: 64 * MEBIBYTE,
   outputBytes: 64 * MEBIBYTE,
-  documentPages: 300,
-  selectedPages: 100,
+  get documentPages() { return appPdfPageLimit('heavy', 300); },
+  get selectedPages() { return appPdfPageLimit('heavy', 100); },
   itemsPerPage: 100_000,
   items: 400_000,
   characters: 2_000_000,

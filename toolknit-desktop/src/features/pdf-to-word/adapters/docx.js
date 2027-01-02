@@ -5,13 +5,14 @@ import { nativePairRuns } from '../core/native-pair-spacing.js';
 import { nativePairPolicyRuns, nativePairEditStyle } from '../core/native-pair-policy.js';
 import { Document, Packer, TextRun, ImageRun, Header, Footer, Table, TableRow, TableCell,
   WidthType, TableLayoutType, BorderStyle, HeightRule, LineRuleType, SectionType, ColumnBreak, DocumentGridType,
-  HorizontalPositionRelativeFrom, VerticalPositionRelativeFrom, TextWrappingType, BuilderElement } from 'docx';
+  HorizontalPositionRelativeFrom, VerticalPositionRelativeFrom, TextWrappingType, BuilderElement, WpsShapeRun } from 'docx';
 import { right, bottom, median, union } from '../core/geometry.js';
 import { paragraphLineHeight, planParagraphPagination } from '../core/pagination.js';
 import { validateCoverage, leafBlocks } from '../core/layout.js';
 import { LIMITS, wordError } from '../core/input.js';
 import { assertLayoutQuality } from '../core/quality.js';
 import { needsPositionedPage, positionedPage } from './docx-positioned.js';
+import { pageTextParagraphs } from './docx-page-text.js';
 import { PdfParagraph as Paragraph } from './docx-paragraph.js';
 import { continuousSection } from './docx-continuous.js';
 import { inferMathAst } from '../core/math.js';
@@ -21,7 +22,7 @@ import { wordFont } from './docx-fonts.js';
 import { sourceFontOptions } from './source-font-runtime.js';
 import { createOcrFontContext } from './ocr-font-context.js';
 import { runOptions, textMetrics, originX, baselinePosition, measureLineBox, positionedTextRuns,
-  positionedTextItems, positionedLineOrigin } from './text-layout.js';
+  positionedTextItems, positionedLineOrigin, floatingLineOffset } from './text-layout.js';
 export { wordFont } from './docx-fonts.js';
 
 const twip = value => Math.round(value * 20);
@@ -35,8 +36,8 @@ const anchorRun = { size: 1, snapToGrid: false };
 const empty = (height = 0.5) => new Paragraph({ children: [new TextRun({ text: '', ...anchorRun })], run: anchorRun,
   spacing: { before: 0, after: 0, line: twip(height), lineRule: LineRuleType.EXACT }, widowControl: false });
 
-function positionedRuns(line, assets, context) {
-  return positionedTextRuns(line, context).map(run => run.kind === 'space'
+function positionedRuns(line, assets, context, runs = positionedTextRuns(line, context)) {
+  return runs.map(run => run.kind === 'space'
     ? new TextRun({ text: ' ', font: 'Arial', size: 2, characterSpacing: run.spacing, snapToGrid: false })
     : run.kind === 'image' ? image(run.item, assets, false, line.baseline)
       : new TextRun({ ...run.options, text: run.item.text, characterSpacing: run.spacing, position: run.position }));
@@ -130,6 +131,33 @@ function tableLineAllowance(line, cellRight, context) {
   return overhang + 1;
 }
 
+function floatingAt(rect, layer = -1) {
+  return { horizontalPosition: { relative: HorizontalPositionRelativeFrom.PAGE, offset: emu(rect.x) },
+    verticalPosition: { relative: VerticalPositionRelativeFrom.PAGE, offset: emu(rect.y) },
+    allowOverlap: true, lockAnchor: true, behindDocument: layer < 0, zIndex: 1000000 + layer,
+    wrap: { type: TextWrappingType.NONE }, layoutInCell: false };
+}
+
+function floatingText(block, assets, context, page) {
+  return block.lines.map(line => {
+    const height = Math.max(...line.items.map(item => item.size)) * 1.35;
+    const runs = context && line.items.every(item => item.preciseInk) && positionedTextRuns(line, context);
+    const offset = runs && floatingLineOffset(runs, page);
+    // The box includes invisible leading. Its anchor can be above the
+    // sheet when the first visible pixel is at the very top of the page.
+    const x = runs ? positionedLineOrigin(line, context) + offset.dx : Math.max(0, line.rect.x);
+    const y = runs ? line.baseline - height * .8 + offset.dy : Math.max(0, line.baseline - height * .8);
+    const width = Math.max(line.rect.width, measuredLineWidth(line, context)) + height;
+    return new WpsShapeRun({ type: 'wps', nonVisualProperties: { txBox: '1' },
+      transformation: { width: width * 96 / 72, height: (height + 2) * 96 / 72 },
+      floating: floatingAt({ x, y }, block.layer),
+      bodyProperties: { margins: { left: 0, top: 0, right: 0, bottom: 0 }, noAutoFit: true },
+      children: [new Paragraph({ children: runs ? positionedRuns(line, assets, context, runs) : textRuns(line, assets, context), run: runOptions(line.items[0]),
+        spacing: { before: 0, after: 0, line: twip(height), lineRule: LineRuleType.EXACT },
+        autoSpaceEastAsianText: false, widowControl: false })] });
+  });
+}
+
 function image(item, assets, floating = false, baseline) {
   const asset = assets.get(item.assetId || item.id);
   if (!asset?.bytes?.length) throw wordError('image');
@@ -143,9 +171,7 @@ function image(item, assets, floating = false, baseline) {
   const rect = item.rect;
   return new ImageRun({ type: format, data: asset.bytes, transformation: { width: rect.width * 96 / 72, height: rect.height * 96 / 72 },
     ...(Number.isFinite(baseline) ? { run: { position: Math.round((baseline - bottom(rect)) * 2), snapToGrid: false } } : {}),
-    ...(floating ? { floating: { horizontalPosition: { relative: HorizontalPositionRelativeFrom.PAGE, offset: emu(rect.x) },
-      verticalPosition: { relative: VerticalPositionRelativeFrom.PAGE, offset: emu(rect.y) },
-      allowOverlap: true, lockAnchor: true, behindDocument: Boolean(item.backgroundPaintIndexes?.length || item.ocrBackground || item.formTableBackdrop), wrap: { type: TextWrappingType.NONE }, layoutInCell: false } } : {}) });
+    ...(floating ? { floating: floatingAt(rect, item.layer) } : {}) });
 }
 
 function table(block, originX, assets, settings) {
@@ -332,12 +358,30 @@ export async function createWordBytes(document, assetList, { continuous = false,
     check();
     if (page.width > 1584 || page.height > 1584) throw wordError('page-size');
     if (!continuous && (preserveGeometry || needsPositionedPage(page))) {
-      const positioned = positionedPage(page, assets, { textRuns, runOptions, image, table, empty, measurementContext, originX, measureLineBox, mathFor });
+      const layers = page.blocks.filter(block => block.layer).sort((a, b) => a.layer - b.layer);
+      // Sending the page artwork back to the bottom restores the header.
+      // Keep it in the body when another object must sit behind it.
+      const restored = layers[0]?.nativePageBackdrop && layers[0].layer < 0;
+      const background = restored ? layers.shift() : page.blocks.find(block => !block.layer && block.nativePageBackdrop);
+      const body = { ...page, blocks: page.blocks.filter(block => !block.layer && block !== background) };
+      // Reordering, replacing or deleting a backdrop must not change how the
+      // remaining text is written. The paragraph planner checks every run.
+      const paragraphs = page.backgroundTextLayers && pageTextParagraphs(body, measurementContext, empty);
+      const positioned = paragraphs || positionedPage(body, assets, { textRuns, runOptions, image, table, empty, measurementContext, originX, measureLineBox, mathFor });
+      const headerImage = background && (restored || !layers.some(block => block.layer < 0));
+      if (layers.length) {
+        const floating = layers.flatMap(block => block.type === 'image' ? [image(block, assets, true)]
+          : floatingText(block, assets, measurementContext, page));
+        if (background && !headerImage) floating.push(image(background, assets, true));
+        positioned.children.splice(-1, 0, new Paragraph({ children: floating, run: anchorRun,
+          spacing: { before: 0, after: 0, line: 1, lineRule: LineRuleType.EXACT } }));
+      }
       sections.push({ properties: { type: SectionType.NEXT_PAGE, grid: { type: DocumentGridType.DEFAULT, linePitch: 0, charSpace: 0 },
         page: { size: pageSize(page), margin: { top: 0, bottom: 0, left: 0, right: 0, header: 0, footer: 0 } } },
-        headers: { default: new Header({ children: [empty(.05)] }) }, footers: { default: new Footer({ children: [empty(.05)] }) },
+        headers: { default: headerImage ? headerFooter([background], page, assets).content : new Header({ children: [empty(.05)] }) },
+        footers: { default: new Footer({ children: [empty(.05)] }) },
         children: positioned.children });
-      quality.pagination.push({ page: page.number, strategy: 'positioned-lines', lines: positioned.lines });
+      quality.pagination.push({ page: page.number, strategy: paragraphs ? 'page-text' : 'positioned-lines', lines: positioned.lines });
       continue;
     }
     const header = headerFooter(page.header, page, assets), footer = headerFooter(page.footer, page, assets, true);

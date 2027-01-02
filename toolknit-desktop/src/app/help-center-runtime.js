@@ -22,6 +22,7 @@ export function createHelpCenterRuntime({
   escapeHtml = value => String(value ?? ''),
   settingsOverlay,
   settingsContent,
+  isSettingsActive = () => !settingsOverlay?.inert,
   pageTransition = null,
   syncCustomBackgroundPreviewPlayback = () => {},
   onShowSettings = () => {}
@@ -62,7 +63,7 @@ export function createHelpCenterRuntime({
     const session = settingsSession;
     return () => !scope.disposed && request === helpRequest
       && (!origin || origin.classList.contains('visible'))
-      && (origin !== settingsOverlay || session === settingsSession);
+      && (origin !== settingsOverlay || (session === settingsSession && isSettingsActive()));
   }
 
   const runTransition = action => {
