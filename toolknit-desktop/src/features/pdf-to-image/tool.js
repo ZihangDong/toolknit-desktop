@@ -4,8 +4,7 @@ import { reportFeatureFailure } from '../../platform/feature-diagnostics.js';
 import {
   PDF_TO_IMAGE_LIMITS,
   assertPdfToImageInput,
-  assertPdfToImagePageCount,
-  planPdfToImageExport
+  assertPdfToImagePageCount
 } from '../../pdf-to-image-core.js';
 import { createLifecycleScope } from '../../app/tool-lifecycle.js';
 import { onLangChange, t } from '../../i18n.js';
@@ -683,22 +682,13 @@ export function initPdfToImageTool({
     showProcess('preparing', 2);
     try {
       const clarity = selectedOption(clarityOptions, 'high');
-      const decision = await preparePdfCapacity({ tool: 'pdf-to-image', workload: 'heavy', stage: 'export',
-        pages: selectedPages.length, dpi: clarity === 'print' ? 300 : clarity === 'standard' ? 144 : 200 });
-      assertOperation(operation);
-      operation.capacity = decision.capacity;
-      if (!decision.allowed) return;
-      const pageMetrics = await exporter.collectPageMetrics(operation, selectedPages);
-      assertOperation(operation);
-      const plan = planPdfToImageExport({
-        sourceName: currentFile.name,
-        pageCount: pdfDocument.numPages,
-        pages: selectedPages.map(pageState => pageState.pageNumber),
-        pageMetrics,
+      const plan = await exporter.preparePlan(operation, selectedPages, {
         mode,
         format: selectedOption(formatOptions, 'png'),
         clarity
-      }, { ...PDF_TO_IMAGE_LIMITS, maxPages: Math.max(pdfDocument.numPages, decision.capacity.heavy) });
+      });
+      assertOperation(operation);
+      if (!plan) return;
       setLocalizedProgress(
         10,
         ['long', 'long-horizontal', 'grid'].includes(mode)
