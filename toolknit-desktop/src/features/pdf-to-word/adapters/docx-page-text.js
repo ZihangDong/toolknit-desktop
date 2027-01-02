@@ -1,4 +1,6 @@
 // SPDX-License-Identifier: MIT
+// Copyright 2026 Zihang Dong.
+// Licensed under the MIT License; see LICENSE and NOTICE.
 import { LineRuleType, Tab, TabStopType, TextRun } from 'docx';
 import { PdfParagraph as Paragraph } from './docx-paragraph.js';
 import { runOptions, textMetrics } from './text-layout.js';

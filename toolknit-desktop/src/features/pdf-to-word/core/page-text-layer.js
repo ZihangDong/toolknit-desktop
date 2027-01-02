@@ -1,4 +1,6 @@
 // SPDX-License-Identifier: MIT
+// Copyright 2026 Zihang Dong.
+// Licensed under the MIT License; see LICENSE and NOTICE.
 import { bottom, contains, right, union } from './geometry.js';
 import { independentTextGroups } from './text-paint-groups.js';
 import { MAX_POSITIONED_FRAMES } from './positioned-budget.js';

@@ -75,6 +75,8 @@ const coreFiles = [
   'core/limits/bytes.js',
   'core/image-dimensions.js',
   'core/limits/pdf.js',
+  'core/limits/pdf-capacity.js',
+  'core/limits/pdf-capacity.json',
   'core/limits/ai.js',
   'core/limits/image.js',
   'core/limits/markdown.js',
