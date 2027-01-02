@@ -267,22 +267,23 @@ mod pdf_to_image_backend_tests {
     }
 
     #[test]
-    fn pdf_to_image_exports_a_single_page_long_group_as_webp() {
+    fn pdf_to_image_exports_a_single_long_group_page_above_10000_as_webp() {
         let _conversion_lock = test_conversion_lock();
         let cancelled = AtomicBool::new(false);
         let root = test_directory("webp-single");
         let output = root.join("outputs");
         std::fs::create_dir_all(&output).expect("create output directory");
-        let session = create_pdf_to_image_session(None).expect("create page session");
+        let session = create_pdf_to_image_session(Some(PdfPageMode::Unlimited))
+            .expect("create unlimited page session");
         let bytes = solid_png(6, 4, image::Rgba([12, 34, 56, 255]));
-        write_pdf_to_image_page_bytes(&session.session_id, "page_00006.png", &bytes)
+        write_pdf_to_image_page_bytes(&session.session_id, "page_10001.png", &bytes)
             .expect("write rendered PDF page");
 
         let result = export_pdf_to_images_blocking(
             PdfToImageExportRequest {
                 session_id: session.session_id.clone(),
-                page_numbers: vec![6],
-                page_count: 6,
+                page_numbers: vec![10_001],
+                page_count: 10_001,
                 output_dir: output.to_string_lossy().into_owned(),
                 output_name: Some("sample".to_string()),
                 format: "webp".to_string(),
@@ -297,10 +298,10 @@ mod pdf_to_image_backend_tests {
         )
         .expect("export single-page WebP long group");
         assert_eq!(result.output_count, 1);
-        assert_eq!(result.outputs[0].page_numbers, vec![6]);
+        assert_eq!(result.outputs[0].page_numbers, vec![10_001]);
         assert!(result.outputs[0]
             .output_path
-            .ends_with("sample_long_01_pages_06.webp"));
+            .ends_with("sample_long_01_pages_10001.webp"));
         let decoded = image::open(&result.outputs[0].output_path)
             .expect("decode WebP output")
             .to_rgba8();

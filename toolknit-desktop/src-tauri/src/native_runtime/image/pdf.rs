@@ -302,7 +302,7 @@ pub(crate) fn load_pdf_to_image_source_pages(
     let mut seen = std::collections::BTreeSet::new();
     let mut pages = Vec::with_capacity(page_numbers.len());
     for page_number in page_numbers {
-        if *page_number == 0 || *page_number > 10_000 || !seen.insert(*page_number) {
+        if *page_number == 0 || !seen.insert(*page_number) {
             return Err("pdf-to-image:invalid-selection".to_string());
         }
         let path = session_directory.join(format!("page_{:05}.png", page_number));
@@ -769,8 +769,6 @@ where
         return Err("pdf-to-image:cancelled".to_string());
     }
     let mode = normalize_pdf_to_image_mode(&request.export_mode)?;
-    let session_directory = pdf_to_image_session_directory(&request.session_id)?;
-    let page_limit = pdf_to_image_session_page_limit(&session_directory)?;
     let unique_page_numbers = request
         .page_numbers
         .iter()
@@ -778,7 +776,6 @@ where
         .collect::<std::collections::BTreeSet<_>>();
     if request.page_count == 0
         || request.page_numbers.is_empty()
-        || page_limit.is_some_and(|limit| request.page_numbers.len() > limit)
         || unique_page_numbers.len() != request.page_numbers.len()
         || request
             .page_numbers
@@ -815,6 +812,11 @@ where
             .map_err(|_| "pdf-to-image:invalid-output-name".to_string())?
             .trim()
             .to_string();
+    let session_directory = pdf_to_image_session_directory(&request.session_id)?;
+    let page_limit = pdf_to_image_session_page_limit(&session_directory)?;
+    if page_limit.is_some_and(|limit| request.page_numbers.len() > limit) {
+        return Err("pdf-to-image:invalid-selection".to_string());
+    }
     let output_directory = validate_image_output_dir(&request.output_dir)
         .map_err(|_| "pdf-to-image:output-path".to_string())?;
 
